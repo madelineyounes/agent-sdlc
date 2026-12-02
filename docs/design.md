@@ -57,6 +57,8 @@ Only approved issue drafts can publish. Record the approved version and a stable
 
 ## Agent slots and model routing
 
+Connect Cline, Codex, and Claude Code through the shared [coding runner adapter contract](runners.md). Choose the runner and model together for each role or repository.
+
 The global cap is eight live executions, including the lead when it is running. Configure a lower cap and optional per-model limits for local hardware. Queue work when a limit is reached. A worker waiting on you releases its slot only after the runner confirms it has stopped executing. A lost heartbeat alone cannot free the slot. On restart, reconcile active sessions and existing worktrees before starting replacements.
 
 The configuration below is illustrative. Enter your own provider and model IDs. The router validates that a model supports the task's required tools and context size before dispatch. Use a small model for summaries and issue drafts, and choose local or hosted models for planning, coding, or review. You can override a role for the next attempt. Each attempt records its chosen route, model, configuration revision, and any fallback reason.
@@ -104,7 +106,8 @@ Repository routes override the default for that role. Ordered routes can name fa
 | --- | --- |
 | 1. Decision and board prototype | Open one GitHub-linked card and an agent session. Approve one design with a short explanation. Edit and approve an issue draft. See what changes or unblocks. |
 | 2. Graph, worktrees, and slots | Start two independent tasks, restart the coordinator, and recover them. With eight active sessions, a ninth stays queued. A dependent task starts from a commit containing the approved prerequisite commits. |
+| Runner adapters | Prove the contract with a scripted runner and Codex, then add Cline and Claude Code using the same conformance checks. |
 | 3. Inbox delivery and GitHub sync | Deliver one handoff to two agents. Rebuild lost cache state without duplicate effects. Simulate a timed-out GitHub create request and reconcile it to one issue. |
-| 4. Model routing and live pilot | Run one local and one hosted route. Demonstrate that a local-only task waits when its configured model is unavailable. Compare one single-session task against the workstream using the same independent verifier. |
+| 4. Model routing and live pilot | Run workers with two different coding runners and one local and one hosted model route. Demonstrate that a local-only task waits when its configured model is unavailable. Compare one single-session task against the workstream using the same independent verifier. |
 
 Use the [Agent Evaluation Harness](https://github.com/madelineyounes/agent-eval-harness) for correctness, regressions, and tool usage where captured. Track blocked time, time to verified review, and duplicate launches from the workstream records.

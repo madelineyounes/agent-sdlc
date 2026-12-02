@@ -1,0 +1,24 @@
+# Coding runner adapters
+
+Agent SDLC coordinates tasks and owns the worktree, session record, approval state, and execution slot. A coding runner runs the model and tools in the assigned worktree. An adapter translates the runner's commands and events into the same contract for every worker.
+
+| Runner | First integration path |
+| --- | --- |
+| Codex | Use the CLI's `exec --json` event stream and test resuming by native session ID. [Codex CLI reference](https://learn.chatgpt.com/docs/developer-commands) |
+| Cline | Use the CLI's JSON event stream and record the installed version. Test session continuation and stopping for that version before offering those controls. [Cline CLI reference](https://github.com/cline/cline/blob/main/docs/cli/cli-reference.mdx) |
+| Claude Code | Use headless mode with streamed JSON. Capture the session ID and test resuming it in the original worktree. [Claude Code headless guide](https://code.claude.com/docs/en/headless) |
+
+## Adapter contract
+
+- **Describe.** Report the adapter and runner versions, supported capabilities, and model or provider settings the adapter can apply. Return an actionable error when the runner or requested route is unavailable.
+- **Start.** Receive a task brief, worktree, resolved model route, and attempt ID. Return an opaque session reference. Start inside the coordinator's assigned worktree and retain its native session ID when available.
+- **Observe.** Emit progress, requests for input, and a terminal result in a versioned event format. Record artifacts and model or tool usage when the runner reports them. Treat unknown events as diagnostic data and keep sensitive fields out of the shared handoff cache.
+- **Control.** Advertise only controls verified on the installed runner, such as stop, resume, and live messages. Confirm that work stopped before releasing the slot. Queue handoffs for a later turn if live messages are unavailable. If the original session cannot resume, label a new attempt and link the previous evidence.
+
+The scheduler calls the adapter for the runner selected by role or repository configuration. The router checks runner and model compatibility together. A local-only route must resolve to a local model supported by that adapter. Runner-specific credentials and native session data stay with the runner. The coordinator accounts for each execution slot, including delegated work it controls.
+
+## Add another runner
+
+Implement the contract over the runner's documented API or CLI. Register one adapter name, supply fixtures for its native event format, and run the same conformance tests for launch, terminal status, and every advertised control. Agent SDLC uses the same board, scheduling, and handoff logic for all adapters.
+
+Use a scripted adapter first. Implement the Codex adapter to prove the contract, then add Cline and Claude Code. In the pilot, run two different adapters, verify a candidate commit independently, and export the same evidence format to the [Agent Evaluation Harness](https://github.com/madelineyounes/agent-eval-harness).

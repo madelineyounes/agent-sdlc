@@ -6,11 +6,12 @@ CI runs on every push, pull requests to `main`, and merge queue checks. The week
 | --- | --- |
 | Python on Linux and Windows | Ruff lint and format, unit tests, Bandit, dependency consistency, and pip-audit |
 | GitHub Actions | actionlint syntax and expression checks, zizmor security checks, and actions pinned by commit SHA |
-| Code scanning | CodeQL analyzes Python and waits for GitHub to process its report |
+| Code scanning | CodeQL analyzes Python and JavaScript and waits for GitHub to process its reports |
+| Board prototype | Node.js checks JavaScript syntax and runs board behavior tests |
 | Secrets | Gitleaks scans the checkout and commit history with redacted findings |
 | Dependency upkeep | Dependabot proposes updates to Python packages and GitHub Actions |
 
-The current tests verify the design's internal links and routing example. Add behavior tests with each application feature. Keep Python application dependencies in `requirements.txt` so CI installs and audits them. When a frontend build or graph integration is added, put its build and integration tests behind the same required check.
+The current tests verify the design's internal links, the routing example, and the prototype's approval behavior. Run the board tests locally with `node --test tests/board.test.mjs`. Keep Python application dependencies in `requirements.txt` so CI installs and audits them. Add build and integration tests to the required check as those features land.
 
 Ready PRs from branches in this repository are squash-merged after `ci-required` passes for the current head commit. Drafts wait until they are marked ready, which starts a fresh CI run. Fork PRs use manual review and merging. GitHub's branch rules still apply to automatic merges.
 
