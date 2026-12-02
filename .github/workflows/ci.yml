@@ -73,6 +73,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Check the board prototype
+        run: |
+          node --check prototype/app.mjs
+          node --test tests/board.test.mjs
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
@@ -111,7 +119,7 @@ jobs:
           [[ "$PYTHON_RESULT" == success && "$REPOSITORY_RESULT" == success && "$CODEQL_RESULT" == success ]]
 
   codeql:
-    name: CodeQL (Python)
+    name: CodeQL (Python and JavaScript)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -124,7 +132,7 @@ jobs:
           persist-credentials: false
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
         with:
-          languages: python
+          languages: python, javascript-typescript
           build-mode: none
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
         with:
