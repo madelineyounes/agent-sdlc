@@ -1,0 +1,110 @@
+# Agent SDLC design draft
+
+The first pilot is a local web app and coordinator on one machine. Two workers take separate Git worktrees, exchange a handoff, and bring a decision back to you. The board shows which work can continue while you decide. Neo4j and Redis are the proposed first implementations.
+
+## Decisions and proposals
+
+A decision card asks one question. It shows the agent's recommendation, at most two next-best options, the practical effect of each option, and which tasks are waiting. Link to the current design and evidence. Include a small diagram when the choice changes a workflow or data relationship.
+
+> **Should workers post follow-up issues automatically?**
+>
+> **Recommendation** Review drafts first. One click creates the issue after you've seen its scope.
+>
+> **Alternative** Auto-file drafts from selected repositories. This saves a click and gives agents permission to add to those backlogs.
+>
+> **Waiting on this decision** Publishing the proposed issues. Active coding tasks can continue.
+>
+> **Actions** Keep drafts for review · Request revisions · Defer
+
+An issue proposal shows the target repository, the problem, the smallest useful scope, how you'll know it is fixed, and possible duplicates. You can edit it, link an existing issue, approve publication, or dismiss it. A design proposal opens a versioned design with its diagram and related issues. If the proposal changes, the card requests approval again. The coordinator records the version you approved and routes the response back to the affected sessions.
+
+## State and communication
+
+```mermaid
+flowchart LR
+    Human["You"] <-->|"Decisions, board, activity"| App["Local workstream UI"]
+    App <--> Coord["Coordinator"]
+    Coord <-->|"Issues and PR status"| GitHub["GitHub"]
+    Coord <-->|"Sessions, evidence, approvals"| Graph["Neo4j"]
+    Coord <-->|"Publish and consume handoffs"| Cache["Redis inboxes and context cache"]
+    Coord <-->|"Assignments, handoffs, and progress"| Workers["Agent sessions in Git worktrees"]
+```
+
+| Component | Owns |
+| --- | --- |
+| Graph database | Workstreams, tasks, dependencies, GitHub links, agent identities, sessions, attempts, model choices, handoffs, decisions, execution slots, and verification records. |
+| Redis | Cached context snapshots and inbox notices. Each addressed agent gets a notice. A team handoff fans out to its recipients. |
+| Artifact storage | Full transcripts, designs, patches, and logs. The graph records where to find them and which revision produced them. |
+| GitHub | Issue and PR content, links, and open or closed state. The app owns its own workflow columns. |
+
+An agent identity can have many sessions. A task can have many attempts, each with a worktree, starting SHA, and resolved model route. A handoff links sender and recipients to the task and supporting artifacts. A decision links the approved design or issue draft to the tasks it releases. A verifier result links directly to the tested commit. These relationships let you answer questions such as “Which decision is blocking this issue?” or “Who used the design that just changed?” Keep one durable write path through the coordinator. Use unique IDs and transactions to claim work. [Neo4j concurrency documentation](https://neo4j.com/docs/operations-manual/current/database-internals/concurrent-data-access/)
+
+Move a candidate into review after its configured check passes on the recorded SHA. A changed candidate needs fresh evidence and review. For a dependent task, require a starting commit that contains the reviewed prerequisite commits. An integration conflict goes into **Needs you** with the blocked task and conflict details.
+
+### What passes from cache to cache
+
+An agent publishes a short note, finding, question, or handoff through the coordinator. The message includes a stable ID, author, recipients, workstream, task, and links to evidence. The coordinator stores the message and a delivery record in one graph transaction, then queues a Redis notice. Recipients use the notice to refresh their cached context and record receipt by message ID. Duplicate deliveries are safe. Code or design changes create a new revision so recipients can tell when a handoff has gone stale.
+
+An inbox can be rebuilt from durable pending messages after a restart, and context can be rebuilt from the graph and artifacts after cache eviction. The alternative of treating a shared cache as the only message store is simpler to prototype, but losing the cache could lose a decision or handoff. This draft uses application-level messages that work across model providers. Model prompt caches remain internal to the runner. [Redis Streams delivery and acknowledgment](https://redis.io/docs/latest/develop/use-cases/streaming/)
+
+Scope inbox reads and artifact links to authorized workstreams. Agent text and imported issue content can propose actions. Scheduling, approvals, and publication require explicit application commands.
+
+## GitHub board
+
+Import issues from selected repositories and key them by GitHub ID. Show app status and GitHub open or closed state on the same card. Refresh issue and PR data by polling in the local pilot. Mark stale data when sync fails. Moving a board card can queue or pause work according to its prerequisites. Closing a GitHub issue is a separate, explicit action.
+
+Only approved issue drafts can publish. Record the approved version and a stable publication ID before calling GitHub. If the request times out, reconcile against the publication ID in the issue before trying again. The first board lives in Agent SDLC and links to GitHub. GitHub Projects can later mirror workflow columns if you want the same view in GitHub. [GitHub Issues API](https://docs.github.com/en/rest/issues/issues) · [GitHub Projects API](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects)
+
+## Agent slots and model routing
+
+The global cap is eight live executions, including the lead when it is running. Configure a lower cap and optional per-model limits for local hardware. Queue work when a limit is reached. A worker waiting on you releases its slot only after the runner confirms it has stopped executing. A lost heartbeat alone cannot free the slot. On restart, reconcile active sessions and existing worktrees before starting replacements.
+
+The configuration below is illustrative. Enter your own provider and model IDs. The router validates that a model supports the task's required tools and context size before dispatch. Use a small model for summaries and issue drafts, and choose local or hosted models for planning, coding, or review. You can override a role for the next attempt. Each attempt records its chosen route, model, configuration revision, and any fallback reason.
+
+```toml
+[execution]
+max_agents = 8
+
+[models.local_small]
+provider = "ollama"
+model = "<installed-model-id>"
+max_parallel = 2
+
+[models.hosted_coding]
+provider = "<hosted-provider>"
+model = "<coding-model-id>"
+credential_env = "SDLC_MODEL_API_KEY"
+
+[models.local_coding]
+provider = "ollama"
+model = "<installed-coding-model-id>"
+max_parallel = 1
+
+[routes]
+planning = ["hosted_coding"]
+implementation = ["hosted_coding"]
+review = ["hosted_coding"]
+summary = ["local_small"]
+issue_drafting = ["local_small"]
+
+[repositories."owner/private-project"]
+local_only = true
+
+[repositories."owner/private-project".routes]
+planning = ["local_coding"]
+implementation = ["local_coding"]
+review = ["local_coding"]
+```
+
+Repository routes override the default for that role. Ordered routes can name fallback models. Filter them against repository policies before selecting a model. If a local-only repo has no eligible route, show why it is waiting and ask for a local route. Keep credentials outside the graph and cache. Ollama is the proposed local adapter. [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling)
+
+## Delivery order
+
+| Step | What the pilot must prove |
+| --- | --- |
+| 1. Decision and board prototype | Open one GitHub-linked card and an agent session. Approve one design with a short explanation. Edit and approve an issue draft. See what changes or unblocks. |
+| 2. Graph, worktrees, and slots | Start two independent tasks, restart the coordinator, and recover them. With eight active sessions, a ninth stays queued. A dependent task starts from a commit containing the approved prerequisite commits. |
+| 3. Inbox delivery and GitHub sync | Deliver one handoff to two agents. Rebuild lost cache state without duplicate effects. Simulate a timed-out GitHub create request and reconcile it to one issue. |
+| 4. Model routing and live pilot | Run one local and one hosted route. Demonstrate that a local-only task waits when its configured model is unavailable. Compare one single-session task against the workstream using the same independent verifier. |
+
+Use the [Agent Evaluation Harness](https://github.com/madelineyounes/agent-eval-harness) for correctness, regressions, and tool usage where captured. Track blocked time, time to verified review, and duplicate launches from the workstream records.
