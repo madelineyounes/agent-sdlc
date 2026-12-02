@@ -1,0 +1,18 @@
+name: Inspect active branch checks
+on:
+  pull_request:
+    types: [synchronize]
+permissions: {}
+jobs:
+  rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Show active scan and check requirements
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" \
+            --jq '.[] | select(.type == "code_scanning" or .type == "required_status_checks") | {type, parameters}'
