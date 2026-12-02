@@ -14,6 +14,8 @@ The current tests verify the design's internal links and routing example. Add be
 
 Ready PRs from branches in this repository are squash-merged after `ci-required` passes for the current head commit. Drafts wait until they are marked ready, which starts a fresh CI run. Fork PRs use manual review and merging. GitHub's branch rules still apply to automatic merges.
 
+The merge workflow runs from the default branch and uses GitHub metadata to resolve the PR and checked commit. Its targeted zizmor exception covers the completion trigger. Keep PR code and artifacts out of this privileged workflow.
+
 ## Run the Python checks locally
 
 Use Python 3.12 in a virtual environment. If `requirements.txt` exists, install it alongside the CI requirements and add it to the audit command.

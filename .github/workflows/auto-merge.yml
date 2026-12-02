@@ -1,7 +1,7 @@
 name: Auto-merge passing PRs
 
 on:
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] Reads GitHub metadata only.
     workflows: [CI]
     types: [completed]
 
