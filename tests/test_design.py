@@ -1,3 +1,4 @@
+import json
 import re
 import tomllib
 import unittest
@@ -39,3 +40,16 @@ class DesignTests(unittest.TestCase):
         for route in defaults.values():
             self.assertTrue(route)
             self.assertTrue(set(route).issubset(models))
+
+    def test_main_rules_require_ci_and_code_scanning(self):
+        ruleset_path = ROOT / ".github" / "rulesets" / "main.json"
+        ruleset = json.loads(ruleset_path.read_text(encoding="utf-8"))
+        rules = {rule["type"]: rule for rule in ruleset["rules"]}
+
+        self.assertEqual(ruleset["bypass_actors"], [])
+        required = rules["required_status_checks"]["parameters"]
+        self.assertTrue(required["strict_required_status_checks_policy"])
+        self.assertIn({"context": "ci-required"}, required["required_status_checks"])
+
+        scanners = rules["code_scanning"]["parameters"]["code_scanning_tools"]
+        self.assertIn("CodeQL", {scanner["tool"] for scanner in scanners})
