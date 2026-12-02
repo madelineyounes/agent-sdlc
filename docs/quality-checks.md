@@ -1,15 +1,20 @@
 # Quality checks
 
-CI runs on every push, pull requests to `main`, and merge queue checks. The weekly run checks for advisories even when the code stays the same. The `ci-required` check passes only when both Python runners and the repository security job succeed.
+CI runs on every push, pull requests to `main`, and merge queue checks. The weekly run checks for advisories even when the code stays the same. The `ci-required` check passes only when both Python runners, the repository security job, and CodeQL succeed.
 
 | Area | Checks |
 | --- | --- |
 | Python on Linux and Windows | Ruff lint and format, unit tests, Bandit, dependency consistency, and pip-audit |
 | GitHub Actions | actionlint syntax and expression checks, zizmor security checks, and actions pinned by commit SHA |
+| Code scanning | CodeQL analyzes Python and waits for GitHub to process its report |
 | Secrets | Gitleaks scans the checkout and commit history with redacted findings |
 | Dependency upkeep | Dependabot proposes updates to Python packages and GitHub Actions |
 
 The current tests verify the design's internal links and routing example. Add behavior tests with each application feature. Keep Python application dependencies in `requirements.txt` so CI installs and audits them. When a frontend build or graph integration is added, put its build and integration tests behind the same required check.
+
+Ready PRs from branches in this repository are squash-merged after `ci-required` passes for the current head commit. Drafts wait until they are marked ready, which starts a fresh CI run. Fork PRs use manual review and merging. GitHub's branch rules still apply to automatic merges.
+
+The merge workflow runs from the default branch and uses GitHub metadata to resolve the PR and checked commit. Its targeted zizmor exception covers the completion trigger. Keep PR code and artifacts out of this privileged workflow.
 
 ## Run the Python checks locally
 
@@ -27,7 +32,7 @@ pip-audit --strict -r requirements-ci.txt
 
 ## Make CI required on GitHub
 
-1. Publish the repository and wait for the first CI run so GitHub knows the `ci-required` check.
+1. Publish the repository and wait for the first CI run so GitHub knows the `ci-required` check and has processed CodeQL results.
 2. In **Settings > Rules > Rulesets**, import [the main branch ruleset](../.github/rulesets/main.json). Set **GitHub Actions** as the expected source for `ci-required`.
 3. Confirm the ruleset is active. Open a test PR with a deliberate formatting failure and check that its failed run blocks merging. Fix the failure and check that CI passes. The ruleset also requires pull requests to be current with `main`, requires review threads to be resolved, and blocks direct pushes, force pushes, and branch deletion.
 

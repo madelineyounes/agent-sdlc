@@ -20,7 +20,9 @@ class DesignTests(unittest.TestCase):
         example = re.search(
             r"```toml\n(.*?)\n```", DESIGN.read_text(encoding="utf-8"), re.DOTALL
         )
-        self.assertIsNotNone(example, "The design needs a routing configuration example")
+        self.assertIsNotNone(
+            example, "The design needs a routing configuration example"
+        )
         config = tomllib.loads(example.group(1))
         self.assertEqual(config["execution"]["max_agents"], 8)
 

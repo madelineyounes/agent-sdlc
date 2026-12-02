@@ -4,6 +4,7 @@ on:
   push:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
   schedule:
@@ -97,13 +98,34 @@ jobs:
     name: ci-required
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [python, repository]
+    needs: [python, repository, codeql]
     if: ${{ always() }}
     steps:
-      - name: Require both jobs to succeed
+      - name: Require all jobs to succeed
         env:
           PYTHON_RESULT: ${{ needs.python.result }}
           REPOSITORY_RESULT: ${{ needs.repository.result }}
+          CODEQL_RESULT: ${{ needs.codeql.result }}
         run: |
-          printf 'Python: %s\nRepository: %s\n' "$PYTHON_RESULT" "$REPOSITORY_RESULT"
-          [[ "$PYTHON_RESULT" == success && "$REPOSITORY_RESULT" == success ]]
+          printf 'Python: %s\nRepository: %s\nCodeQL: %s\n' "$PYTHON_RESULT" "$REPOSITORY_RESULT" "$CODEQL_RESULT"
+          [[ "$PYTHON_RESULT" == success && "$REPOSITORY_RESULT" == success && "$CODEQL_RESULT" == success ]]
+
+  codeql:
+    name: CodeQL (Python)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
+        with:
+          languages: python
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
+        with:
+          wait-for-processing: true
