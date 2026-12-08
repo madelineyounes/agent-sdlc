@@ -14,7 +14,7 @@ The [runtime design draft](docs/design.md) covers decision handling, persistence
 
 The [quality checks guide](docs/quality-checks.md) lists the CI checks and explains how to make them required on GitHub.
 
-## Try the board prototype
+## Try the local prototype
 
 From the repository root, serve the prototype with Python 3.12 and open `http://127.0.0.1:8080`.
 
@@ -22,6 +22,8 @@ From the repository root, serve the prototype with Python 3.12 and open `http://
 python -m http.server 8080 --bind 127.0.0.1 --directory prototype
 ```
 
-Open a card to see its linked issue and sample session. Approve the transcript design to move issue #5 to Ready. Edit and approve the proposed issue to try the review flow. The prototype uses sample data and GitHub issue links. All changes stay in the open demo tab.
+Create a named project and optionally add a repository URL. Refresh the page and reopen the project from **Saved projects**. Project details are stored in the browser.
+
+Choose **Open board demo** to inspect a linked issue and sample session. Approve the transcript design to move issue #5 to Ready, or edit and approve a proposed issue. Board changes stay in the open demo tab.
 
 The [runner adapter design](docs/runners.md) scopes the planned Cline, Codex, and Claude Code integrations.
