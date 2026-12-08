@@ -80,7 +80,10 @@ jobs:
       - name: Check the board prototype
         run: |
           node --check prototype/app.mjs
-          node --test tests/board.test.mjs
+          node --check prototype/home.mjs
+          node --experimental-test-coverage --test-coverage-include=prototype/board.mjs --test-coverage-include=prototype/projects.mjs \
+            --test-coverage-lines=80 --test-coverage-branches=70 --test-coverage-functions=80 \
+            --test tests/board.test.mjs tests/projects.test.mjs
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
