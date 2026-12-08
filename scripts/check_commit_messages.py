@@ -23,8 +23,18 @@ def main():
     parser.add_argument("head")
     args = parser.parse_args()
     log = subprocess.check_output(
-        ["git", "log", "--no-merges", "-z", "--encoding=UTF-8", "--format=tformat:%h%x00%B",
-         f"{args.base}..{args.head}", "--"], text=True, encoding="utf-8",
+        [
+            "git",
+            "log",
+            "--no-merges",
+            "-z",
+            "--encoding=UTF-8",
+            "--format=tformat:%h%x00%B",
+            f"{args.base}..{args.head}",
+            "--",
+        ],
+        text=True,
+        encoding="utf-8",
     )
     entries = log.removesuffix("\0").split("\0") if log else []
     failed = False

@@ -21,15 +21,24 @@ class IssueLinkTests(unittest.TestCase):
         self.assertIsNotNone(issue_link_error("Closes #66\nNo issue: Maintenance."))
 
     def test_ignores_examples_and_plain_mentions(self):
-        for body in ("Related issue #66", "<!--\nCloses #66\n-->", "```md\nCloses #66\n```",
-                     "~~~\nCloses #66\n~~~", "    Closes #66", "Closes #0"):
+        for body in (
+            "Related issue #66",
+            "<!--\nCloses #66\n-->",
+            "```md\nCloses #66\n```",
+            "~~~\nCloses #66\n~~~",
+            "    Closes #66",
+            "Closes #0",
+        ):
             with self.subTest(body=body):
                 self.assertIsNotNone(issue_link_error(body))
 
     def test_reads_an_event_or_the_current_pull_request(self):
         with tempfile.TemporaryDirectory() as directory:
             document = Path(directory) / "event.json"
-            with patch("sys.argv", ["check_issue_links", str(document)]), redirect_stdout(io.StringIO()) as output:
+            with (
+                patch("sys.argv", ["check_issue_links", str(document)]),
+                redirect_stdout(io.StringIO()) as output,
+            ):
                 document.write_text(json.dumps({"pull_request": {"body": None}}), encoding="utf-8")
                 self.assertEqual(main(), 1)
                 self.assertIn("Closes #N", output.getvalue())
