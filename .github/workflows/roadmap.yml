@@ -1,0 +1,49 @@
+name: Sync roadmap dependencies
+
+on:
+  workflow_dispatch:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+concurrency:
+  group: roadmap-dependencies
+
+jobs:
+  sync:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.number == 33 && github.event.label.name == 'roadmap:sync'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Record and verify blocked-by links
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          jq -e 'type == "object" and all(to_entries[];
+            (.key | test("^[1-9][0-9]*$")) and
+            (.value | type == "array" and all(.[]; type == "number" and . > 0 and . == floor)))' \
+            .github/roadmap-dependencies.json >/dev/null
+          while IFS=$'\t' read -r issue blockers; do
+            endpoint="repos/$GITHUB_REPOSITORY/issues/$issue/dependencies/blocked_by"
+            existing=$(gh api --paginate "$endpoint" --jq '.[].number')
+            for blocker in $blockers; do
+              if ! grep -Fxq "$blocker" <<< "$existing"; then
+                id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$blocker" --jq '.id')
+                gh api --method POST "$endpoint" -F issue_id="$id" --silent
+              fi
+            done
+            recorded=$(gh api --paginate "$endpoint" --jq '.[].number')
+            for blocker in $blockers; do grep -Fxq "$blocker" <<< "$recorded"; done
+          done < <(jq -r 'to_entries[] | [.key, (.value | map(tostring) | join(" "))] | @tsv' .github/roadmap-dependencies.json)
+          echo "Verified roadmap dependencies." >> "$GITHUB_STEP_SUMMARY"

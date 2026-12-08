@@ -37,4 +37,4 @@ Each ticket should describe a result a builder can verify. Link published GitHub
 | BAML and implementation language | Try BAML on one structured proposal or critique if prompt maintenance becomes a problem. Profile the pilot before deciding whether another implementation language would improve it. [BAML proposal](https://github.com/madelineyounes/agent-sdlc/issues/21) · [Language investigation](https://github.com/madelineyounes/agent-sdlc/issues/19) |
 | Cloud and mobile controls | Decide which work may leave the builder's machine, which artifacts can be viewed remotely, and which actions require the builder's approval. Prove monitoring and reconnection before adding remote execution controls. |
 
-Existing GitHub issues are planning inputs for this roadmap. Their current status still lives in GitHub.
+Follow the [roadmap tracker](https://github.com/madelineyounes/agent-sdlc/issues/33) for current issue status. The [dependency manifest](../.github/roadmap-dependencies.json) records each issue's direct blockers. GitHub Actions verifies those links when the manifest changes. Maintainers can also run **Sync roadmap dependencies** from Actions.

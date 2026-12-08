@@ -7,7 +7,8 @@ CI runs on every push, pull requests to `main`, and merge queue checks. The week
 | Python on Linux and Windows | Ruff lint and format, unit tests, Bandit, dependency consistency, and pip-audit |
 | GitHub Actions | actionlint syntax and expression checks, zizmor security checks, and actions pinned by commit SHA |
 | Code scanning | CodeQL analyzes Python and JavaScript and waits for GitHub to process its reports |
-| Board prototype | Node.js checks JavaScript syntax and runs board behavior tests |
+| Board prototype | Node.js checks JavaScript syntax and runs the board tests with 80% line and function coverage and 70% branch coverage |
+| Pull requests | Commit subjects, diff whitespace, and the issue reference in the description |
 | Secrets | Gitleaks scans the checkout and commit history with redacted findings |
 | Dependency upkeep | Dependabot proposes updates to Python packages and GitHub Actions |
 
@@ -15,7 +16,7 @@ The current tests verify the design's internal links, the routing example, and t
 
 Ready PRs from branches in this repository are squash-merged after `ci-required` passes for the current head commit. Drafts wait until they are marked ready, which starts a fresh CI run. Fork PRs use manual review and merging. GitHub's branch rules still apply to automatic merges.
 
-The merge workflow runs from the default branch and uses GitHub metadata to resolve the PR and checked commit. Its targeted zizmor exception covers the completion trigger. Keep PR code and artifacts out of this privileged workflow.
+The merge workflow runs from the default branch and uses GitHub metadata to resolve the PR and checked commit. It checks the current PR description using the validator from the default branch before merging. Use `Closes #N` for completed issue work, `Refs #N` for partial work, or `No issue:` with a reason. Create issue-backed branches from the issue's **Development** section.
 
 ## Run the Python checks locally
 
