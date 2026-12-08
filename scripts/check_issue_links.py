@@ -3,11 +3,15 @@ import json
 import re
 from pathlib import Path
 
-
-MARKDOWN_BLOCKS = re.compile(r"<!--.*?(?:-->|\Z)|^ {0,3}(\x60{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[ \t]*$|\Z)",
-                             re.MULTILINE | re.DOTALL)
-ISSUE_LINK = re.compile(r" {0,3}(?:[-*+] +)?(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?|refs)"
-                        r"(?:[ \t]*:[ \t]*|[ \t]+)(?:[\w-]+/[\w.-]+)?#[1-9][0-9]*[ \t]*", re.IGNORECASE)
+MARKDOWN_BLOCKS = re.compile(
+    r"<!--.*?(?:-->|\Z)|^ {0,3}(\x60{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[ \t]*$|\Z)",
+    re.MULTILINE | re.DOTALL,
+)
+ISSUE_LINK = re.compile(
+    r" {0,3}(?:[-*+] +)?(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?|refs)"
+    r"(?:[ \t]*:[ \t]*|[ \t]+)(?:[\w-]+/[\w.-]+)?#[1-9][0-9]*[ \t]*",
+    re.IGNORECASE,
+)
 NO_ISSUE = re.compile(r" {0,3}(?:[-*+] +)?No issue:[ \t]*\S.*", re.IGNORECASE)
 
 
