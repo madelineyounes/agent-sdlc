@@ -1,6 +1,8 @@
 # Agent SDLC
 
-Agent SDLC coordinates coding agents across your repositories. Give a workstream a goal, review the proposed plan, and follow the work from GitHub issue to verified change.
+Agent SDLC is a design tool and code factory for personal projects and rapid prototypes. Sketch an idea, collect references, and approve a spec. The factory turns that spec into GitHub-linked work, coordinates coding agents, and brings back a prototype with evidence of what passed. You make the design decisions and can see why the code took its current shape.
+
+Read the [product specification](docs/spec.md) for the full workflow and the [delivery roadmap](docs/roadmap.md) for the first implementation milestones.
 
 ## Your workstream view
 
@@ -8,7 +10,7 @@ Agent SDLC coordinates coding agents across your repositories. Give a workstream
 - **Issue board** shows Backlog, Ready, In progress, Waiting, Review, and Done. Cards link to GitHub issues and PRs and show which agent is working on them, what is blocked, and which checks passed.
 - **Agents** shows each agent's task, model, status, and latest activity. Open a session to read the evidence, send guidance, or pause work. Up to eight agents can execute at once across all workstreams.
 
-The [design draft](docs/design.md) covers the graph database, shared memory, model routing, and first delivery milestones. The [reference designs](docs/reference-designs.md) show which existing systems are worth trying and what to look for.
+The [runtime design draft](docs/design.md) covers decision handling, persistence, agent handoffs, and model routing. The [reference designs](docs/reference-designs.md) collect existing systems to evaluate.
 
 The [quality checks guide](docs/quality-checks.md) lists the CI checks and explains how to make them required on GitHub.
 
@@ -23,5 +25,3 @@ python -m http.server 8080 --bind 127.0.0.1 --directory prototype
 Open a card to see its linked issue and sample session. Approve the transcript design to move issue #5 to Ready. Edit and approve the proposed issue to try the review flow. The prototype uses sample data and GitHub issue links. All changes stay in the open demo tab.
 
 The [runner adapter design](docs/runners.md) scopes the planned Cline, Codex, and Claude Code integrations.
-
-Factory Droid's Workstreams are the starting point for a lead session you can steer and worker sessions you can open directly. [Factory Workstreams](https://docs.factory.com/workstreams/overview)

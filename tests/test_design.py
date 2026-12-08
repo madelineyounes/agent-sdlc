@@ -12,7 +12,9 @@ class DesignTests(unittest.TestCase):
     def test_markdown_links_to_local_pages_exist(self):
         for page in (ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))):
             body = page.read_text(encoding="utf-8")
-            links = re.findall(r"\]\(([^:/#]+(?:/[^:#)]*)?\.(?:md|json))\)", body)
+            links = re.findall(
+                r"\]\(([^:/#)\r\n]+(?:/[^:#)\r\n]*)?\.(?:md|json))\)", body
+            )
             for link in links:
                 with self.subTest(page=page.name, link=link):
                     self.assertTrue((page.parent / link).is_file())

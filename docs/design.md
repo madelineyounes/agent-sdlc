@@ -1,6 +1,6 @@
-# Agent SDLC design draft
+# Agent SDLC runtime design draft
 
-The first pilot is a local web app and coordinator on one machine. Two workers take separate Git worktrees, exchange a handoff, and bring a decision back to you. The board shows which work can continue while you decide. Neo4j and Redis are the proposed first implementations.
+This draft describes how the coordinator can run work from the [product specification](spec.md). The first pilot is local. Two workers take separate Git worktrees, exchange a handoff, and bring a decision back to the builder. The board shows which work can continue while they decide. Neo4j and Redis describe one persistence and delivery option. The [delivery roadmap](roadmap.md) starts by testing the local requirements.
 
 ## Decisions and proposals
 
@@ -100,14 +100,8 @@ review = ["local_coding"]
 
 Repository routes override the default for that role. Ordered routes can name fallback models. Filter them against repository policies before selecting a model. If a local-only repo has no eligible route, show why it is waiting and ask for a local route. Keep credentials outside the graph and cache. Ollama is the proposed local adapter. [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling)
 
-## Delivery order
+## Runtime acceptance cases
 
-| Step | What the pilot must prove |
-| --- | --- |
-| 1. Decision and board prototype | Open one GitHub-linked card and an agent session. Approve one design with a short explanation. Edit and approve an issue draft. See what changes or unblocks. |
-| 2. Graph, worktrees, and slots | Start two independent tasks, restart the coordinator, and recover them. With eight active sessions, a ninth stays queued. A dependent task starts from a commit containing the approved prerequisite commits. |
-| Runner adapters | Prove the contract with a scripted runner and Codex, then add Cline and Claude Code using the same conformance checks. |
-| 3. Inbox delivery and GitHub sync | Deliver one handoff to two agents. Rebuild lost cache state without duplicate effects. Simulate a timed-out GitHub create request and reconcile it to one issue. |
-| 4. Model routing and live pilot | Run workers with two different coding runners and one local and one hosted model route. Demonstrate that a local-only task waits when its configured model is unavailable. Compare one single-session task against the workstream using the same independent verifier. |
-
-Use the [Agent Evaluation Harness](https://github.com/madelineyounes/agent-eval-harness) for correctness, regressions, and tool usage where captured. Track blocked time, time to verified review, and duplicate launches from the workstream records.
+- Recover two independent attempts after a coordinator restart. With eight active sessions, queue the ninth. A dependent task starts from a commit containing the approved prerequisite commits.
+- Deliver a handoff to two agents. Rebuild lost cache state without duplicate effects. Simulate a timed-out GitHub create request and reconcile it to one issue.
+- Run the same fixture through two runner adapters. Confirm that a local-only task waits when its route is unavailable. Export captures for comparison with the same independent verifier. [Pomona](https://github.com/madelineyounes/agent-eval-harness)
