@@ -20,10 +20,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: read
+      actions: write
       contents: write
       pull-requests: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Merge the checked pull request
         env:
           GH_TOKEN: ${{ github.token }}
@@ -42,4 +46,10 @@ jobs:
               if length == 1 then .[0].number else empty end')
           if [[ -z "$pr" ]]; then exit 0; fi
 
+          gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json body > "$RUNNER_TEMP/agent-sdlc-pr.json"
+          python3 -m scripts.check_issue_links "$RUNNER_TEMP/agent-sdlc-pr.json"
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$pr/files" --jq '.[].filename')
           gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$HEAD_SHA"
+          if grep -Fxq -e .github/roadmap-dependencies.json -e .github/workflows/roadmap.yml <<< "$files"; then
+            gh workflow run roadmap.yml --repo "$GITHUB_REPOSITORY" --ref main
+          fi
