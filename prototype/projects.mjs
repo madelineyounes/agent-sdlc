@@ -1,4 +1,5 @@
 const prefix = "agent-sdlc:project:";
+const brainstormPrefix = "agent-sdlc:brainstorm:";
 
 function repositoryUrl(value) {
   const url = value.trim();
@@ -37,4 +38,34 @@ export function listProjects(storage) {
     .map((key) => readProject(storage, key.slice(prefix.length)))
     .filter(Boolean)
     .sort((first, second) => first.name.localeCompare(second.name));
+}
+
+function validateBrainstorm({ notes, sources }) {
+  if (typeof notes !== "string" || !Array.isArray(sources)) {
+    throw new Error("Saved brainstorm data could not be read.");
+  }
+  return {
+    notes,
+    sources: sources.map(({ title, url }) => {
+      const name = title.trim();
+      if (!name || name.length > 120) {
+        throw new Error("Give each source a title of up to 120 characters.");
+      }
+      const address = URL.canParse(url) ? new URL(url) : null;
+      if (!address || !["http:", "https:"].includes(address.protocol) || address.username || address.password) {
+        throw new Error("Enter an HTTP or HTTPS source URL without credentials.");
+      }
+      return { title: name, url: address.href };
+    }),
+  };
+}
+
+export function readBrainstorm(storage, projectId) {
+  const stored = storage.getItem(brainstormPrefix + projectId);
+  return stored === null ? { notes: "", sources: [] } : validateBrainstorm(JSON.parse(stored));
+}
+
+export function saveBrainstorm(storage, projectId, brainstorm) {
+  const saved = validateBrainstorm(brainstorm);
+  storage.setItem(brainstormPrefix + projectId, JSON.stringify(saved));
 }

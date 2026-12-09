@@ -1,9 +1,15 @@
-import { createProject, listProjects, readProject } from "./projects.mjs";
+import { createProject, listProjects, readBrainstorm, readProject, saveBrainstorm } from "./projects.mjs";
 
 const form = document.querySelector("#new-project");
 const error = document.querySelector("#project-error");
 const status = document.querySelector("#project-list-status");
 const list = document.querySelector("#project-list");
+const projectId = new URLSearchParams(window.location.search).get("project");
+const brainstorm = document.querySelector("#brainstorm");
+const sourceList = document.querySelector("#brainstorm-sources");
+const addSource = document.querySelector("#add-source");
+const brainstormError = document.querySelector("#brainstorm-error");
+const brainstormStatus = document.querySelector("#brainstorm-status");
 
 function projectUrl(id) {
   return `?${new URLSearchParams({ project: id })}`;
@@ -31,6 +37,20 @@ function showProjects() {
   }
 }
 
+function appendSource({ title = "", url = "" } = {}) {
+  const fields = document.querySelector("#source-fields").content.firstElementChild.cloneNode(true);
+  const titleInput = fields.querySelector('[name="source-title"]');
+  titleInput.value = title;
+  fields.querySelector('[name="source-url"]').value = url;
+  fields.querySelector("button").addEventListener("click", () => {
+    fields.remove();
+    brainstormStatus.textContent = "";
+    addSource.focus();
+  });
+  sourceList.append(fields);
+  return titleInput;
+}
+
 function openProject(id) {
   if (id === null) return;
   try {
@@ -50,8 +70,40 @@ function openProject(id) {
     document.title = `${project.name} · Agent SDLC`;
   } catch {
     status.textContent = "This saved project could not be opened.";
+    return;
+  }
+
+  try {
+    const { notes, sources } = readBrainstorm(window.localStorage, id);
+    brainstorm.elements.notes.value = notes;
+    sources.forEach(appendSource);
+  } catch {
+    brainstormError.textContent = "Saved brainstorm data could not be opened.";
+    for (const control of brainstorm.elements) control.disabled = true;
   }
 }
+
+addSource.addEventListener("click", () => {
+  brainstormStatus.textContent = "";
+  appendSource().focus();
+});
+brainstorm.addEventListener("input", () => {
+  brainstormStatus.textContent = "";
+});
+brainstorm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  brainstormError.textContent = "";
+  const fields = new FormData(brainstorm);
+  const urls = fields.getAll("source-url");
+  const sources = fields.getAll("source-title").map((title, index) => ({ title, url: urls[index] }));
+  try {
+    saveBrainstorm(window.localStorage, projectId, { notes: fields.get("notes"), sources });
+    brainstormStatus.textContent = "Brainstorm saved.";
+  } catch (failure) {
+    brainstormStatus.textContent = "";
+    brainstormError.textContent = failure.message;
+  }
+});
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -67,4 +119,4 @@ form.addEventListener("submit", (event) => {
 
 window.addEventListener("storage", showProjects);
 showProjects();
-openProject(new URLSearchParams(window.location.search).get("project"));
+openProject(projectId);
