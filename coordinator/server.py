@@ -20,6 +20,7 @@ from coordinator.store import (
 PROTOTYPE = Path(__file__).resolve().parents[1] / "prototype"
 SPEC_ROUTE = "/api/spec"
 BOARD_ROUTE = "/api/tasks"
+ENHANCE_ROUTE = "/api/task-enhancements"
 
 
 def _project_id(value: str) -> str:
@@ -110,13 +111,20 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
             if not self._local_host():
                 self.send_error(HTTPStatus.FORBIDDEN)
                 return
-            if self.path not in {SPEC_ROUTE, BOARD_ROUTE}:
+            if self.path not in {SPEC_ROUTE, BOARD_ROUTE, ENHANCE_ROUTE}:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             try:
                 body = self._request_body()
                 if self.path == SPEC_ROUTE:
                     result = asdict(self._write_spec(body))
+                elif self.path == ENHANCE_ROUTE:
+                    preview = store.preview_task_enhancement(
+                        _project_id(body["project"]),
+                        _revision(body["revision"]),
+                        self._board_task(body),
+                    )
+                    result = asdict(preview)
                 else:
                     tasks = self._write_task(body)
                     result = {"tasks": [asdict(task) for task in tasks]}
@@ -139,10 +147,18 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
             return body
 
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:
-            key = _project_id(body["id"])
             create = body["create"]
             if not isinstance(create, bool):
                 raise TypeError("Send the create state as a boolean.")
+            return store.save_board_task(
+                _project_id(body["project"]),
+                _revision(body["revision"]),
+                self._board_task(body),
+                create=create,
+            )
+
+        @staticmethod
+        def _board_task(body: dict) -> BoardTask:
             if not isinstance(body["done"], bool):
                 raise TypeError("Send the done state as a boolean.")
             tags = body["tags"]
@@ -153,17 +169,12 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
             for value in tags:
                 tag = _text(value, limit=40)
                 known_tags.setdefault(tag.lower(), tag)
-            return store.save_board_task(
-                _project_id(body["project"]),
-                _revision(body["revision"]),
-                BoardTask(
-                    key,
-                    _text(body["title"], limit=120),
-                    tuple(known_tags.values()),
-                    tuple(dict.fromkeys(_project_id(item) for item in prerequisites)),
-                    body["done"],
-                ),
-                create=create,
+            return BoardTask(
+                _project_id(body["id"]),
+                _text(body["title"], limit=120),
+                tuple(known_tags.values()),
+                tuple(dict.fromkeys(_project_id(item) for item in prerequisites)),
+                body["done"],
             )
 
         def _write_spec(self, body: dict) -> SpecState:

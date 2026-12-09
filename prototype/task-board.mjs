@@ -79,6 +79,8 @@ function renderGraph(graph, tasks, tag) {
 
 export function setupTaskBoard(project) {
   const section = document.querySelector("#task-workspace");
+  const taskLink = document.querySelector("#project-task-link");
+  const taskLocked = document.querySelector("#project-task-locked");
   const board = document.querySelector("#project-task-board");
   const graph = document.querySelector("#project-task-graph");
   const editor = document.querySelector("#task-editor");
@@ -90,11 +92,22 @@ export function setupTaskBoard(project) {
   const knownTags = document.querySelector("#task-known-tags");
   const editorTags = document.querySelector("#task-editor-tags");
   const addTag = document.querySelector("#add-task-tag");
+  const enhance = document.querySelector("#enhance-task");
+  const enhancement = document.querySelector("#task-enhancement");
+  const enhancementChanges = document.querySelector("#task-enhancement-changes");
+  const apply = document.querySelector("#apply-task-enhancement");
+  const decline = document.querySelector("#decline-task-enhancement");
   let revision;
   let tasks = [];
   let editing;
   let newId;
   let tags = [];
+  let proposal;
+
+  function clearPreview() {
+    proposal = undefined;
+    enhancement.hidden = true;
+  }
 
   function renderEditorTags() {
     editorTags.replaceChildren(...tags.map(tag => {
@@ -103,6 +116,7 @@ export function setupTaskBoard(project) {
       remove.type = "button";
       remove.setAttribute("aria-label", `Remove tag ${tag}`);
       remove.addEventListener("click", () => {
+        clearPreview();
         tags = tags.filter(value => value !== tag);
         renderEditorTags();
         editor.elements.tag.focus();
@@ -115,6 +129,7 @@ export function setupTaskBoard(project) {
   function addEditorTag() {
     const value = editor.elements.tag.value.trim();
     if (value && !tags.some(tag => tag.toLowerCase() === value.toLowerCase())) {
+      clearPreview();
       tags.push(value);
       renderEditorTags();
     }
@@ -122,6 +137,7 @@ export function setupTaskBoard(project) {
   }
 
   function edit(task) {
+    clearPreview();
     editing = task?.id;
     newId = undefined;
     editor.elements.title.value = task?.title ?? "";
@@ -142,6 +158,20 @@ export function setupTaskBoard(project) {
       return label;
     });
     choices.replaceChildren(...options);
+  }
+
+  function taskDraft() {
+    if (!editing && !newId) newId = crypto.randomUUID();
+    const input = new FormData(editor);
+    const pendingTag = input.get("tag").trim();
+    const included = tags.some(tag => tag.toLowerCase() === pendingTag.toLowerCase());
+    return {
+      id: editing ?? newId, create: !editing, project, revision,
+      title: input.get("title"),
+      tags: pendingTag && !included ? [...tags, pendingTag] : tags,
+      prerequisites: input.getAll("prerequisite"),
+      done: input.has("done"),
+    };
   }
 
   function renderViews() {
@@ -196,6 +226,51 @@ export function setupTaskBoard(project) {
   }
 
   filter.addEventListener("change", renderViews);
+  editor.addEventListener("input", clearPreview);
+  enhance.addEventListener("click", async () => {
+    if (!editor.reportValidity()) return;
+    clearPreview();
+    error.textContent = "";
+    section.inert = true;
+    const currentRevision = revision;
+    try {
+      const result = await coordinatorRequest("/api/task-enhancements", taskDraft());
+      if (revision !== currentRevision) return;
+      proposal = result;
+      const changes = [
+        ...result.tags.map(tag => element("li", `Add tag: ${tag}`)),
+        ...result.prerequisites.map(([, title]) => element("li", `Require: ${title}`)),
+        ...result.rejected_edges.map(edge => element("li", edge, "form-error")),
+      ];
+      enhancementChanges.replaceChildren(...(changes.length ? changes : [
+        element("li", "No matching tags or prerequisites to suggest."),
+      ]));
+      apply.disabled = !result.tags.length && !result.prerequisites.length;
+      enhancement.hidden = false;
+    } catch (failure) {
+      error.textContent = failure.message;
+    } finally {
+      section.inert = false;
+      if (!enhancement.hidden) decline.focus();
+    }
+  });
+  decline.addEventListener("click", () => {
+    clearPreview();
+    enhance.focus();
+  });
+  apply.addEventListener("click", () => {
+    if (!proposal) return;
+    const { tags: suggestedTags, prerequisites } = proposal;
+    addEditorTag();
+    tags.push(...suggestedTags);
+    renderEditorTags();
+    const suggested = new Set(prerequisites.map(([id]) => id));
+    for (const choice of choices.querySelectorAll("input")) {
+      if (suggested.has(choice.value)) choice.checked = true;
+    }
+    clearPreview();
+    editor.querySelector('[type="submit"]').focus();
+  });
   addTag.addEventListener("click", () => {
     addEditorTag();
     editor.elements.tag.focus();
@@ -213,21 +288,13 @@ export function setupTaskBoard(project) {
   editor.addEventListener("submit", async event => {
     event.preventDefault();
     error.textContent = "";
-    addEditorTag();
-    const input = new FormData(editor);
+    clearPreview();
     const submit = editor.querySelector('[type="submit"]');
     submit.disabled = true;
     section.inert = true;
     const currentRevision = revision;
-    if (!editing && !newId) newId = crypto.randomUUID();
     try {
-      const data = await coordinatorRequest(endpoint, {
-        id: editing ?? newId, create: !editing, project, revision,
-        title: input.get("title"),
-        tags,
-        prerequisites: input.getAll("prerequisite"),
-        done: input.has("done"),
-      });
+      const data = await coordinatorRequest(endpoint, taskDraft());
       if (revision === currentRevision) render(data);
     } catch (failure) {
       error.textContent = failure.message;
@@ -241,6 +308,8 @@ export function setupTaskBoard(project) {
     if (revision === approvedRevision) return;
     revision = approvedRevision;
     section.hidden = !revision;
+    taskLink.hidden = !revision;
+    taskLocked.hidden = Boolean(revision);
     editor.hidden = true;
     error.textContent = "";
     if (!revision) return;

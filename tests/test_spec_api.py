@@ -135,6 +135,25 @@ class SpecTests(unittest.TestCase):
             status, error = save(client, "Setup", id=setup_id, prerequisites=[verify])
             self.assertEqual(status, 400)
             self.assertIn("cycle", error["error"])
+            self.assertIn('"Setup" to "Verify"', error["error"])
+            self.assertEqual(self.request(client, path="/api/tasks"), (200, board))
+
+            proposed = task("Setup Verify pilot", id=setup_id)
+            status, preview = self.request(client, proposed, "/api/task-enhancements")
+            self.assertEqual(status, 200)
+            self.assertEqual(preview["tags"], ["pilot"])
+            self.assertEqual(preview["prerequisites"], [])
+            self.assertEqual(len(preview["rejected_edges"]), 1)
+            rejected_edge = preview["rejected_edges"][0]
+            self.assertIn('"Setup Verify pilot" to "Verify"', rejected_edge)
+            self.assertEqual(self.request(client, path="/api/tasks"), (200, board))
+
+            proposed = task("Test Setup for pilot")
+            status, preview = self.request(client, proposed, "/api/task-enhancements")
+            self.assertEqual(status, 200)
+            self.assertEqual(preview["tags"], ["pilot"])
+            self.assertEqual(preview["prerequisites"], [[setup_id, "Setup"]])
+            self.assertEqual(preview["rejected_edges"], [])
             self.assertEqual(self.request(client, path="/api/tasks"), (200, board))
             status, updated = save(
                 client, "Setup", id=setup["id"], tags=setup["tags"], done=True
@@ -144,3 +163,11 @@ class SpecTests(unittest.TestCase):
             self.assertTrue(rows["Setup"]["done"])
             self.assertEqual(rows["Verify"]["prerequisites"], [setup["id"]])
             self.assertEqual(rows["Verify"]["blockers"], [])
+
+            proposed["tags"] = preview["tags"]
+            proposed["prerequisites"] = [key for key, _ in preview["prerequisites"]]
+            status, updated = self.request(client, proposed, "/api/tasks")
+            self.assertEqual(status, 200)
+            rows = {row["title"]: row for row in updated["tasks"]}
+            self.assertEqual(rows["Test Setup for pilot"]["prerequisites"], [setup_id])
+            self.assertEqual(rows["Test Setup for pilot"]["tags"], ["pilot"])
