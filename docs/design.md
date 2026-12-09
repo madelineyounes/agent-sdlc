@@ -20,6 +20,16 @@ An issue proposal shows the target repository, the problem, the smallest useful 
 
 ## State and communication
 
+### Local pilot storage
+
+The coordinator stores the local pilot in a SQLite file. Register a browser project with its existing project ID, name, and repository link. The coordinator uses that ID to scope task dependencies, decision approvals, and attempts. Keep one write path through the coordinator.
+
+Tasks, decisions, and attempts use separate tables. An approval references the decision that names the exact revision. Adding a task and its prerequisite edges commits in one transaction. On restart, load the project by ID, recover each attempt's session ID, and recheck its runner before dispatching work. A test closes and reopens the database and checks recovery, blockers, and the tasks an approval releases. [SQLite foreign keys](https://www.sqlite.org/foreignkeys.html)
+
+The Neo4j proposal below represents dependencies as graph relationships and uses transactions for durable writes. SQLite covers the pilot's direct blocker and release queries with joins and needs no database service. If the coordinator later needs a shared database across hosts, or deeper graph queries become a bottleneck, benchmark the same restart and dependency fixture in Neo4j. To migrate, preserve project, task, decision, revision, and attempt IDs. Compare recovered records and query results before switching the coordinator's write path. [Neo4j transactions](https://neo4j.com/docs/operations-manual/current/database-internals/concurrent-data-access/)
+
+### Graph and cache proposal
+
 ```mermaid
 flowchart LR
     Human["You"] <-->|"Decisions, board, activity"| App["Local workstream UI"]
