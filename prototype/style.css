@@ -60,6 +60,8 @@ main { max-width: 1328px; margin: auto; padding: 32px 24px 56px; }
 .project-list li { border-top: 1px solid var(--line); padding: 10px 0; overflow-wrap: anywhere; }
 .project-list small { display: block; margin-top: 5px; color: var(--muted); }
 #project-view h1 { margin-top: 14px; overflow-wrap: anywhere; }
+.project-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-block: 12px; border-bottom: 1px solid var(--line); }
+.project-flow .muted { font-size: .88rem; }
 #brainstorm-title { margin-top: 20px; }
 #brainstorm fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; min-width: 0; }
 #brainstorm fieldset button { margin-top: 10px; }
@@ -81,6 +83,8 @@ main { max-width: 1328px; margin: auto; padding: 32px 24px 56px; }
 #task-editor-tags { display: flex; flex-wrap: wrap; gap: 7px; list-style: none; padding: 0; }
 #task-editor-tags button { border: 0; }
 .task-graph-match { fill: #e6eeea; stroke: var(--green); }
+#task-enhancement { border: 1px solid var(--line); border-radius: 8px; margin-top: 12px; padding: 12px; }
+#task-enhancement-changes { padding-inline-start: 24px; }
 .decision-card, .agent-card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--white); }
 .decision-card + .decision-card, .agent-card + .agent-card { margin-top: 10px; }
 .decision-card p:not(.section-label), .agent-card p { line-height: 1.5; margin-top: 8px; font-size: .92rem; overflow-wrap: anywhere; }

@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
@@ -168,6 +169,17 @@ class BoardTask:
     blockers: tuple[tuple[str, str], ...] = ()
 
 
+@dataclass(frozen=True)
+class TaskEnhancement:
+    tags: tuple[str, ...]
+    prerequisites: tuple[tuple[str, str], ...]
+    rejected_edges: tuple[str, ...]
+
+
+def _title_phrase(value: str) -> str:
+    return " " + " ".join(re.findall(r"\w+", value.lower())) + " "
+
+
 class StaleRevision(ValueError):
     pass
 
@@ -288,22 +300,83 @@ class Store:
             self._require_approved_spec(db, project_id, revision)
             return self._board_tasks(db, project_id, revision)
 
+    def preview_task_enhancement(
+        self, project_id: str, revision: int, task: BoardTask
+    ) -> TaskEnhancement:
+        with self._transaction() as db:
+            self._require_approved_spec(db, project_id, revision)
+            tasks = self._board_tasks(db, project_id, revision)
+            title = _title_phrase(task.title)
+            selected_tags = {tag.lower() for tag in task.tags}
+            tags = {}
+            prerequisites = []
+            rejected_edges = []
+            for candidate in tasks:
+                for tag in candidate.tags:
+                    phrase = _title_phrase(tag)
+                    key = tag.lower()
+                    if phrase.strip() and phrase in title and key not in selected_tags:
+                        tags.setdefault(key, tag)
+                phrase = _title_phrase(candidate.title)
+                if candidate.id == task.id or not phrase.strip() or phrase not in title:
+                    continue
+                if candidate.id in task.prerequisites:
+                    continue
+                if self._would_create_cycle(db, project_id, task.id, candidate.id):
+                    message = self._cycle_message(task.title, candidate.title)
+                    rejected_edges.append(message)
+                else:
+                    prerequisites.append((candidate.id, candidate.title))
+            return TaskEnhancement(
+                tuple(tags.values()), tuple(prerequisites), tuple(rejected_edges)
+            )
+
+    @staticmethod
+    def _would_create_cycle(
+        db: sqlite3.Connection, project_id: str, task_id: str, prerequisite_id: str
+    ) -> bool:
+        root = db.execute(
+            """WITH RECURSIVE upstream(id) AS (
+                   SELECT :prerequisite
+                   UNION
+                   SELECT edge.prerequisite_id
+                   FROM task_dependencies AS edge
+                   JOIN upstream ON edge.task_id = upstream.id
+                   WHERE edge.project_id = :project
+               )
+               SELECT 1 FROM upstream WHERE id = :task""",
+            {"prerequisite": prerequisite_id, "project": project_id, "task": task_id},
+        ).fetchone()
+        return root is not None
+
+    @staticmethod
+    def _cycle_message(title: str, prerequisite: str) -> str:
+        edge = f'"{title}" to "{prerequisite}"'
+        return f"Adding the prerequisite edge from {edge} would create a cycle."
+
     def save_board_task(
         self, project_id: str, revision: int, task: BoardTask, *, create: bool
     ) -> tuple[BoardTask, ...]:
         with self._transaction(write=True) as db:
             self._require_approved_spec(db, project_id, revision)
             rows = db.execute(
-                "SELECT task_id FROM spec_tasks WHERE project_id = ? AND revision = ?",
+                """SELECT tasks.id, tasks.title
+                   FROM spec_tasks JOIN tasks ON tasks.project_id = spec_tasks.project_id
+                       AND tasks.id = spec_tasks.task_id
+                   WHERE spec_tasks.project_id = ? AND revision = ?""",
                 (project_id, revision),
             )
-            task_ids = {task_id for (task_id,) in rows}
+            titles = dict(rows)
+            task_ids = set(titles)
             if create and task.id in task_ids:
                 return self._board_tasks(db, project_id, revision)
             if task.id in task.prerequisites:
                 raise ValueError("A task cannot depend on itself.")
             if not task_ids.issuperset(task.prerequisites):
                 raise ValueError("Choose prerequisites from this spec revision.")
+            for key in task.prerequisites:
+                if self._would_create_cycle(db, project_id, task.id, key):
+                    raise ValueError(self._cycle_message(task.title, titles[key]))
             if create:
                 db.execute(
                     "INSERT INTO tasks VALUES (?, ?, ?, 0)",
@@ -329,20 +402,6 @@ class Store:
                 "INSERT INTO task_dependencies VALUES (?, ?, ?)",
                 ((project_id, task.id, key) for key in task.prerequisites),
             )
-            cycle = db.execute(
-                """WITH RECURSIVE upstream(id) AS (
-                       SELECT prerequisite_id FROM task_dependencies
-                       WHERE project_id = :project AND task_id = :task
-                       UNION
-                       SELECT edge.prerequisite_id
-                       FROM task_dependencies AS edge JOIN upstream ON edge.task_id = upstream.id
-                       WHERE edge.project_id = :project
-                   )
-                   SELECT 1 FROM upstream WHERE id = :task""",
-                {"project": project_id, "task": task.id},
-            ).fetchone()
-            if cycle:
-                raise ValueError("Those prerequisites create a dependency cycle.")
             if task.done and self._blockers(db, project_id, task.id):
                 raise ValueError("Complete the prerequisites before marking it done.")
             db.execute(

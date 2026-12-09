@@ -43,6 +43,12 @@
         <a href="./">All projects</a>
         <h1 id="opened-project-name"></h1>
         <p><a id="opened-project-repository" hidden>Open repository</a></p>
+        <nav class="project-flow" aria-label="Project workflow">
+          <a href="#brainstorm-title">Brainstorm</a>
+          <a href="#spec-title">Product spec</a>
+          <a id="project-task-link" href="#task-board-title" hidden>Task board</a>
+          <span id="project-task-locked" class="muted">Approve a spec to open the task board.</span>
+        </nav>
         <h2 id="brainstorm-title">Brainstorm</h2>
         <form id="brainstorm" aria-labelledby="brainstorm-title">
           <label for="brainstorm-notes">Notes</label>
@@ -117,7 +123,14 @@
             </fieldset>
             <label class="task-option"><input type="checkbox" name="done"> Done</label>
             <button class="primary" type="submit">Save task</button>
+            <button class="secondary" id="enhance-task" type="button">Enhance</button>
             <button class="secondary" id="new-task" type="button" hidden>New task</button>
+            <section id="task-enhancement" aria-labelledby="task-enhancement-title" hidden>
+              <h3 id="task-enhancement-title">Enhancement preview</h3>
+              <ul id="task-enhancement-changes" aria-live="polite"></ul>
+              <button class="primary" id="apply-task-enhancement" type="button">Apply to draft</button>
+              <button class="secondary" id="decline-task-enhancement" type="button">Decline</button>
+            </section>
           </form>
         </section>
       </section>
