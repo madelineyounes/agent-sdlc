@@ -1,4 +1,5 @@
 import { coordinatorRequest } from "./coordinator-api.mjs";
+import { setupIssuePublication } from "./issue-publication.mjs";
 
 const endpoint = "/api/tasks";
 const statuses = ["Ready", "Waiting", "Done"];
@@ -105,6 +106,13 @@ export function setupTaskBoard(project) {
   let newId;
   let tags = [];
   let proposal;
+  const showIssuePublication = setupIssuePublication(section, project, data => {
+    render(data, false);
+    const draft = tasks.find(task => task.id === editing)?.issue_draft;
+    const locked = ["pending", "published"].includes(draft?.state);
+    githubEditor.elements.issue.readOnly = locked;
+    if (locked) githubEditor.elements.issue.value = draft.issue_url ?? "";
+  });
 
   function clearPreview() {
     proposal = undefined;
@@ -150,10 +158,12 @@ export function setupTaskBoard(project) {
     editor.querySelector("h3").textContent = task ? "Edit task" : "Add task";
     newTask.hidden = !task;
     githubEditor.hidden = !task;
+    showIssuePublication(task, revision);
     githubStatus.textContent = "";
     for (const kind of ["issue", "pull"]) {
       githubEditor.elements[kind].value = task?.github_links.find(link => link.kind === kind)?.url ?? "";
     }
+    githubEditor.elements.issue.readOnly = ["pending", "published"].includes(task?.issue_draft?.state);
     const options = tasks.filter(candidate => candidate.id !== editing).map(candidate => {
       const label = element("label", null, "task-option");
       const choice = document.createElement("input");

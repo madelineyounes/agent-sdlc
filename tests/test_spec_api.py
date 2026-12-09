@@ -216,3 +216,77 @@ class SpecTests(unittest.TestCase):
             rows = {row["title"]: row for row in updated["tasks"]}
             self.assertEqual(rows["Test Setup for pilot"]["prerequisites"], [setup_id])
             self.assertEqual(rows["Test Setup for pilot"]["tags"], ["pilot"])
+
+    def test_publishes_only_the_approved_revision_and_reconciles_after_restart(self):
+        route = "/api/task-issue-publication"
+        task = {
+            "id": str(uuid4()),
+            "create": True,
+            "project": PROJECT["id"],
+            "revision": 1,
+            "title": "Local title",
+            "tags": [],
+            "prerequisites": [],
+            "done": False,
+        }
+        context = {"project": PROJECT["id"], "revision": 1, "task": task["id"]}
+        remote = []
+        visible = False
+
+        def github(method, path, data=None):
+            self.assertIn("/repos/team/repo/issues", path)
+            if method == "POST":
+                remote.append({"number": 42, **data})
+                raise TimeoutError("GitHub received the issue before timing out.")
+            return remote if visible else []
+
+        transport = "coordinator.github_links._issue_request"
+        with patch(transport, side_effect=github) as api:
+            with self.client() as client:
+                self.assertEqual(self.request(client, self.draft())[0], 200)
+                self.assertEqual(self.request(client, self.approval(1))[0], 200)
+                self.assertEqual(self.request(client, task, "/api/tasks")[0], 200)
+                draft = {
+                    **context,
+                    "action": "save",
+                    "repository": "team/repo",
+                    "title": "First version",
+                    "body": "Issue description.",
+                }
+                status, board = self.request(client, draft, route)
+                self.assertEqual(status, 200)
+                first = board["tasks"][0]["issue_draft"]["id"]
+                command = {**context, "action": "approve", "id": first}
+                self.assertEqual(self.request(client, command, route)[0], 200)
+
+                draft.update(id=first, title="Approved version")
+                status, board = self.request(client, draft, route)
+                self.assertEqual(status, 200)
+                key = board["tasks"][0]["issue_draft"]["id"]
+                command = {**context, "id": key, "action": "publish"}
+                self.assertEqual(self.request(client, command, route)[0], 400)
+                stale = {**command, "id": first, "action": "approve"}
+                self.assertEqual(self.request(client, stale, route)[0], 409)
+                api.assert_not_called()
+                approve = {**command, "action": "approve"}
+                self.assertEqual(self.request(client, approve, route)[0], 200)
+                status, board = self.request(client, command, route)
+                self.assertEqual(status, 200)
+                self.assertEqual(board["tasks"][0]["issue_draft"]["state"], "pending")
+                self.assertEqual(len(remote), 1)
+                self.assertEqual(remote[0]["title"], "Approved version")
+                self.assertEqual(self.request(client, command, route), (200, board))
+                self.assertEqual(len(remote), 1)
+
+            visible = True
+            with self.client() as client:
+                status, board = self.request(client, command, route)
+                row = board["tasks"][0]
+                self.assertEqual(status, 200)
+                self.assertEqual(row["issue_draft"]["state"], "published")
+                remote_url = "https://github.com/team/repo/issues/42"
+                self.assertEqual(row["github_links"][0]["url"], remote_url)
+                self.assertEqual(row["issue_draft"]["issue_url"], remote_url)
+                self.assertEqual(self.request(client, command, route), (200, board))
+                self.assertEqual(len(remote), 1)
+                self.assertEqual(api.call_count, 3)

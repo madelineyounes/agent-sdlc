@@ -1,9 +1,12 @@
+from __future__ import annotations
+
 import json
 import re
 import sqlite3
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from uuid import uuid4
 
 from coordinator.github_links import GitHubLink
 
@@ -89,6 +92,18 @@ CREATE TABLE IF NOT EXISTS github_task_links (
     status TEXT NOT NULL,
     stale INTEGER NOT NULL CHECK (stale IN (0, 1)),
     PRIMARY KEY (project_id, task_id, kind),
+    FOREIGN KEY (project_id, task_id) REFERENCES spec_tasks (project_id, task_id)
+);
+CREATE TABLE IF NOT EXISTS issue_publications (
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    id TEXT NOT NULL UNIQUE,
+    repository TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('draft', 'approved', 'pending', 'published')),
+    issue_url TEXT,
+    PRIMARY KEY (project_id, task_id),
     FOREIGN KEY (project_id, task_id) REFERENCES spec_tasks (project_id, task_id)
 );
 COMMIT;
@@ -180,6 +195,17 @@ class BoardTask:
     done: bool
     blockers: tuple[tuple[str, str], ...] = ()
     github_links: tuple[GitHubLink, ...] = ()
+    issue_draft: IssueDraft | None = None
+
+
+@dataclass(frozen=True)
+class IssueDraft:
+    id: str
+    repository: str
+    title: str
+    body: str
+    state: str
+    issue_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -333,6 +359,11 @@ class Store:
                 link.url: link.status
                 for link in self._github_links(db, project_id, task_id)
             }
+            draft = self._issue_draft(db, project_id, task_id)
+            if draft and draft.state in ("pending", "published"):
+                issue = next((link.url for link in links if link.kind == "issue"), None)
+                if issue != draft.issue_url:
+                    raise ValueError("The issue link belongs to this publication.")
             db.execute(
                 "DELETE FROM github_task_links WHERE project_id = ? AND task_id = ?",
                 (project_id, task_id),
@@ -352,6 +383,119 @@ class Store:
                 ),
             )
             return self._board_tasks(db, project_id, revision)
+
+    @staticmethod
+    def _issue_draft(
+        db: sqlite3.Connection, project: str, task: str
+    ) -> IssueDraft | None:
+        row = db.execute(
+            """SELECT id, repository, title, body, state, issue_url
+               FROM issue_publications WHERE project_id = ? AND task_id = ?""",
+            (project, task),
+        ).fetchone()
+        return IssueDraft(*row) if row else None
+
+    def save_issue_draft(
+        self,
+        project: str,
+        revision: int,
+        task: str,
+        expected: str | None,
+        repository: str,
+        title: str,
+        body: str,
+    ) -> None:
+        with self._transaction(write=True) as db:
+            self._require_approved_spec(db, project, revision)
+            task_exists = db.execute(
+                """SELECT 1 FROM spec_tasks
+                   WHERE project_id = ? AND task_id = ? AND revision = ?""",
+                (project, task, revision),
+            ).fetchone()
+            if not task_exists:
+                raise ValueError("Choose a saved task on this spec revision.")
+            current = self._issue_draft(db, project, task)
+            if (current.id if current else None) != expected:
+                raise StaleRevision("Reload the issue draft before editing.")
+            if current and current.state in ("pending", "published"):
+                raise ValueError("A publication is already in progress or complete.")
+            db.execute(
+                """INSERT INTO issue_publications
+                   VALUES (?, ?, ?, ?, ?, ?, 'draft', NULL)
+                   ON CONFLICT (project_id, task_id) DO UPDATE SET
+                       id = excluded.id, repository = excluded.repository,
+                       title = excluded.title, body = excluded.body, state = 'draft'""",
+                (project, task, str(uuid4()), repository, title, body),
+            )
+
+    def approve_issue_draft(
+        self, project: str, revision: int, task: str, key: str
+    ) -> None:
+        with self._transaction(write=True) as db:
+            draft = self._require_issue_draft(db, project, revision, task, key)
+            if draft.state not in ("draft", "approved"):
+                raise ValueError("A publication is already in progress or complete.")
+            db.execute(
+                "UPDATE issue_publications SET state = 'approved' WHERE id = ?", (key,)
+            )
+
+    def claim_issue_publication(
+        self, project: str, revision: int, task: str, key: str
+    ) -> tuple[IssueDraft, bool]:
+        with self._transaction(write=True) as db:
+            draft = self._require_issue_draft(db, project, revision, task, key)
+            if draft.state == "draft":
+                raise ValueError("Approve the saved issue draft before publishing.")
+            if draft.state == "approved":
+                linked = self._github_links(db, project, task)
+                if any(link.kind == "issue" for link in linked):
+                    raise ValueError("Remove the issue link before publishing.")
+                db.execute(
+                    "UPDATE issue_publications SET state = 'pending' WHERE id = ?",
+                    (key,),
+                )
+                return draft, True
+            return draft, False
+
+    def _require_issue_draft(
+        self, db: sqlite3.Connection, project: str, revision: int, task: str, key: str
+    ) -> IssueDraft:
+        self._require_approved_spec(db, project, revision)
+        row = db.execute(
+            """SELECT 1 FROM spec_tasks
+               WHERE project_id = ? AND task_id = ? AND revision = ?""",
+            (project, task, revision),
+        ).fetchone()
+        draft = self._issue_draft(db, project, task) if row else None
+        if not draft or draft.id != key:
+            raise StaleRevision("Reload the issue draft before continuing.")
+        return draft
+
+    def finish_issue_publication(self, key: str, url: str | None) -> None:
+        with self._transaction(write=True) as db:
+            if url is None:
+                db.execute(
+                    """UPDATE issue_publications SET state = 'approved'
+                       WHERE id = ? AND state = 'pending'""",
+                    (key,),
+                )
+                return
+            update = db.execute(
+                """UPDATE issue_publications SET state = 'published', issue_url = ?
+                   WHERE id = ? AND state = 'pending'""",
+                (url, key),
+            )
+            if not update.rowcount:
+                return
+            db.execute(
+                """INSERT INTO github_task_links
+                       (project_id, task_id, kind, url, status, stale)
+                   SELECT project_id, task_id, 'issue', issue_url, 'open', 0
+                   FROM issue_publications WHERE id = ? AND issue_url = ?
+                   ON CONFLICT (project_id, task_id, kind) DO UPDATE SET
+                       url = excluded.url, status = excluded.status, stale = 0""",
+                (key, url),
+            )
 
     @staticmethod
     def _github_links(
@@ -511,6 +655,7 @@ class Store:
                     bool(done),
                     self._blockers(db, project_id, key),
                     self._github_links(db, project_id, key),
+                    self._issue_draft(db, project_id, key),
                 )
             )
         return tuple(results)
