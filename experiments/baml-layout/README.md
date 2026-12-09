@@ -14,6 +14,6 @@ python experiments/baml-layout/check.py
 
 ## Adoption decision
 
-Keep the coordinator's sketch layout path for the pilot. It uses the Responses API's strict JSON schema and checks each returned ID against the input cards. BAML keeps the prompt and schema together. Its parser fills in a missing order with an empty list and accepts duplicate and invented IDs. Adoption would require the same application-level check plus a pinned runtime, Pydantic, and a client generation step. The fixtures exercise parsing only. They leave model output quality, latency, and provider behavior unmeasured.
+Keep the coordinator's sketch layout path for the pilot. It uses the Responses API's strict JSON schema and checks each returned ID against the input cards. BAML keeps the prompt and schema together. Its parser accepts duplicate and invented IDs, and it interpreted a response with only a summary as a one-item order. Adoption would require the same application-level check plus a pinned runtime, Pydantic, and a client generation step. The fixtures exercise parsing only. They leave model output quality, latency, and provider behavior unmeasured.
 
 Revisit BAML if maintaining several structured prompts or supporting more providers becomes part of the pilot.
