@@ -1,6 +1,7 @@
+import json
 import sqlite3
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 SCHEMA = """
@@ -57,6 +58,16 @@ CREATE TABLE IF NOT EXISTS attempts (
     status TEXT NOT NULL,
     PRIMARY KEY (project_id, id),
     FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
+);
+CREATE TABLE IF NOT EXISTS spec_revisions (
+    project_id TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    decision_id TEXT NOT NULL,
+    journey TEXT NOT NULL,
+    criteria TEXT NOT NULL,
+    sources TEXT NOT NULL,
+    PRIMARY KEY (project_id, number),
+    FOREIGN KEY (project_id, decision_id) REFERENCES decisions (project_id, id)
 );
 COMMIT;
 """
@@ -117,6 +128,31 @@ class ProjectState:
     attempts: tuple[Attempt, ...]
 
 
+@dataclass(frozen=True)
+class Source:
+    title: str
+    url: str
+
+
+@dataclass(frozen=True)
+class SpecRevision:
+    number: int
+    journey: str
+    criteria: str
+    sources: tuple[Source, ...]
+    rationale: str | None
+
+
+@dataclass(frozen=True)
+class SpecState:
+    latest: SpecRevision | None
+    approved: SpecRevision | None
+
+
+class StaleRevision(ValueError):
+    pass
+
+
 class Store:
     def __init__(self, path: Path):
         self.path = path
@@ -124,20 +160,111 @@ class Store:
             db.executescript(SCHEMA)
 
     @contextmanager
-    def _transaction(self):
+    def _transaction(self, *, write: bool = False):
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("PRAGMA foreign_keys = ON")
-            db.execute("BEGIN")
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield db
 
     def save_project(self, project: Project) -> None:
         with self._transaction() as db:
-            db.execute(
-                """INSERT INTO projects VALUES (?, ?, ?)
-                   ON CONFLICT (id) DO UPDATE SET
-                   name = excluded.name, repository = excluded.repository""",
-                (project.id, project.name, project.repository),
+            self._save_project(db, project)
+
+    @staticmethod
+    def _save_project(db: sqlite3.Connection, project: Project) -> None:
+        db.execute(
+            """INSERT INTO projects VALUES (?, ?, ?)
+               ON CONFLICT (id) DO UPDATE SET
+               name = excluded.name, repository = excluded.repository""",
+            (project.id, project.name, project.repository),
+        )
+
+    def get_spec(self, project_id: str) -> SpecState:
+        with self._transaction() as db:
+            return self._get_spec(db, project_id)
+
+    @staticmethod
+    def _get_spec(db: sqlite3.Connection, project_id: str) -> SpecState:
+        revisions = db.execute(
+            """SELECT number, journey, criteria, sources, rationale
+               FROM spec_revisions AS revisions
+               LEFT JOIN approvals AS approvals ON approvals.project_id = revisions.project_id
+                   AND approvals.decision_id = revisions.decision_id
+               WHERE revisions.project_id = ?
+               ORDER BY number DESC""",
+            (project_id,),
+        )
+        latest = None
+        for number, journey, criteria, sources, rationale in revisions:
+            revision = SpecRevision(
+                number,
+                journey,
+                criteria,
+                tuple(Source(**source) for source in json.loads(sources)),
+                rationale,
             )
+            if latest is None:
+                latest = revision
+            if rationale is not None:
+                return SpecState(latest, revision)
+        return SpecState(latest, None)
+
+    def save_spec(
+        self,
+        project: Project,
+        expected: int | None,
+        journey: str,
+        criteria: str,
+        sources: tuple[Source, ...],
+    ) -> SpecState:
+        with self._transaction(write=True) as db:
+            current = self._get_spec(db, project.id)
+            number = current.latest.number if current.latest else None
+            if number != expected:
+                raise StaleRevision("The spec changed. Reload it before saving.")
+            if current.latest and (
+                current.latest.journey,
+                current.latest.criteria,
+                current.latest.sources,
+            ) == (journey, criteria, sources):
+                return current
+            self._save_project(db, project)
+            number = (number or 0) + 1
+            decision_id = f"spec:{number}"
+            question = f"Approve spec revision {number}?"
+            db.execute(
+                "INSERT INTO decisions VALUES (?, ?, ?, ?)",
+                (project.id, decision_id, str(number), question),
+            )
+            db.execute(
+                "INSERT INTO spec_revisions VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    project.id,
+                    number,
+                    decision_id,
+                    journey,
+                    criteria,
+                    json.dumps([asdict(source) for source in sources]),
+                ),
+            )
+            return self._get_spec(db, project.id)
+
+    def approve_spec(self, project_id: str, number: int, rationale: str) -> SpecState:
+        with self._transaction(write=True) as db:
+            current = self._get_spec(db, project_id)
+            if current.latest is None or current.latest.number != number:
+                raise StaleRevision("The spec changed. Reload it before approving.")
+            if current.latest.rationale is not None:
+                return current
+            if not current.latest.journey or not current.latest.criteria:
+                raise ValueError(
+                    "Add a user journey and acceptance criteria before approval."
+                )
+            db.execute(
+                "INSERT INTO approvals VALUES (?, ?, ?)",
+                (project_id, f"spec:{number}", rationale),
+            )
+            return self._get_spec(db, project_id)
 
     def add_task(
         self,

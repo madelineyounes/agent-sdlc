@@ -61,6 +61,36 @@
             <button class="secondary" type="button">Remove source</button>
           </fieldset>
         </template>
+        <h2 id="spec-title">Product spec</h2>
+        <p id="spec-status" role="status"></p>
+        <p id="spec-error" class="form-error" role="alert"></p>
+        <form id="spec-draft" aria-labelledby="spec-title" hidden>
+          <label for="spec-journey">User journey</label>
+          <textarea id="spec-journey" name="journey" rows="4" maxlength="20000"></textarea>
+          <label for="spec-criteria">Acceptance criteria</label>
+          <textarea id="spec-criteria" name="criteria" rows="4" maxlength="20000"></textarea>
+          <button class="primary" type="submit">Save draft</button>
+        </form>
+        <section id="spec-sources" hidden>
+          <h3>Sources in the saved revision</h3>
+          <ul></ul>
+        </section>
+        <form id="spec-approval" hidden>
+          <label for="spec-rationale">Approval rationale</label>
+          <textarea id="spec-rationale" name="rationale" rows="2" maxlength="4000" required></textarea>
+          <button class="primary" type="submit">Approve saved revision</button>
+        </form>
+        <details id="spec-approved" hidden>
+          <summary></summary>
+          <h3>User journey</h3>
+          <p data-journey></p>
+          <h3>Acceptance criteria</h3>
+          <p data-criteria></p>
+          <h3>Approval rationale</h3>
+          <p data-rationale></p>
+          <h3>Approved sources</h3>
+          <ul></ul>
+        </details>
       </section>
     </main>
   </body>

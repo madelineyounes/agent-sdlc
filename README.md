@@ -19,10 +19,12 @@ The [quality checks guide](docs/quality-checks.md) lists the CI checks and expla
 From the repository root, serve the prototype with Python 3.12 and open `http://127.0.0.1:8080`.
 
 ```sh
-python -m http.server 8080 --bind 127.0.0.1 --directory prototype
+python -m coordinator.server --port 8080
 ```
 
 Create a named project and optionally add a repository URL. Refresh the page and reopen the project from **Saved projects**. Project details are stored in the browser.
+
+Save notes and source links in **Brainstorm** before you save a spec draft. Each draft copies the saved sources. To approve a revision, enter a rationale and choose **Approve saved revision**. The coordinator saves spec revisions and approvals in `agent-sdlc.sqlite3`. Pass `--db` to use a different database file.
 
 Choose **Open board demo** to inspect a linked issue and sample session. Approve the transcript design to move issue #5 to Ready, or edit and approve a proposed issue. Board changes stay in the open demo tab.
 
