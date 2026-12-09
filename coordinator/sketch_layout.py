@@ -45,7 +45,9 @@ def ai_sketch_order(cards: list[dict]) -> list[str]:
     model = os.environ.get("AGENT_SDLC_LAYOUT_MODEL")
     key = os.environ.get("OPENAI_API_KEY")
     if not model or not key:
-        raise ValueError("Set OPENAI_API_KEY and AGENT_SDLC_LAYOUT_MODEL for AI layout.")
+        raise ValueError(
+            "Set OPENAI_API_KEY and AGENT_SDLC_LAYOUT_MODEL for AI layout."
+        )
     try:
         result = _request_layout(model, key, cards)
         content = next(
