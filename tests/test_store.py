@@ -32,7 +32,9 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(recovered.project, self.project)
         tasks = (Task("other", "Check", False), Task("task", "Build", False))
         self.assertEqual(recovered.tasks, tasks)
-        decision = Decision("design", "rev-1", "Approve the design?", "Matches the spec")
+        decision = Decision(
+            "design", "rev-1", "Approve the design?", "Matches the spec"
+        )
         self.assertEqual(recovered.decisions, (decision,))
         self.assertEqual(recovered.attempts, (paused, other))
 

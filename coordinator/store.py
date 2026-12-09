@@ -221,10 +221,11 @@ class Store:
 
     def blockers(self, project_id: str, task_id: str) -> tuple[tuple[str, str], ...]:
         with self._transaction() as db:
-            if db.execute(
+            existing = db.execute(
                 "SELECT 1 FROM tasks WHERE project_id = ? AND id = ?",
                 (project_id, task_id),
-            ).fetchone() is None:
+            ).fetchone()
+            if existing is None:
                 raise KeyError(task_id)
             return self._blockers(db, project_id, task_id)
 
