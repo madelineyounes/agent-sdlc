@@ -12,7 +12,7 @@ let selectedIssue = null;
 function render() {
   boardElement.innerHTML = columns.map((status, index) => {
     const issues = board.issues.filter((issue) => issue.status === status);
-    return `<section class="column" aria-labelledby="column-${index}">
+    return `<section class="column" data-status="${status}" aria-labelledby="column-${index}">
       <div class="column-heading"><h3 id="column-${index}">${status}</h3><span>${issues.length}</span></div>
       ${issues.map((issue) => `<article class="issue-card">
         <a class="issue-number" href="${repository}/issues/${issue.number}" aria-label="Open issue ${issue.number} on GitHub">#${issue.number} ↗</a>

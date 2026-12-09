@@ -198,6 +198,7 @@ export function setupTaskBoard(project) {
     const names = new Map(tasks.map(task => [task.id, task.title]));
     board.replaceChildren(...statuses.map(status => {
       const lane = element("section", null, "column");
+      lane.dataset.status = status;
       const heading = element("header", null, "column-heading");
       heading.append(element("h3", status));
       lane.append(heading);

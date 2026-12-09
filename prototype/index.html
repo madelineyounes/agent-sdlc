@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
     <title>Agent SDLC projects</title>
     <link rel="stylesheet" href="style.css">
     <script type="module" src="home.mjs"></script>
@@ -13,11 +14,11 @@
       <a class="repo-link" href="board.html">Open board demo</a>
     </header>
     <main>
-      <section id="project-home">
-        <header class="workstream">
+      <section id="project-home" class="project-home">
+        <header class="workstream project-intro">
           <div>
-            <h1>Projects</h1>
-            <p class="muted">Create a project or reopen one saved in this browser.</p>
+            <h1>What are we building?</h1>
+            <p class="muted">Start a project or reopen one saved in this browser.</p>
           </div>
         </header>
         <div class="workspace project-grid">
@@ -38,11 +39,23 @@
             <ul class="project-list" id="project-list"></ul>
           </section>
         </div>
+        <figure class="project-art">
+          <div class="project-prints" aria-hidden="true">
+            <div class="project-print project-print-weaving"></div>
+            <div class="project-print project-print-contest"></div>
+          </div>
+          <figcaption>
+            <a href="https://id.rijksmuseum.nl/200194766">Weefkunst</a>, Philips Galle, 1574.
+            <a href="https://commons.wikimedia.org/wiki/File:Minerva_en_Arachne_Pallas_et_Arachne_(titel_op_object)_Kaartspel_met_mythologische_voorstellingen_(serietitel)_Jeu_des_fables_(kopie)_(serietitel),_RP-P-OB-34.804.jpg">Minerva and Arachne</a>, after Stefano della Bella. Rijksmuseum.
+          </figcaption>
+        </figure>
       </section>
-      <section class="decision-card" id="project-view" hidden>
-        <a href="./">All projects</a>
-        <h1 id="opened-project-name"></h1>
-        <p><a id="opened-project-repository" hidden>Open repository</a></p>
+      <section id="project-view" hidden>
+        <header class="project-heading">
+          <a href="./">All projects</a>
+          <h1 id="opened-project-name"></h1>
+          <a id="opened-project-repository" hidden>Open repository</a>
+        </header>
         <nav class="project-flow" aria-label="Project workflow">
           <a href="#brainstorm-title">Brainstorm</a>
           <a href="#sketch-title">Sketch canvas</a>
@@ -50,35 +63,37 @@
           <a id="project-task-link" href="#task-board-title" hidden>Task board</a>
           <span id="project-task-locked" class="muted">Approve a spec to open the task board.</span>
         </nav>
-        <h2 id="brainstorm-title">Brainstorm</h2>
-        <form id="brainstorm" aria-labelledby="brainstorm-title" novalidate>
-          <label for="brainstorm-notes">Builder notes</label>
-          <textarea id="brainstorm-notes" name="notes" rows="6"></textarea>
-          <label for="research-topic-filter">Filter sources by topic</label>
-          <select id="research-topic-filter"></select>
-          <div id="brainstorm-sources"></div>
-          <button class="secondary" id="add-source" type="button">Add source</button>
-          <button class="primary" type="submit">Save brainstorm</button>
-          <p class="result" id="brainstorm-status" role="status"></p>
-          <p class="form-error" id="brainstorm-error" role="alert"></p>
-        </form>
-        <template id="source-fields">
-          <fieldset>
-            <legend>Source</legend>
-            <label>Title <input name="source-title" maxlength="120" required></label>
-            <label>URL <input name="source-url" type="url" required></label>
-            <label>Topic <input name="source-topic" maxlength="80"></label>
-            <label>Claim or decision this supports <input name="source-claim" maxlength="240"></label>
-            <label>Source origin
-              <select name="source-origin">
-                <option value="builder">Builder reference</option>
-                <option value="ai">AI-suggested reference</option>
-              </select>
-            </label>
-            <button class="secondary" type="button">Remove source</button>
-          </fieldset>
-        </template>
-        <section id="sketch-workspace" aria-labelledby="sketch-title">
+        <section class="paper-panel" aria-labelledby="brainstorm-title">
+          <h2 id="brainstorm-title">Brainstorm</h2>
+          <form id="brainstorm" aria-labelledby="brainstorm-title" novalidate>
+            <label for="brainstorm-notes">Builder notes</label>
+            <textarea id="brainstorm-notes" name="notes" rows="6"></textarea>
+            <label for="research-topic-filter">Filter sources by topic</label>
+            <select id="research-topic-filter"></select>
+            <div id="brainstorm-sources"></div>
+            <button class="secondary" id="add-source" type="button">Add source</button>
+            <button class="primary" type="submit">Save brainstorm</button>
+            <p class="result" id="brainstorm-status" role="status"></p>
+            <p class="form-error" id="brainstorm-error" role="alert"></p>
+          </form>
+          <template id="source-fields">
+            <fieldset>
+              <legend>Source</legend>
+              <label>Title <input name="source-title" maxlength="120" required></label>
+              <label>URL <input name="source-url" type="url" required></label>
+              <label>Topic <input name="source-topic" maxlength="80"></label>
+              <label>Claim or decision this supports <input name="source-claim" maxlength="240"></label>
+              <label>Source origin
+                <select name="source-origin">
+                  <option value="builder">Builder reference</option>
+                  <option value="ai">AI-suggested reference</option>
+                </select>
+              </label>
+              <button class="secondary" type="button">Remove source</button>
+            </fieldset>
+          </template>
+        </section>
+        <section id="sketch-workspace" class="paper-panel" aria-labelledby="sketch-title">
           <h2 id="sketch-title">Sketch canvas</h2>
           <div id="sketch-add" class="sketch-actions">
             <button class="secondary" type="button" data-sketch-kind="note">Add note</button>
@@ -115,37 +130,39 @@
           <p id="sketch-status" class="result" role="status"></p>
           <p id="sketch-error" class="form-error" role="alert"></p>
         </section>
-        <h2 id="spec-title">Product spec</h2>
-        <p id="spec-status" role="status"></p>
-        <p id="spec-error" class="form-error" role="alert"></p>
-        <form id="spec-draft" aria-labelledby="spec-title" hidden>
-          <label for="spec-journey">User journey</label>
-          <textarea id="spec-journey" name="journey" rows="4" maxlength="20000"></textarea>
-          <label for="spec-criteria">Acceptance criteria</label>
-          <textarea id="spec-criteria" name="criteria" rows="4" maxlength="20000"></textarea>
-          <button class="primary" type="submit">Save draft</button>
-        </form>
-        <section id="spec-sources" hidden>
-          <h3>Sources in the saved revision</h3>
-          <ul></ul>
+        <section class="paper-panel" aria-labelledby="spec-title">
+          <h2 id="spec-title">Product spec</h2>
+          <p id="spec-status" role="status"></p>
+          <p id="spec-error" class="form-error" role="alert"></p>
+          <form id="spec-draft" aria-labelledby="spec-title" hidden>
+            <label for="spec-journey">User journey</label>
+            <textarea id="spec-journey" name="journey" rows="4" maxlength="20000"></textarea>
+            <label for="spec-criteria">Acceptance criteria</label>
+            <textarea id="spec-criteria" name="criteria" rows="4" maxlength="20000"></textarea>
+            <button class="primary" type="submit">Save draft</button>
+          </form>
+          <section id="spec-sources" hidden>
+            <h3>Sources in the saved revision</h3>
+            <ul></ul>
+          </section>
+          <form id="spec-approval" hidden>
+            <label for="spec-rationale">Approval rationale</label>
+            <textarea id="spec-rationale" name="rationale" rows="2" maxlength="4000" required></textarea>
+            <button class="primary" type="submit">Approve saved revision</button>
+          </form>
+          <details id="spec-approved" hidden>
+            <summary></summary>
+            <h3>User journey</h3>
+            <p data-journey></p>
+            <h3>Acceptance criteria</h3>
+            <p data-criteria></p>
+            <h3>Approval rationale</h3>
+            <p data-rationale></p>
+            <h3>Approved sources</h3>
+            <ul></ul>
+          </details>
         </section>
-        <form id="spec-approval" hidden>
-          <label for="spec-rationale">Approval rationale</label>
-          <textarea id="spec-rationale" name="rationale" rows="2" maxlength="4000" required></textarea>
-          <button class="primary" type="submit">Approve saved revision</button>
-        </form>
-        <details id="spec-approved" hidden>
-          <summary></summary>
-          <h3>User journey</h3>
-          <p data-journey></p>
-          <h3>Acceptance criteria</h3>
-          <p data-criteria></p>
-          <h3>Approval rationale</h3>
-          <p data-rationale></p>
-          <h3>Approved sources</h3>
-          <ul></ul>
-        </details>
-        <section id="task-workspace" aria-labelledby="task-board-title" hidden>
+        <section id="task-workspace" class="paper-panel" aria-labelledby="task-board-title" hidden>
           <h2 id="task-board-title">Task board</h2>
           <p id="task-error" class="form-error" role="alert"></p>
           <label for="task-tag-filter">Filter by tag</label>
