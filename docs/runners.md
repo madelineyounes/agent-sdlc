@@ -17,6 +17,16 @@ Arachne coordinates tasks and owns the worktree, session record, approval state,
 
 The scheduler calls the adapter for the runner selected by role or repository configuration. The router checks runner and model compatibility together. A local-only route must resolve to a local model supported by that adapter. Runner-specific credentials and native session data stay with the runner. The coordinator accounts for each execution slot, including delegated work it controls.
 
+## Run an adapter locally
+
+From the repository root, pipe a task brief to the scripted runner. The second argument is the assigned worktree.
+
+```powershell
+'List the files in this worktree.' | python -m coordinator.runners scripted .
+```
+
+For a live run, authenticate the native Codex CLI and replace `scripted` with `codex`. If the executable is outside `PATH`, pass `--codex-executable` with its full path. Both adapters emit JSON lines with the attempt ID, native session ID when available, and event kind. The workspace lists capabilities under **Agent sessions → Runner capabilities**. Codex resume and stop remain unavailable pending live verification.
+
 ## Add another runner
 
 Implement the contract over the runner's documented API or CLI. Register one adapter name, supply fixtures for its native event format, and run the same conformance tests for launch, terminal status, and every advertised control. Arachne uses the same board, scheduling, and handoff logic for all adapters.

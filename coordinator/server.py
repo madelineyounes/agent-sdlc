@@ -17,6 +17,7 @@ from coordinator.github_links import (
     github_repository,
     sync_github_link,
 )
+from coordinator.runners import CodexRunner, ScriptedRunner
 from coordinator.sketch_layout import ai_sketch_order
 from coordinator.store import (
     BoardTask,
@@ -34,6 +35,7 @@ ENHANCE_ROUTE = "/api/task-enhancements"
 GITHUB_ROUTE = "/api/task-github-links"
 PUBLICATION_ROUTE = "/api/task-issue-publication"
 SKETCH_LAYOUT_ROUTE = "/api/sketch-layout"
+RUNNERS_ROUTE = "/api/runners"
 
 
 def _project_id(value: str) -> str:
@@ -112,6 +114,11 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 self.send_error(HTTPStatus.FORBIDDEN)
                 return
             route = urlsplit(self.path)
+            if route.path == RUNNERS_ROUTE:
+                runners = (ScriptedRunner(), CodexRunner())
+                descriptions = [asdict(runner.describe()) for runner in runners]
+                self._json(HTTPStatus.OK, {"runners": descriptions})
+                return
             if route.path not in {SPEC_ROUTE, BOARD_ROUTE}:
                 super().do_GET()
                 return

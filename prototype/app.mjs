@@ -1,6 +1,31 @@
 import { approveDesign, approveProposal, columns, createBoard } from "./board.mjs";
+import { coordinatorRequest } from "./coordinator-api.mjs";
 
 const repository = "https://github.com/madelineyounes/agent-sdlc";
+const capabilities = document.querySelector("#runner-capabilities");
+const capabilityStatus = document.querySelector("#runner-capability-status");
+const capabilityList = document.querySelector("#runner-capability-list");
+
+capabilities.addEventListener("toggle", async () => {
+  if (!capabilities.open || capabilityList.children.length) return;
+  capabilityStatus.textContent = "Checking runner capabilities…";
+  try {
+    const { runners } = await coordinatorRequest("/api/runners");
+    capabilityList.replaceChildren(...runners.map(runner => {
+      const item = document.createElement("li");
+      const name = [runner.name, runner.version].filter(Boolean).join(" ");
+      const controls = [
+        runner.resume ? "Resume verified" : "Resume unavailable",
+        runner.stop ? "Stop verified" : "Stop unavailable",
+      ];
+      item.textContent = [name, runner.available ? "Detected" : "Unavailable", ...controls, runner.detail].filter(Boolean).join(" · ");
+      return item;
+    }));
+    capabilityStatus.textContent = "";
+  } catch (error) {
+    capabilityStatus.textContent = error.message;
+  }
+});
 const boardElement = document.querySelector("#board");
 const details = document.querySelector("#details");
 const heading = document.querySelector("#details-title");
