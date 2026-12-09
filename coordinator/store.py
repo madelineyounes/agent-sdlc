@@ -5,6 +5,8 @@ from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from coordinator.github_links import GitHubLink
+
 SCHEMA = """
 BEGIN;
 CREATE TABLE IF NOT EXISTS projects (
@@ -78,6 +80,16 @@ CREATE TABLE IF NOT EXISTS spec_tasks (
     PRIMARY KEY (project_id, task_id),
     FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id),
     FOREIGN KEY (project_id, revision) REFERENCES spec_revisions (project_id, number)
+);
+CREATE TABLE IF NOT EXISTS github_task_links (
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    url TEXT NOT NULL,
+    status TEXT NOT NULL,
+    stale INTEGER NOT NULL CHECK (stale IN (0, 1)),
+    PRIMARY KEY (project_id, task_id, kind),
+    FOREIGN KEY (project_id, task_id) REFERENCES spec_tasks (project_id, task_id)
 );
 COMMIT;
 """
@@ -167,6 +179,7 @@ class BoardTask:
     prerequisites: tuple[str, ...]
     done: bool
     blockers: tuple[tuple[str, str], ...] = ()
+    github_links: tuple[GitHubLink, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -299,6 +312,60 @@ class Store:
         with self._transaction() as db:
             self._require_approved_spec(db, project_id, revision)
             return self._board_tasks(db, project_id, revision)
+
+    def save_github_links(
+        self,
+        project_id: str,
+        revision: int,
+        task_id: str,
+        links: tuple[GitHubLink, ...],
+    ) -> tuple[BoardTask, ...]:
+        with self._transaction(write=True) as db:
+            self._require_approved_spec(db, project_id, revision)
+            task = db.execute(
+                """SELECT 1 FROM spec_tasks
+                   WHERE project_id = ? AND revision = ? AND task_id = ?""",
+                (project_id, revision, task_id),
+            ).fetchone()
+            if task is None:
+                raise ValueError("Choose a task from this spec revision.")
+            previous = {
+                link.url: link.status
+                for link in self._github_links(db, project_id, task_id)
+            }
+            db.execute(
+                "DELETE FROM github_task_links WHERE project_id = ? AND task_id = ?",
+                (project_id, task_id),
+            )
+            db.executemany(
+                "INSERT INTO github_task_links VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    (
+                        project_id,
+                        task_id,
+                        link.kind,
+                        link.url,
+                        previous.get(link.url, "") if link.stale else link.status,
+                        link.stale,
+                    )
+                    for link in links
+                ),
+            )
+            return self._board_tasks(db, project_id, revision)
+
+    @staticmethod
+    def _github_links(
+        db: sqlite3.Connection, project_id: str, task_id: str
+    ) -> tuple[GitHubLink, ...]:
+        rows = db.execute(
+            """SELECT kind, url, status, stale FROM github_task_links
+               WHERE project_id = ? AND task_id = ? ORDER BY kind DESC""",
+            (project_id, task_id),
+        )
+        return tuple(
+            GitHubLink(kind, url, status, bool(stale))
+            for kind, url, status, stale in rows
+        )
 
     def preview_task_enhancement(
         self, project_id: str, revision: int, task: BoardTask
@@ -443,6 +510,7 @@ class Store:
                     tuple(prerequisite for (prerequisite,) in edges),
                     bool(done),
                     self._blockers(db, project_id, key),
+                    self._github_links(db, project_id, key),
                 )
             )
         return tuple(results)

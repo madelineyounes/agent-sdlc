@@ -132,6 +132,15 @@
               <button class="secondary" id="decline-task-enhancement" type="button">Decline</button>
             </section>
           </form>
+          <form id="task-github-links" aria-labelledby="task-github-title" hidden>
+            <h3 id="task-github-title">GitHub links</h3>
+            <label for="task-github-issue">Issue URL</label>
+            <input id="task-github-issue" name="issue" type="url">
+            <label for="task-github-pull">Pull request URL</label>
+            <input id="task-github-pull" name="pull" type="url">
+            <button class="primary" type="submit">Sync GitHub links</button>
+            <p class="muted" id="task-github-status" role="status"></p>
+          </form>
         </section>
       </section>
     </main>

@@ -2,9 +2,11 @@ import json
 import tempfile
 import unittest
 from contextlib import closing, contextmanager
+from dataclasses import replace
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Thread
+from unittest.mock import patch
 from uuid import uuid4
 
 from coordinator.server import create_server
@@ -95,6 +97,49 @@ class SpecTests(unittest.TestCase):
             self.assertEqual(self.request(client, self.approval(1))[0], 409)
             self.assertEqual(self.request(client, self.draft(revision=1))[0], 409)
             self.assertIsNone(self.request(client)[1]["approved"])
+
+    def test_github_sync_preserves_local_state_and_last_known_remote_status(self):
+        with self.client() as client:
+            self.assertEqual(self.request(client, self.draft())[0], 200)
+            self.assertEqual(self.request(client, self.approval(1))[0], 200)
+            task = {
+                "id": str(uuid4()),
+                "create": True,
+                "project": PROJECT["id"],
+                "revision": 1,
+                "title": "Local plan",
+                "tags": [],
+                "prerequisites": [],
+                "done": False,
+            }
+            self.assertEqual(self.request(client, task, "/api/tasks")[0], 200)
+            links = {
+                "project": task["project"],
+                "revision": task["revision"],
+                "id": task["id"],
+                "issue": "https://github.com/team/repo/issues/12",
+                "pull": "https://github.com/team/repo/pull/16",
+            }
+            with patch("coordinator.server.sync_github_link") as sync:
+                sync.side_effect = lambda link: replace(
+                    link, status="closed" if link.kind == "issue" else "merged"
+                )
+                status, board = self.request(client, links, "/api/task-github-links")
+                self.assertEqual(status, 200)
+                row = board["tasks"][0]
+                self.assertFalse(row["done"])
+                states = {link["kind"]: link["status"] for link in row["github_links"]}
+                self.assertEqual(states, {"issue": "closed", "pull": "merged"})
+
+                sync.side_effect = lambda link: replace(link, stale=True)
+                status, board = self.request(client, links, "/api/task-github-links")
+                self.assertEqual(status, 200)
+                links_on_card = board["tasks"][0]["github_links"]
+                self.assertTrue(all(link["stale"] for link in links_on_card))
+                self.assertEqual(
+                    {link["kind"]: link["status"] for link in links_on_card}, states
+                )
+                self.assertEqual(self.request(client, path="/api/tasks"), (200, board))
 
     def test_task_board_rejects_cycles_and_releases_dependents(self):
         def task(title, **changes):
