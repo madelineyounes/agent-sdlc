@@ -70,6 +70,7 @@ main { max-width: 1328px; margin: auto; padding: 32px 24px 56px; }
 #spec-approved p { white-space: pre-wrap; }
 #task-workspace { margin-top: 28px; }
 #project-task-board { grid-template-columns: repeat(3, minmax(145px, 1fr)); margin-block: 12px; }
+#research-topic-filter, #brainstorm select[name="source-origin"] { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 #project-task-graph { max-height: 430px; overflow: auto; margin-block: 10px; }
 #project-task-graph svg { display: block; max-width: 100%; min-width: 350px; }
 .task-graph-edge { fill: none; stroke: var(--green); stroke-width: 1.5; }

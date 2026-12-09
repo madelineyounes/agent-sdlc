@@ -169,6 +169,9 @@ class ProjectState:
 class Source:
     title: str
     url: str
+    topic: str = ""
+    claim: str = ""
+    origin: str = "builder"
 
 
 @dataclass(frozen=True)

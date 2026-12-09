@@ -26,6 +26,8 @@ Create a named project and optionally add a repository URL. Refresh the page and
 
 Save notes and source links in **Brainstorm** before you save a spec draft. Each draft copies the saved sources. To approve a revision, enter a rationale and choose **Approve saved revision**. The coordinator saves spec revisions and approvals in `agent-sdlc.sqlite3`. Pass `--db` to use a different database file.
 
+Add a topic to group and filter project sources. Record the claim or decision each source supports, and mark whether it came from the builder or an AI suggestion. The saved spec links each cited claim to its source.
+
 After approval, add tasks and prerequisites in **Task board**. The board and graph update together when you save a task or mark it done.
 Add or reuse tags in the task editor, then choose **Filter by tag** to narrow the board. The graph highlights matches and keeps their dependencies visible.
 
