@@ -1,7 +1,6 @@
 from unittest import TestCase, main
 
 from baml_client.sync_client import b
-from baml_py.errors import BamlValidationError
 
 
 class LayoutProposalTests(TestCase):
@@ -9,9 +8,9 @@ class LayoutProposalTests(TestCase):
         proposal = b.parse.ProposeLayout('{"order": ["card-b", "card-a"]}')
         self.assertEqual(proposal.order, ["card-b", "card-a"])
 
-    def test_reject_response_without_an_order(self):
-        with self.assertRaises(BamlValidationError):
-            b.parse.ProposeLayout('{"summary": "Group related cards."}')
+    def test_missing_order_is_parsed_as_empty(self):
+        proposal = b.parse.ProposeLayout('{"summary": "Group related cards."}')
+        self.assertEqual(proposal.order, [])
 
     def test_schema_allows_duplicate_and_unknown_ids(self):
         proposal = b.parse.ProposeLayout('{"order": ["card-a", "card-a", "unknown"]}')

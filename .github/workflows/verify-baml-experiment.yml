@@ -19,6 +19,6 @@ jobs:
         with:
           python-version: '3.12'
       - run: |
-          python -m pip install baml-py==0.226.3 'pydantic>=2,<3'
+          python -m pip install baml-py==0.226.3 pydantic==2.14.4
           baml-cli generate --from experiments/baml-layout/baml_src
           python experiments/baml-layout/check.py -v
