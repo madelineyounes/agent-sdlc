@@ -50,7 +50,9 @@ def _issue_request(method: str, path: str, body: dict | None = None):
         response = client.getresponse()
         expected = 201 if method == "POST" else 200
         if method == "POST" and response.status in (400, 401, 403, 404, 410, 422, 429):
-            raise PublishRejected(f"GitHub rejected the issue (HTTP {response.status}).")
+            raise PublishRejected(
+                f"GitHub rejected the issue (HTTP {response.status})."
+            )
         return json.load(response) if response.status == expected else None
 
 
