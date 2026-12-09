@@ -63,6 +63,9 @@ main { max-width: 1328px; margin: auto; padding: 32px 24px 56px; }
 #brainstorm-title { margin-top: 20px; }
 #brainstorm fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; min-width: 0; }
 #brainstorm fieldset button { margin-top: 10px; }
+#spec-title { margin-top: 24px; }
+#spec-sources, #spec-approved { margin-top: 16px; }
+#spec-approved p { white-space: pre-wrap; }
 .decision-card, .agent-card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--white); }
 .decision-card + .decision-card, .agent-card + .agent-card { margin-top: 10px; }
 .decision-card p:not(.section-label), .agent-card p { line-height: 1.5; margin-top: 8px; font-size: .92rem; overflow-wrap: anywhere; }
