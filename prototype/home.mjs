@@ -1,5 +1,6 @@
 import { createProject, listProjects, readBrainstorm, readProject, saveBrainstorm } from "./projects.mjs";
 import { openSpec } from "./spec.mjs";
+import { openSketch } from "./sketch.mjs";
 
 const form = document.querySelector("#new-project");
 const error = document.querySelector("#project-error");
@@ -93,6 +94,7 @@ function openProject(id) {
     document.querySelector("#project-view").hidden = false;
     document.title = `${project.name} · Agent SDLC`;
     openSpec(project);
+    openSketch(project.id);
   } catch {
     status.textContent = "This saved project could not be opened.";
     return;

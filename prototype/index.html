@@ -45,6 +45,7 @@
         <p><a id="opened-project-repository" hidden>Open repository</a></p>
         <nav class="project-flow" aria-label="Project workflow">
           <a href="#brainstorm-title">Brainstorm</a>
+          <a href="#sketch-title">Sketch canvas</a>
           <a href="#spec-title">Product spec</a>
           <a id="project-task-link" href="#task-board-title" hidden>Task board</a>
           <span id="project-task-locked" class="muted">Approve a spec to open the task board.</span>
@@ -77,6 +78,43 @@
             <button class="secondary" type="button">Remove source</button>
           </fieldset>
         </template>
+        <section id="sketch-workspace" aria-labelledby="sketch-title">
+          <h2 id="sketch-title">Sketch canvas</h2>
+          <div id="sketch-add" class="sketch-actions">
+            <button class="secondary" type="button" data-sketch-kind="note">Add note</button>
+            <button class="secondary" type="button" data-sketch-kind="box">Add box</button>
+            <button class="secondary" type="button" data-sketch-kind="ellipse">Add ellipse</button>
+            <button class="secondary" type="button" id="sketch-import">Add saved notes</button>
+          </div>
+          <p class="muted">Drag items or move a focused item with the arrow keys.</p>
+          <div class="sketch-viewport">
+            <div id="sketch-canvas" aria-label="Sketch items">
+              <svg id="sketch-connections" aria-hidden="true"></svg>
+            </div>
+          </div>
+          <form id="sketch-item-editor" hidden>
+            <label for="sketch-item-text">Selected item text</label>
+            <textarea id="sketch-item-text" name="text" rows="2" maxlength="400" required></textarea>
+            <button class="secondary" type="submit">Save text</button>
+            <button class="secondary" id="sketch-remove" type="button">Remove item</button>
+            <label for="sketch-connector-target">Connect to</label>
+            <select id="sketch-connector-target"></select>
+            <button class="secondary" id="sketch-connect" type="button">Add connector</button>
+            <ul id="sketch-item-links" aria-label="Outgoing connectors"></ul>
+          </form>
+          <div id="sketch-cleanup" class="sketch-actions">
+            <button class="secondary" type="button" id="sketch-grid">Preview tidy layout</button>
+            <button class="secondary" type="button" id="sketch-ai" aria-describedby="sketch-ai-description">Preview AI layout</button>
+            <button class="secondary" type="button" id="sketch-undo">Undo layout</button>
+          </div>
+          <p id="sketch-ai-description" class="muted">AI layout sends sketch item text to the configured OpenAI API.</p>
+          <div class="sketch-actions" id="sketch-preview" hidden>
+            <button class="primary" type="button" id="sketch-apply">Apply layout</button>
+            <button class="secondary" type="button" id="sketch-discard">Discard preview</button>
+          </div>
+          <p id="sketch-status" class="result" role="status"></p>
+          <p id="sketch-error" class="form-error" role="alert"></p>
+        </section>
         <h2 id="spec-title">Product spec</h2>
         <p id="spec-status" role="status"></p>
         <p id="spec-error" class="form-error" role="alert"></p>
