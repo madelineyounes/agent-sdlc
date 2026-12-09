@@ -7,7 +7,7 @@ This experiment uses BAML for one proposal. The prompt and response schema sit t
 In a virtual environment, run these commands from the repository root.
 
 ```sh
-python -m pip install baml-py==0.226.3
+python -m pip install baml-py==0.226.3 'pydantic>=2,<3'
 baml-cli generate --from experiments/baml-layout/baml_src
 python experiments/baml-layout/check.py
 ```
