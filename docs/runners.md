@@ -27,6 +27,15 @@ From the repository root, pipe a task brief to the scripted runner. The second a
 
 For a live run, authenticate the native Codex CLI and replace `scripted` with `codex`. If the executable is outside `PATH`, pass `--codex-executable` with its full path. Both adapters emit JSON lines with the attempt ID, native session ID when available, and event kind. The workspace lists capabilities under **Agent sessions → Runner capabilities**. Codex resume and stop remain unavailable pending live verification.
 
+To create a worktree for the attempt, pass the source checkout as the second argument and supply a full starting commit ID. Choose a worktree root outside the source checkout.
+
+```powershell
+$commit = git rev-parse HEAD
+'List the files in this worktree.' | python -m coordinator.runners scripted . --starting-commit $commit --worktree-root ../arachne-attempts
+```
+
+The attempt ID names the new directory under the worktree root. Git leaves that checkout detached at the recorded commit so parallel attempts can edit independently. The checkout stays available for inspection after the runner exits.
+
 ## Add another runner
 
 Implement the contract over the runner's documented API or CLI. Register one adapter name, supply fixtures for its native event format, and run the same conformance tests for launch, terminal status, and every advertised control. Arachne uses the same board, scheduling, and handoff logic for all adapters.

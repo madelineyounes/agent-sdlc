@@ -13,6 +13,8 @@ from tempfile import TemporaryFile
 from typing import Protocol
 from uuid import UUID, uuid4
 
+from coordinator.worktrees import allocate_worktree
+
 
 @dataclass(frozen=True)
 class RunnerInfo:
@@ -217,7 +219,13 @@ def main() -> int:
     parser.add_argument("runner", choices=("scripted", "codex"))
     parser.add_argument("worktree", type=Path)
     parser.add_argument("--codex-executable", type=Path)
+    parser.add_argument("--starting-commit", help="Full commit ID for a new worktree.")
+    parser.add_argument(
+        "--worktree-root", type=Path, help="Root for allocated worktrees."
+    )
     options = parser.parse_args()
+    if (options.starting_commit is None) != (options.worktree_root is None):
+        parser.error("Supply --starting-commit and --worktree-root together.")
     runner: Runner
     if options.runner == "scripted":
         runner = ScriptedRunner()
@@ -233,7 +241,13 @@ def main() -> int:
         runner = CodexRunner(command)
     brief = sys.stdin.read()
     try:
-        session = runner.start(RunRequest(str(uuid4()), options.worktree, brief))
+        attempt = uuid4()
+        worktree = options.worktree
+        if options.starting_commit is not None:
+            worktree = allocate_worktree(
+                worktree, options.worktree_root, attempt, options.starting_commit
+            )
+        session = runner.start(RunRequest(str(attempt), worktree, brief))
         for event in session.events():
             print(json.dumps(asdict(event)), flush=True)
             if event.kind in ("failed", "stopped"):
