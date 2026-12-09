@@ -9,6 +9,7 @@ const projectId = new URLSearchParams(window.location.search).get("project");
 const brainstorm = document.querySelector("#brainstorm");
 const sourceList = document.querySelector("#brainstorm-sources");
 const addSource = document.querySelector("#add-source");
+const topicFilter = document.querySelector("#research-topic-filter");
 const brainstormError = document.querySelector("#brainstorm-error");
 const brainstormStatus = document.querySelector("#brainstorm-status");
 
@@ -38,13 +39,35 @@ function showProjects() {
   }
 }
 
-function appendSource({ title = "", url = "" } = {}) {
+function filterSources() {
+  for (const group of sourceList.children) {
+    const topic = group.querySelector('[name="source-topic"]').value.trim();
+    group.hidden = topicFilter.value !== "" && topic !== topicFilter.value;
+  }
+}
+
+function refreshTopics() {
+  const current = topicFilter.value;
+  const topics = [...new Set([...sourceList.children].map(
+    group => group.querySelector('[name="source-topic"]').value.trim(),
+  ).filter(Boolean))].sort((first, second) => first.localeCompare(second));
+  topicFilter.replaceChildren(new Option("All topics", ""), ...topics.map(topic => new Option(topic, topic)));
+  topicFilter.value = topics.includes(current) ? current : "";
+  topicFilter.disabled = !topics.length;
+  filterSources();
+}
+
+function appendSource({ title = "", url = "", topic = "", claim = "", origin = "builder" } = {}) {
   const fields = document.querySelector("#source-fields").content.firstElementChild.cloneNode(true);
   const titleInput = fields.querySelector('[name="source-title"]');
   titleInput.value = title;
   fields.querySelector('[name="source-url"]').value = url;
+  fields.querySelector('[name="source-topic"]').value = topic;
+  fields.querySelector('[name="source-claim"]').value = claim;
+  fields.querySelector('[name="source-origin"]').value = origin;
   fields.querySelector("button").addEventListener("click", () => {
     fields.remove();
+    refreshTopics();
     brainstormStatus.textContent = "";
     addSource.focus();
   });
@@ -79,6 +102,7 @@ function openProject(id) {
     const { notes, sources } = readBrainstorm(window.localStorage, id);
     brainstorm.elements.notes.value = notes;
     sources.forEach(appendSource);
+    refreshTopics();
   } catch {
     brainstormError.textContent = "Saved brainstorm data could not be opened.";
     for (const control of brainstorm.elements) control.disabled = true;
@@ -87,7 +111,11 @@ function openProject(id) {
 
 addSource.addEventListener("click", () => {
   brainstormStatus.textContent = "";
-  appendSource().focus();
+  appendSource({ topic: topicFilter.value }).focus();
+});
+topicFilter.addEventListener("change", filterSources);
+sourceList.addEventListener("change", event => {
+  if (event.target.name === "source-topic") refreshTopics();
 });
 brainstorm.addEventListener("input", () => {
   brainstormStatus.textContent = "";
@@ -96,12 +124,17 @@ brainstorm.addEventListener("submit", (event) => {
   event.preventDefault();
   brainstormError.textContent = "";
   const fields = new FormData(brainstorm);
-  const urls = fields.getAll("source-url");
-  const sources = fields.getAll("source-title").map((title, index) => ({ title, url: urls[index] }));
+  const sources = [...sourceList.children].map(group => Object.fromEntries(
+    ["title", "url", "topic", "claim", "origin"].map(name => [
+      name, group.querySelector(`[name="source-${name}"]`).value,
+    ]),
+  ));
   try {
     saveBrainstorm(window.localStorage, projectId, { notes: fields.get("notes"), sources });
     brainstormStatus.textContent = "Brainstorm saved.";
   } catch (failure) {
+    topicFilter.value = "";
+    filterSources();
     brainstormStatus.textContent = "";
     brainstormError.textContent = failure.message;
   }

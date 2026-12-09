@@ -76,3 +76,17 @@ test("a rejected source leaves the last saved brainstorm intact", () => {
   }), /source a title/i);
   assert.deepEqual(readBrainstorm(storage, "first"), initial);
 });
+
+test("research topics, claims, and origin persist per project", () => {
+  const storage = new MemoryStorage();
+  const source = {
+    title: "Project navigation", url: "https://example.com/related",
+    topic: " Navigation ", claim: " Reopening uses the project URL. ", origin: "ai",
+  };
+  saveBrainstorm(storage, "first", { notes: "Builder notes", sources: [source] });
+  assert.deepEqual(readBrainstorm(storage, "first"), {
+    notes: "Builder notes",
+    sources: [{ ...source, topic: "Navigation", claim: "Reopening uses the project URL." }],
+  });
+  assert.deepEqual(readBrainstorm(storage, "second"), { notes: "", sources: [] });
+});
