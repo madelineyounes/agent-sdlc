@@ -68,6 +68,19 @@ def _revision(number, *, optional: bool = False) -> int | None:
     return number
 
 
+def _source(value: dict) -> Source:
+    origin = value.get("origin", "builder")
+    if origin not in ("builder", "ai"):
+        raise ValueError("Choose builder or AI-suggested source origin.")
+    return Source(
+        _text(value["title"], limit=120),
+        _url(value["url"]),
+        _text(value.get("topic", ""), limit=80, required=False),
+        _text(value.get("claim", ""), limit=240, required=False),
+        origin,
+    )
+
+
 def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
     store = Store(path)
 
@@ -270,10 +283,7 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 _revision(body["revision"], optional=True),
                 _text(body["journey"], limit=20_000, required=False),
                 _text(body["criteria"], limit=20_000, required=False),
-                tuple(
-                    Source(_text(source["title"], limit=120), _url(source["url"]))
-                    for source in body["sources"]
-                ),
+                tuple(_source(source) for source in body["sources"]),
             )
 
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)

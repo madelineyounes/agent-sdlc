@@ -50,9 +50,11 @@
           <span id="project-task-locked" class="muted">Approve a spec to open the task board.</span>
         </nav>
         <h2 id="brainstorm-title">Brainstorm</h2>
-        <form id="brainstorm" aria-labelledby="brainstorm-title">
-          <label for="brainstorm-notes">Notes</label>
+        <form id="brainstorm" aria-labelledby="brainstorm-title" novalidate>
+          <label for="brainstorm-notes">Builder notes</label>
           <textarea id="brainstorm-notes" name="notes" rows="6"></textarea>
+          <label for="research-topic-filter">Filter sources by topic</label>
+          <select id="research-topic-filter"></select>
           <div id="brainstorm-sources"></div>
           <button class="secondary" id="add-source" type="button">Add source</button>
           <button class="primary" type="submit">Save brainstorm</button>
@@ -64,6 +66,14 @@
             <legend>Source</legend>
             <label>Title <input name="source-title" maxlength="120" required></label>
             <label>URL <input name="source-url" type="url" required></label>
+            <label>Topic <input name="source-topic" maxlength="80"></label>
+            <label>Claim or decision this supports <input name="source-claim" maxlength="240"></label>
+            <label>Source origin
+              <select name="source-origin">
+                <option value="builder">Builder reference</option>
+                <option value="ai">AI-suggested reference</option>
+              </select>
+            </label>
             <button class="secondary" type="button">Remove source</button>
           </fieldset>
         </template>

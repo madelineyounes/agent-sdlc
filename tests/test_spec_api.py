@@ -17,7 +17,13 @@ PROJECT = {
     "name": "Notes",
     "repository": "",
 }
-SOURCE = {"title": "Reference", "url": "https://example.org/source"}
+SOURCE = {
+    "title": "Reference",
+    "url": "https://example.org/source",
+    "topic": "Navigation",
+    "claim": "Saved projects need a stable URL.",
+    "origin": "ai",
+}
 
 
 class SpecTests(unittest.TestCase):

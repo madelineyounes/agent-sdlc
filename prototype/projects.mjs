@@ -46,7 +46,7 @@ function validateBrainstorm({ notes, sources }) {
   }
   return {
     notes,
-    sources: sources.map(({ title, url }) => {
+    sources: sources.map(({ title, url, topic = "", claim = "", origin = "builder" }) => {
       const name = title.trim();
       if (!name || name.length > 120) {
         throw new Error("Give each source a title of up to 120 characters.");
@@ -55,7 +55,17 @@ function validateBrainstorm({ notes, sources }) {
       if (!address || !["http:", "https:"].includes(address.protocol) || address.username || address.password) {
         throw new Error("Enter an HTTP or HTTPS source URL without credentials.");
       }
-      return { title: name, url: address.href };
+      const group = topic.trim();
+      const supportedClaim = claim.trim();
+      if (group.length > 80 || supportedClaim.length > 240 || !["builder", "ai"].includes(origin)) {
+        throw new Error("Check the source topic, claim, and origin.");
+      }
+      return {
+        title: name, url: address.href,
+        ...(group && { topic: group }),
+        ...(supportedClaim && { claim: supportedClaim }),
+        ...(origin === "ai" && { origin }),
+      };
     }),
   };
 }
