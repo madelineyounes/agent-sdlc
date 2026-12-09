@@ -149,13 +149,17 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
             prerequisites = body["prerequisites"]
             if not isinstance(tags, list) or not isinstance(prerequisites, list):
                 raise TypeError("Send tags and prerequisites as lists.")
+            known_tags = {}
+            for value in tags:
+                tag = _text(value, limit=40)
+                known_tags.setdefault(tag.lower(), tag)
             return store.save_board_task(
                 _project_id(body["project"]),
                 _revision(body["revision"]),
                 BoardTask(
                     key,
                     _text(body["title"], limit=120),
-                    tuple(dict.fromkeys(_text(tag, limit=40) for tag in tags)),
+                    tuple(known_tags.values()),
                     tuple(dict.fromkeys(_project_id(item) for item in prerequisites)),
                     body["done"],
                 ),

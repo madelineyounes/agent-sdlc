@@ -118,7 +118,7 @@ class SpecTests(unittest.TestCase):
             self.assertEqual(save(client, "Setup")[0], 409)
             self.assertEqual(self.request(client, self.draft())[0], 200)
             self.assertEqual(self.request(client, self.approval(1))[0], 200)
-            status, board = save(client, "Setup", tags=["local", "pilot"])
+            status, board = save(client, "Setup", tags=["local", "pilot", "PILOT"])
             self.assertEqual(status, 200)
             setup = board["tasks"][0]
             setup_id = setup["id"]
