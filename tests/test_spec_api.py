@@ -5,6 +5,7 @@ from contextlib import closing, contextmanager
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Thread
+from uuid import uuid4
 
 from coordinator.server import create_server
 from coordinator.store import Store
@@ -35,12 +36,12 @@ class SpecTests(unittest.TestCase):
                 server.shutdown()
                 worker.join()
 
-    def request(self, client, data=None):
+    def request(self, client, data=None, path="/api/spec"):
         if data is None:
-            client.request("GET", f"/api/spec?project={PROJECT['id']}")
+            client.request("GET", f"{path}?project={PROJECT['id']}&revision=1")
         else:
             headers = {"Content-Type": "application/json"}
-            client.request("POST", "/api/spec", json.dumps(data), headers)
+            client.request("POST", path, json.dumps(data), headers)
         response = client.getresponse()
         return response.status, json.load(response)
 
@@ -94,3 +95,52 @@ class SpecTests(unittest.TestCase):
             self.assertEqual(self.request(client, self.approval(1))[0], 409)
             self.assertEqual(self.request(client, self.draft(revision=1))[0], 409)
             self.assertIsNone(self.request(client)[1]["approved"])
+
+    def test_task_board_rejects_cycles_and_releases_dependents(self):
+        def task(title, **changes):
+            key = changes.get("id")
+            return {
+                "id": key or str(uuid4()),
+                "create": key is None,
+                "project": PROJECT["id"],
+                "revision": 1,
+                "title": title,
+                "tags": [],
+                "prerequisites": [],
+                "done": False,
+                **changes,
+            }
+
+        def save(client, title, **changes):
+            return self.request(client, task(title, **changes), "/api/tasks")
+
+        with self.client() as client:
+            self.assertEqual(save(client, "Setup")[0], 409)
+            self.assertEqual(self.request(client, self.draft())[0], 200)
+            self.assertEqual(self.request(client, self.approval(1))[0], 200)
+            status, board = save(client, "Setup", tags=["local", "pilot"])
+            self.assertEqual(status, 200)
+            setup = board["tasks"][0]
+            setup_id = setup["id"]
+            repeated = task("Setup", id=setup_id, create=True)
+            self.assertEqual(self.request(client, repeated, "/api/tasks"), (200, board))
+            self.assertEqual(save(client, "Write docs")[0], 200)
+            status, board = save(client, "Verify", prerequisites=[setup["id"]])
+            self.assertEqual(status, 200)
+            rows = {row["title"]: row for row in board["tasks"]}
+            self.assertEqual(sum(not row["blockers"] for row in rows.values()), 2)
+            self.assertEqual(rows["Setup"]["tags"], ["local", "pilot"])
+            self.assertEqual(rows["Verify"]["blockers"], [["task", setup["id"]]])
+            verify = rows["Verify"]["id"]
+            status, error = save(client, "Setup", id=setup_id, prerequisites=[verify])
+            self.assertEqual(status, 400)
+            self.assertIn("cycle", error["error"])
+            self.assertEqual(self.request(client, path="/api/tasks"), (200, board))
+            status, updated = save(
+                client, "Setup", id=setup["id"], tags=setup["tags"], done=True
+            )
+            self.assertEqual(status, 200)
+            rows = {row["title"]: row for row in updated["tasks"]}
+            self.assertTrue(rows["Setup"]["done"])
+            self.assertEqual(rows["Verify"]["prerequisites"], [setup["id"]])
+            self.assertEqual(rows["Verify"]["blockers"], [])

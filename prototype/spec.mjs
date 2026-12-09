@@ -1,16 +1,8 @@
 import { readBrainstorm } from "./projects.mjs";
+import { coordinatorRequest } from "./coordinator-api.mjs";
+import { setupTaskBoard } from "./task-board.mjs";
 
 const endpoint = "/api/spec";
-
-async function requestSpec(url, options) {
-  const response = await fetch(url, options);
-  if (!response.headers.get("content-type")?.includes("application/json")) {
-    throw new Error("Start the local coordinator to edit specs.");
-  }
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error);
-  return body;
-}
 
 function showSources(list, sources) {
   list.replaceChildren(...sources.map(({ title, url }) => {
@@ -30,6 +22,7 @@ export async function openSpec(project) {
   const sources = document.querySelector("#spec-sources");
   const status = document.querySelector("#spec-status");
   const error = document.querySelector("#spec-error");
+  const showTaskBoard = setupTaskBoard(project.id);
   let latest = null;
 
   function render(state) {
@@ -44,6 +37,7 @@ export async function openSpec(project) {
       ? `Revision ${latest.number} · ${latest.rationale === null ? "Draft" : "Approved"}`
       : "No saved spec yet.";
     approved.hidden = !state.approved;
+    showTaskBoard(state.approved?.number);
     if (state.approved) {
       approved.querySelector("summary").textContent = `Approved revision ${state.approved.number}`;
       approved.querySelector("[data-journey]").textContent = state.approved.journey;
@@ -58,11 +52,7 @@ export async function openSpec(project) {
     const controls = [...draft.elements, ...approval.elements];
     controls.forEach(control => { control.disabled = true; });
     try {
-      render(await requestSpec(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...body, revision: latest?.number ?? null }),
-      }));
+      render(await coordinatorRequest(endpoint, { ...body, revision: latest?.number ?? null }));
     } catch (failure) {
       error.textContent = failure.message;
     } finally {
@@ -71,7 +61,7 @@ export async function openSpec(project) {
   }
 
   try {
-    render(await requestSpec(`${endpoint}?${new URLSearchParams({ project: project.id })}`));
+    render(await coordinatorRequest(`${endpoint}?${new URLSearchParams({ project: project.id })}`));
     draft.hidden = false;
   } catch (failure) {
     error.textContent = failure.message;

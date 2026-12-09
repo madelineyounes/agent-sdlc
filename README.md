@@ -26,6 +26,8 @@ Create a named project and optionally add a repository URL. Refresh the page and
 
 Save notes and source links in **Brainstorm** before you save a spec draft. Each draft copies the saved sources. To approve a revision, enter a rationale and choose **Approve saved revision**. The coordinator saves spec revisions and approvals in `agent-sdlc.sqlite3`. Pass `--db` to use a different database file.
 
+After approval, add tasks and prerequisites in **Task board**. The board and graph update together when you save a task or mark it done.
+
 Choose **Open board demo** to inspect a linked issue and sample session. Approve the transcript design to move issue #5 to Ready, or edit and approve a proposed issue. Board changes stay in the open demo tab.
 
 The [runner adapter design](docs/runners.md) scopes the planned Cline, Codex, and Claude Code integrations.
