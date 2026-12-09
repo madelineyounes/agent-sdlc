@@ -8,7 +8,14 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
-from coordinator.store import BoardTask, Project, Source, SpecState, StaleRevision, Store
+from coordinator.store import (
+    BoardTask,
+    Project,
+    Source,
+    SpecState,
+    StaleRevision,
+    Store,
+)
 
 PROTOTYPE = Path(__file__).resolve().parents[1] / "prototype"
 SPEC_ROUTE = "/api/spec"
@@ -89,7 +96,8 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 else:
                     revision = _revision(int(query["revision"][0]))
                     tasks = store.board_tasks(project, revision)
-                    self._json(HTTPStatus.OK, {"tasks": [asdict(task) for task in tasks]})
+                    result = {"tasks": [asdict(task) for task in tasks]}
+                    self._json(HTTPStatus.OK, result)
             except StaleRevision as error:
                 self._json(HTTPStatus.CONFLICT, {"error": str(error)})
             except (KeyError, ValueError):
@@ -110,7 +118,8 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 if self.path == SPEC_ROUTE:
                     result = asdict(self._write_spec(body))
                 else:
-                    result = {"tasks": [asdict(task) for task in self._write_task(body)]}
+                    tasks = self._write_task(body)
+                    result = {"tasks": [asdict(task) for task in tasks]}
                 self._json(HTTPStatus.OK, result)
             except StaleRevision as error:
                 self._json(HTTPStatus.CONFLICT, {"error": str(error)})

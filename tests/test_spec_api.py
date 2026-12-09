@@ -121,7 +121,8 @@ class SpecTests(unittest.TestCase):
             status, board = save(client, "Setup", tags=["local", "pilot"])
             self.assertEqual(status, 200)
             setup = board["tasks"][0]
-            repeated = task("Setup", id=setup["id"], create=True)
+            setup_id = setup["id"]
+            repeated = task("Setup", id=setup_id, create=True)
             self.assertEqual(self.request(client, repeated, "/api/tasks"), (200, board))
             self.assertEqual(save(client, "Write docs")[0], 200)
             status, board = save(client, "Verify", prerequisites=[setup["id"]])
@@ -131,7 +132,7 @@ class SpecTests(unittest.TestCase):
             self.assertEqual(rows["Setup"]["tags"], ["local", "pilot"])
             self.assertEqual(rows["Verify"]["blockers"], [["task", setup["id"]]])
             verify = rows["Verify"]["id"]
-            status, error = save(client, "Setup", id=setup["id"], prerequisites=[verify])
+            status, error = save(client, "Setup", id=setup_id, prerequisites=[verify])
             self.assertEqual(status, 400)
             self.assertIn("cycle", error["error"])
             self.assertEqual(self.request(client, path="/api/tasks"), (200, board))

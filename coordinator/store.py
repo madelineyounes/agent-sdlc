@@ -317,7 +317,8 @@ class Store:
                 raise ValueError("Choose a task from this spec revision.")
             else:
                 db.execute(
-                    "UPDATE spec_tasks SET tags = ? WHERE project_id = ? AND task_id = ?",
+                    """UPDATE spec_tasks SET tags = ?
+                       WHERE project_id = ? AND task_id = ?""",
                     (json.dumps(task.tags), project_id, task.id),
                 )
             db.execute(
