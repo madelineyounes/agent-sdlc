@@ -66,6 +66,16 @@ main { max-width: 1328px; margin: auto; padding: 32px 24px 56px; }
 #spec-title { margin-top: 24px; }
 #spec-sources, #spec-approved { margin-top: 16px; }
 #spec-approved p { white-space: pre-wrap; }
+#task-workspace { margin-top: 28px; }
+#project-task-board { grid-template-columns: repeat(3, minmax(145px, 1fr)); margin-block: 12px; }
+#project-task-graph { max-height: 430px; overflow: auto; margin-block: 10px; }
+#project-task-graph svg { display: block; max-width: 100%; min-width: 350px; }
+.task-graph-edge { fill: none; stroke: var(--green); stroke-width: 1.5; }
+.task-graph-node { fill: var(--white); stroke: var(--line); }
+.task-graph-label { fill: currentColor; font-size: .85rem; }
+#task-editor fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; }
+.task-option { display: flex; align-items: center; gap: 7px; }
+.task-option input { width: auto; }
 .decision-card, .agent-card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--white); }
 .decision-card + .decision-card, .agent-card + .agent-card { margin-top: 10px; }
 .decision-card p:not(.section-label), .agent-card p { line-height: 1.5; margin-top: 8px; font-size: .92rem; overflow-wrap: anywhere; }

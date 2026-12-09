@@ -91,6 +91,27 @@
           <h3>Approved sources</h3>
           <ul></ul>
         </details>
+        <section id="task-workspace" aria-labelledby="task-board-title" hidden>
+          <h2 id="task-board-title">Task board</h2>
+          <p id="task-error" class="form-error" role="alert"></p>
+          <div id="project-task-board" class="board"></div>
+          <h3>Dependency graph</h3>
+          <div id="project-task-graph"></div>
+          <form id="task-editor" aria-labelledby="task-editor-title">
+            <h3 id="task-editor-title">Add task</h3>
+            <label for="task-title">Title</label>
+            <input id="task-title" name="title" maxlength="120" required>
+            <label for="task-tags">Tags, separated by commas</label>
+            <input id="task-tags" name="tags">
+            <fieldset>
+              <legend>Prerequisites</legend>
+              <div id="task-prerequisites"></div>
+            </fieldset>
+            <label class="task-option"><input type="checkbox" name="done"> Done</label>
+            <button class="primary" type="submit">Save task</button>
+            <button class="secondary" id="new-task" type="button" hidden>New task</button>
+          </form>
+        </section>
       </section>
     </main>
   </body>

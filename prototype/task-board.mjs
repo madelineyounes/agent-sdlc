@@ -1,0 +1,188 @@
+import { coordinatorRequest } from "./coordinator-api.mjs";
+
+const endpoint = "/api/tasks";
+const statuses = ["Ready", "Waiting", "Done"];
+
+function taskStatus(task) {
+  if (task.done) return "Done";
+  return task.blockers.length ? "Waiting" : "Ready";
+}
+
+function element(tag, text, className) {
+  const item = document.createElement(tag);
+  if (text) item.textContent = text;
+  if (className) item.className = className;
+  return item;
+}
+
+function svgElement(tag, attributes) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  return node;
+}
+
+function renderGraph(graph, tasks) {
+  if (!tasks.length) {
+    graph.replaceChildren(element("p", "Add a task to see its dependencies.", "muted"));
+    return;
+  }
+  const rows = new Map(tasks.map((task, index) => [task.id, 24 + index * 52]));
+  const width = 495;
+  const height = tasks.length * 52;
+  const graphNode = svgElement("svg", {
+    viewBox: `0 0 ${width} ${height}`, width, height, role: "img",
+    "aria-labelledby": "task-graph-title task-graph-description",
+  });
+  const title = svgElement("title", { id: "task-graph-title" });
+  title.textContent = "Task prerequisites";
+  const description = svgElement("desc", { id: "task-graph-description" });
+  const names = new Map(tasks.map(task => [task.id, task.title]));
+  description.textContent = tasks.map(task => {
+    const dependencies = task.prerequisites.map(id => names.get(id)).join(", ");
+    return `${task.title}. ${taskStatus(task)}.${dependencies ? ` Requires ${dependencies}.` : ""}`;
+  }).join(" ");
+  graphNode.append(title, description);
+  const marker = svgElement("marker", {
+    id: "dependency-arrow", viewBox: "0 0 10 10", refX: "9", refY: "5",
+    markerWidth: "6", markerHeight: "6", orient: "auto",
+  });
+  marker.append(svgElement("path", { d: "M 0 0 L 10 5 L 0 10 Z", fill: "currentColor" }));
+  graphNode.append(marker);
+  for (const task of tasks) {
+    for (const [index, key] of task.prerequisites.entries()) {
+      const start = rows.get(key);
+      const end = rows.get(task.id);
+      const bend = Math.max(8, 62 - index * 10);
+      graphNode.append(svgElement("path", {
+        d: `M 100 ${start + 5} C ${bend} ${start + 5} ${bend} ${end - 5} 99 ${end - 5}`,
+        class: "task-graph-edge", "marker-end": "url(#dependency-arrow)",
+      }));
+    }
+  }
+  for (const task of tasks) {
+    const y = rows.get(task.id);
+    const node = svgElement("rect", {
+      x: 100, y: y - 17, width: 390, height: 34, rx: 7, class: "task-graph-node",
+    });
+    const label = svgElement("text", { x: 112, y: y + 5, class: "task-graph-label" });
+    const title = task.title.length > 33 ? `${task.title.slice(0, 32)}…` : task.title;
+    label.textContent = `${title} · ${taskStatus(task)}`;
+    graphNode.append(node, label);
+  }
+  graph.replaceChildren(graphNode);
+}
+
+export function setupTaskBoard(project) {
+  const section = document.querySelector("#task-workspace");
+  const board = document.querySelector("#project-task-board");
+  const graph = document.querySelector("#project-task-graph");
+  const editor = document.querySelector("#task-editor");
+  const choices = document.querySelector("#task-prerequisites");
+  const newTask = document.querySelector("#new-task");
+  const error = document.querySelector("#task-error");
+  let revision;
+  let tasks = [];
+  let editing;
+  let newId;
+
+  function edit(task) {
+    editing = task?.id;
+    newId = undefined;
+    editor.elements.title.value = task?.title ?? "";
+    editor.elements.tags.value = task?.tags.join(", ") ?? "";
+    editor.elements.done.checked = task?.done ?? false;
+    editor.querySelector("h3").textContent = task ? "Edit task" : "Add task";
+    newTask.hidden = !task;
+    const options = tasks.filter(candidate => candidate.id !== editing).map(candidate => {
+      const label = element("label", null, "task-option");
+      const choice = document.createElement("input");
+      choice.type = "checkbox";
+      choice.name = "prerequisite";
+      choice.value = candidate.id;
+      choice.checked = task?.prerequisites.includes(candidate.id) ?? false;
+      label.append(choice, candidate.title);
+      return label;
+    });
+    choices.replaceChildren(...options);
+  }
+
+  function render(data) {
+    tasks = data.tasks;
+    const names = new Map(tasks.map(task => [task.id, task.title]));
+    board.replaceChildren(...statuses.map(status => {
+      const lane = element("section", null, "column");
+      const heading = element("header", null, "column-heading");
+      heading.append(element("h3", status));
+      lane.append(heading);
+      for (const task of tasks.filter(task => taskStatus(task) === status)) {
+        const card = element("article", null, "issue-card");
+        const button = element("button", task.title, "text-button");
+        button.type = "button";
+        button.addEventListener("click", () => {
+          edit(task);
+          editor.elements.title.focus();
+        });
+        card.append(button);
+        if (task.tags.length) card.append(element("small", task.tags.join(", ")));
+        for (const [kind, key] of task.blockers) {
+          card.append(element("small", kind === "task"
+            ? `Waiting for ${names.get(key) ?? key}`
+            : `Waiting for approval of ${key}`));
+        }
+        lane.append(card);
+      }
+      return lane;
+    }));
+    renderGraph(graph, tasks);
+    edit(tasks.find(task => task.id === editing));
+  }
+
+  newTask.addEventListener("click", () => {
+    edit();
+    editor.elements.title.focus();
+  });
+  editor.addEventListener("submit", async event => {
+    event.preventDefault();
+    error.textContent = "";
+    const input = new FormData(editor);
+    const submit = editor.querySelector('[type="submit"]');
+    submit.disabled = true;
+    section.inert = true;
+    const currentRevision = revision;
+    if (!editing && !newId) newId = crypto.randomUUID();
+    try {
+      const data = await coordinatorRequest(endpoint, {
+        id: editing ?? newId, create: !editing, project, revision,
+        title: input.get("title"),
+        tags: input.get("tags").split(",").map(tag => tag.trim()).filter(Boolean),
+        prerequisites: input.getAll("prerequisite"),
+        done: input.has("done"),
+      });
+      if (revision === currentRevision) render(data);
+    } catch (failure) {
+      error.textContent = failure.message;
+    } finally {
+      submit.disabled = false;
+      section.inert = false;
+    }
+  });
+
+  return async approvedRevision => {
+    if (revision === approvedRevision) return;
+    revision = approvedRevision;
+    section.hidden = !revision;
+    editor.hidden = true;
+    error.textContent = "";
+    if (!revision) return;
+    try {
+      const query = new URLSearchParams({ project, revision });
+      const data = await coordinatorRequest(`${endpoint}?${query}`);
+      if (revision !== approvedRevision) return;
+      editing = undefined;
+      render(data);
+      editor.hidden = false;
+    } catch (failure) {
+      error.textContent = failure.message;
+    }
+  };
+}

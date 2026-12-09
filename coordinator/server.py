@@ -8,10 +8,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
-from coordinator.store import Project, Source, SpecState, StaleRevision, Store
+from coordinator.store import BoardTask, Project, Source, SpecState, StaleRevision, Store
 
 PROTOTYPE = Path(__file__).resolve().parents[1] / "prototype"
 SPEC_ROUTE = "/api/spec"
+BOARD_ROUTE = "/api/tasks"
 
 
 def _project_id(value: str) -> str:
@@ -77,14 +78,23 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 self.send_error(HTTPStatus.FORBIDDEN)
                 return
             route = urlsplit(self.path)
-            if route.path != SPEC_ROUTE:
+            if route.path not in {SPEC_ROUTE, BOARD_ROUTE}:
                 super().do_GET()
                 return
             try:
-                project = _project_id(parse_qs(route.query)["project"][0])
-                self._json(HTTPStatus.OK, asdict(store.get_spec(project)))
+                query = parse_qs(route.query)
+                project = _project_id(query["project"][0])
+                if route.path == SPEC_ROUTE:
+                    self._json(HTTPStatus.OK, asdict(store.get_spec(project)))
+                else:
+                    revision = _revision(int(query["revision"][0]))
+                    tasks = store.board_tasks(project, revision)
+                    self._json(HTTPStatus.OK, {"tasks": [asdict(task) for task in tasks]})
+            except StaleRevision as error:
+                self._json(HTTPStatus.CONFLICT, {"error": str(error)})
             except (KeyError, ValueError):
-                self._json(HTTPStatus.BAD_REQUEST, {"error": "Select a valid project."})
+                error = {"error": "Check the project and revision."}
+                self._json(HTTPStatus.BAD_REQUEST, error)
             except sqlite3.Error:
                 self._unavailable()
 
@@ -92,12 +102,16 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
             if not self._local_host():
                 self.send_error(HTTPStatus.FORBIDDEN)
                 return
-            if self.path != SPEC_ROUTE:
+            if self.path not in {SPEC_ROUTE, BOARD_ROUTE}:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             try:
-                state = self._write_spec()
-                self._json(HTTPStatus.OK, asdict(state))
+                body = self._request_body()
+                if self.path == SPEC_ROUTE:
+                    result = asdict(self._write_spec(body))
+                else:
+                    result = {"tasks": [asdict(task) for task in self._write_task(body)]}
+                self._json(HTTPStatus.OK, result)
             except StaleRevision as error:
                 self._json(HTTPStatus.CONFLICT, {"error": str(error)})
             except (AttributeError, KeyError, TypeError, ValueError) as error:
@@ -105,12 +119,41 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
             except sqlite3.Error:
                 self._unavailable()
 
-        def _write_spec(self) -> SpecState:
+        def _request_body(self) -> dict:
             size = int(self.headers.get("Content-Length", "0"))
             content_type = self.headers.get_content_type()
             if content_type != "application/json" or not 0 < size <= 131_072:
-                raise ValueError("Send a spec as JSON up to 128 KiB.")
+                raise ValueError("Send JSON up to 128 KiB.")
             body = json.loads(self.rfile.read(size))
+            if not isinstance(body, dict):
+                raise TypeError("Send a JSON object.")
+            return body
+
+        def _write_task(self, body: dict) -> tuple[BoardTask, ...]:
+            key = _project_id(body["id"])
+            create = body["create"]
+            if not isinstance(create, bool):
+                raise TypeError("Send the create state as a boolean.")
+            if not isinstance(body["done"], bool):
+                raise TypeError("Send the done state as a boolean.")
+            tags = body["tags"]
+            prerequisites = body["prerequisites"]
+            if not isinstance(tags, list) or not isinstance(prerequisites, list):
+                raise TypeError("Send tags and prerequisites as lists.")
+            return store.save_board_task(
+                _project_id(body["project"]),
+                _revision(body["revision"]),
+                BoardTask(
+                    key,
+                    _text(body["title"], limit=120),
+                    tuple(dict.fromkeys(_text(tag, limit=40) for tag in tags)),
+                    tuple(dict.fromkeys(_project_id(item) for item in prerequisites)),
+                    body["done"],
+                ),
+                create=create,
+            )
+
+        def _write_spec(self, body: dict) -> SpecState:
             if body["action"] == "approve":
                 return store.approve_spec(
                     _project_id(body["project"]),

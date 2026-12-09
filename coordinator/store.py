@@ -69,6 +69,15 @@ CREATE TABLE IF NOT EXISTS spec_revisions (
     PRIMARY KEY (project_id, number),
     FOREIGN KEY (project_id, decision_id) REFERENCES decisions (project_id, id)
 );
+CREATE TABLE IF NOT EXISTS spec_tasks (
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    tags TEXT NOT NULL,
+    PRIMARY KEY (project_id, task_id),
+    FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id),
+    FOREIGN KEY (project_id, revision) REFERENCES spec_revisions (project_id, number)
+);
 COMMIT;
 """
 
@@ -147,6 +156,16 @@ class SpecRevision:
 class SpecState:
     latest: SpecRevision | None
     approved: SpecRevision | None
+
+
+@dataclass(frozen=True)
+class BoardTask:
+    id: str
+    title: str
+    tags: tuple[str, ...]
+    prerequisites: tuple[str, ...]
+    done: bool
+    blockers: tuple[tuple[str, str], ...] = ()
 
 
 class StaleRevision(ValueError):
@@ -263,6 +282,110 @@ class Store:
                 (project_id, f"spec:{number}", rationale),
             )
             return self._get_spec(db, project_id)
+
+    def board_tasks(self, project_id: str, revision: int) -> tuple[BoardTask, ...]:
+        with self._transaction() as db:
+            self._require_approved_spec(db, project_id, revision)
+            return self._board_tasks(db, project_id, revision)
+
+    def save_board_task(
+        self, project_id: str, revision: int, task: BoardTask, *, create: bool
+    ) -> tuple[BoardTask, ...]:
+        with self._transaction(write=True) as db:
+            self._require_approved_spec(db, project_id, revision)
+            rows = db.execute(
+                "SELECT task_id FROM spec_tasks WHERE project_id = ? AND revision = ?",
+                (project_id, revision),
+            )
+            task_ids = {task_id for (task_id,) in rows}
+            if create and task.id in task_ids:
+                return self._board_tasks(db, project_id, revision)
+            if task.id in task.prerequisites:
+                raise ValueError("A task cannot depend on itself.")
+            if not task_ids.issuperset(task.prerequisites):
+                raise ValueError("Choose prerequisites from this spec revision.")
+            if create:
+                db.execute(
+                    "INSERT INTO tasks VALUES (?, ?, ?, 0)",
+                    (project_id, task.id, task.title),
+                )
+                db.execute(
+                    "INSERT INTO spec_tasks VALUES (?, ?, ?, ?)",
+                    (project_id, task.id, revision, json.dumps(task.tags)),
+                )
+            elif task.id not in task_ids:
+                raise ValueError("Choose a task from this spec revision.")
+            else:
+                db.execute(
+                    "UPDATE spec_tasks SET tags = ? WHERE project_id = ? AND task_id = ?",
+                    (json.dumps(task.tags), project_id, task.id),
+                )
+            db.execute(
+                "DELETE FROM task_dependencies WHERE project_id = ? AND task_id = ?",
+                (project_id, task.id),
+            )
+            db.executemany(
+                "INSERT INTO task_dependencies VALUES (?, ?, ?)",
+                ((project_id, task.id, key) for key in task.prerequisites),
+            )
+            cycle = db.execute(
+                """WITH RECURSIVE upstream(id) AS (
+                       SELECT prerequisite_id FROM task_dependencies
+                       WHERE project_id = :project AND task_id = :task
+                       UNION
+                       SELECT edge.prerequisite_id
+                       FROM task_dependencies AS edge JOIN upstream ON edge.task_id = upstream.id
+                       WHERE edge.project_id = :project
+                   )
+                   SELECT 1 FROM upstream WHERE id = :task""",
+                {"project": project_id, "task": task.id},
+            ).fetchone()
+            if cycle:
+                raise ValueError("Those prerequisites create a dependency cycle.")
+            if task.done and self._blockers(db, project_id, task.id):
+                raise ValueError("Complete the prerequisites before marking it done.")
+            db.execute(
+                "UPDATE tasks SET title = ?, done = ? WHERE project_id = ? AND id = ?",
+                (task.title, task.done, project_id, task.id),
+            )
+            return self._board_tasks(db, project_id, revision)
+
+    def _require_approved_spec(
+        self, db: sqlite3.Connection, project_id: str, revision: int
+    ) -> None:
+        approved = self._get_spec(db, project_id).approved
+        if approved is None or approved.number != revision:
+            raise StaleRevision("Reload the board for the latest approved spec.")
+
+    def _board_tasks(
+        self, db: sqlite3.Connection, project_id: str, revision: int
+    ) -> tuple[BoardTask, ...]:
+        rows = db.execute(
+            """SELECT tasks.id, title, tags, done
+               FROM spec_tasks JOIN tasks ON tasks.project_id = spec_tasks.project_id
+                   AND tasks.id = spec_tasks.task_id
+               WHERE spec_tasks.project_id = ? AND revision = ?
+               ORDER BY title, tasks.id""",
+            (project_id, revision),
+        )
+        results = []
+        for key, title, tags, done in rows:
+            edges = db.execute(
+                """SELECT prerequisite_id FROM task_dependencies
+                   WHERE project_id = ? AND task_id = ? ORDER BY prerequisite_id""",
+                (project_id, key),
+            )
+            results.append(
+                BoardTask(
+                    key,
+                    title,
+                    tuple(json.loads(tags)),
+                    tuple(prerequisite for (prerequisite,) in edges),
+                    bool(done),
+                    self._blockers(db, project_id, key),
+                )
+            )
+        return tuple(results)
 
     def add_task(
         self,
