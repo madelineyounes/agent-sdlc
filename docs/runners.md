@@ -1,6 +1,6 @@
 # Coding runner adapters
 
-Agent SDLC coordinates tasks and owns the worktree, session record, approval state, and execution slot. A coding runner runs the model and tools in the assigned worktree. An adapter translates the runner's commands and events into the same contract for every worker.
+Arachne coordinates tasks and owns the worktree, session record, approval state, and execution slot. A coding runner runs the model and tools in the assigned worktree. An adapter translates the runner's commands and events into the same contract for every worker.
 
 | Runner | First integration path |
 | --- | --- |
@@ -19,6 +19,6 @@ The scheduler calls the adapter for the runner selected by role or repository co
 
 ## Add another runner
 
-Implement the contract over the runner's documented API or CLI. Register one adapter name, supply fixtures for its native event format, and run the same conformance tests for launch, terminal status, and every advertised control. Agent SDLC uses the same board, scheduling, and handoff logic for all adapters.
+Implement the contract over the runner's documented API or CLI. Register one adapter name, supply fixtures for its native event format, and run the same conformance tests for launch, terminal status, and every advertised control. Arachne uses the same board, scheduling, and handoff logic for all adapters.
 
 Use a scripted adapter first. Implement the Codex adapter to prove the contract, then add Cline and Claude Code. In the pilot, run two different adapters, verify a candidate commit independently, and export the same evidence format to the [Agent Evaluation Harness](https://github.com/madelineyounes/agent-eval-harness).

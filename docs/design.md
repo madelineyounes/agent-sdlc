@@ -1,4 +1,4 @@
-# Agent SDLC runtime design draft
+# Arachne runtime design draft
 
 This draft describes how the coordinator can run work from the [product specification](spec.md). The first pilot is local. Two workers take separate Git worktrees, exchange a handoff, and bring a decision back to the builder. The board shows which work can continue while they decide. Neo4j and Redis describe one persistence and delivery option. The [delivery roadmap](roadmap.md) starts by testing the local requirements.
 
@@ -63,7 +63,7 @@ Scope inbox reads and artifact links to authorized workstreams. Agent text and i
 
 Import issues from selected repositories and key them by GitHub ID. Show app status and GitHub open or closed state on the same card. Refresh issue and PR data by polling in the local pilot. Mark stale data when sync fails. Moving a board card can queue or pause work according to its prerequisites. Closing a GitHub issue is a separate, explicit action.
 
-Only approved issue drafts can publish. Record the approved version and a stable publication ID before calling GitHub. If the request times out, reconcile against the publication ID in the issue before trying again. The first board lives in Agent SDLC and links to GitHub. GitHub Projects can later mirror workflow columns if you want the same view in GitHub. [GitHub Issues API](https://docs.github.com/en/rest/issues/issues) · [GitHub Projects API](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects)
+Only approved issue drafts can publish. Record the approved version and a stable publication ID before calling GitHub. If the request times out, reconcile against the publication ID in the issue before trying again. The first board lives in Arachne and links to GitHub. GitHub Projects can later mirror workflow columns if you want the same view in GitHub. [GitHub Issues API](https://docs.github.com/en/rest/issues/issues) · [GitHub Projects API](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects)
 
 ## Agent slots and model routing
 

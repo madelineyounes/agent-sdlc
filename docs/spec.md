@@ -1,4 +1,4 @@
-# Agent SDLC product specification
+# Arachne product specification
 
 This draft sets the product direction. The current board prototype uses sample data. See the [delivery roadmap](roadmap.md) for implementation order.
 
@@ -6,7 +6,7 @@ This draft sets the product direction. The current board prototype uses sample d
 
 A solo builder can sketch an idea or ask an agent to code it in minutes. The work slows down when they have to turn that sketch into clear decisions, split the build into tasks, coordinate multiple sessions, and work out whether the result actually works. The context ends up scattered across a whiteboard, chat transcripts, GitHub, and CI. Returning to the project later means reconstructing both what happened and why.
 
-Agent SDLC is a design tool and code factory for personal projects and rapid prototypes. A builder keeps the idea, references, design, tasks, agent work, and verification in one workspace. They decide what to build and approve changes in direction. The factory turns an approved design into GitHub-linked work, runs eligible tasks, and brings back a prototype with evidence tied to the code that was tested.
+Arachne is a design tool and code factory for personal projects and rapid prototypes. A builder keeps the idea, references, design, tasks, agent work, and verification in one workspace. They decide what to build and approve changes in direction. The factory turns an approved design into GitHub-linked work, runs eligible tasks, and brings back a prototype with evidence tied to the code that was tested.
 
 ## From idea to prototype
 
@@ -45,7 +45,7 @@ flowchart TD
 
 - An approved spec revision supplies the scope for a build. Each task points to one or more acceptance criteria and names the check or review that will prove them. Templates can propose task and check definitions. The builder confirms what gates the build.
 - The coordinator uses deterministic code for dependency validation, task eligibility, GitHub synchronization, policy checks, retry deduplication, and verification gates. Use models for work that requires interpretation, drafting, design judgment, or code generation.
-- GitHub owns issue and PR state. Agent SDLC owns the local plan, scheduling state, and decisions. Approve a proposed issue before publishing it. Create or attach an issue-linked branch for published work. Use a closing link when the PR completes the issue and a reference for partial work. Show stale sync state and reconcile a timed-out publication before retrying.
+- GitHub owns issue and PR state. Arachne owns the local plan, scheduling state, and decisions. Approve a proposed issue before publishing it. Create or attach an issue-linked branch for published work. Use a closing link when the PR completes the issue and a reference for partial work. Show stale sync state and reconcile a timed-out publication before retrying.
 - Run each attempt from a recorded starting commit in its own worktree or cloud workspace. Parallel workers may take independent tasks. A dependent task starts after the approved prerequisite changes are in its starting commit. An integration conflict becomes a visible blocker.
 - Run the agreed checks against the candidate commit. Use tests, builds, or scripted user journeys for behavior that can be checked directly. Use Pomona to evaluate captured agent behavior where the relevant evidence exists. Keep agent claims, test results, and evaluation scores visible as separate evidence. A failing or missing required check prevents approval. A new candidate commit needs its own verification.
 - The first pilot ends when the builder can open or launch the verified prototype and inspect the matching diff, logs, and acceptance results. GitHub Actions or deployment can become a gate when the project requires it. [Repository quality checks](quality-checks.md) · [Pomona](https://github.com/madelineyounes/agent-eval-harness)

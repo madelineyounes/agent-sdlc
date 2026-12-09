@@ -1,6 +1,6 @@
-# Agent SDLC
+# Arachne
 
-Agent SDLC is a design tool and code factory for personal projects and rapid prototypes. Sketch an idea, collect references, and approve a spec. The factory turns that spec into GitHub-linked work, coordinates coding agents, and brings back a prototype with evidence of what passed. You make the design decisions and can see why the code took its current shape.
+Arachne is a design tool and code factory for personal projects and rapid prototypes. Sketch an idea, collect references, and approve a spec. The factory turns that spec into GitHub-linked work, coordinates coding agents, and brings back a prototype with evidence of what passed. You make the design decisions and can see why the code took its current shape.
 
 Read the [product specification](docs/spec.md) for the full workflow and the [delivery roadmap](docs/roadmap.md) for the first implementation milestones.
 

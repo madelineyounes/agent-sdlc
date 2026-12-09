@@ -1,4 +1,4 @@
-# Agent SDLC delivery roadmap
+# Arachne delivery roadmap
 
 The goal is to take one personal project from a sketch to a verified prototype. The [product specification](spec.md) defines that experience. This roadmap orders the work by what each milestone must prove.
 
