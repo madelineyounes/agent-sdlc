@@ -92,7 +92,7 @@ function openProject(id) {
     }
     document.querySelector("#project-home").hidden = true;
     document.querySelector("#project-view").hidden = false;
-    document.title = `${project.name} · Agent SDLC`;
+    document.title = `${project.name} · Arachne`;
     openSpec(project);
     openSketch(project.id);
   } catch {

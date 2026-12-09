@@ -41,7 +41,7 @@ h3 { font-size: 1.05rem; line-height: 1.35; }
 }
 .topbar a { color: var(--ink); }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-family: var(--heading); font-size: 1.15rem; white-space: nowrap; }
-.brand-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; background: var(--green); color: var(--white); }
+.brand-mark { display: block; width: 64px; height: auto; mix-blend-mode: multiply; }
 .repo-link { font-size: .88rem; font-weight: 600; }
 main { max-width: 1328px; margin: auto; padding: 32px 24px 56px; }
 .workstream { display: flex; align-items: end; justify-content: space-between; gap: 20px; padding-bottom: 26px; }

@@ -307,7 +307,7 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run the local Agent SDLC prototype.")
+    parser = argparse.ArgumentParser(description="Run the local Arachne prototype.")
     parser.add_argument("--db", type=Path, default=Path("agent-sdlc.sqlite3"))
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
