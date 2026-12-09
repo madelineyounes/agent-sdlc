@@ -8,6 +8,10 @@ function taskStatus(task) {
   return task.blockers.length ? "Waiting" : "Ready";
 }
 
+function matchesTag(task, tag) {
+  return !tag || task.tags.some(value => value.toLowerCase() === tag);
+}
+
 function element(tag, text, className) {
   const item = document.createElement(tag);
   if (text) item.textContent = text;
@@ -21,7 +25,7 @@ function svgElement(tag, attributes) {
   return node;
 }
 
-function renderGraph(graph, tasks) {
+function renderGraph(graph, tasks, tag) {
   if (!tasks.length) {
     graph.replaceChildren(element("p", "Add a task to see its dependencies.", "muted"));
     return;
@@ -64,6 +68,7 @@ function renderGraph(graph, tasks) {
     const node = svgElement("rect", {
       x: 100, y: y - 17, width: 390, height: 34, rx: 7, class: "task-graph-node",
     });
+    if (tag && matchesTag(task, tag)) node.classList.add("task-graph-match");
     const label = svgElement("text", { x: 112, y: y + 5, class: "task-graph-label" });
     const title = task.title.length > 33 ? `${task.title.slice(0, 32)}…` : task.title;
     label.textContent = `${title} · ${taskStatus(task)}`;
@@ -80,16 +85,49 @@ export function setupTaskBoard(project) {
   const choices = document.querySelector("#task-prerequisites");
   const newTask = document.querySelector("#new-task");
   const error = document.querySelector("#task-error");
+  const filter = document.querySelector("#task-tag-filter");
+  const filterStatus = document.querySelector("#task-filter-status");
+  const knownTags = document.querySelector("#task-known-tags");
+  const editorTags = document.querySelector("#task-editor-tags");
+  const addTag = document.querySelector("#add-task-tag");
   let revision;
   let tasks = [];
   let editing;
   let newId;
+  let tags = [];
+
+  function renderEditorTags() {
+    editorTags.replaceChildren(...tags.map(tag => {
+      const item = document.createElement("li");
+      const remove = element("button", `${tag} ×`, "pill");
+      remove.type = "button";
+      remove.setAttribute("aria-label", `Remove tag ${tag}`);
+      remove.addEventListener("click", () => {
+        tags = tags.filter(value => value !== tag);
+        renderEditorTags();
+        editor.elements.tag.focus();
+      });
+      item.append(remove);
+      return item;
+    }));
+  }
+
+  function addEditorTag() {
+    const value = editor.elements.tag.value.trim();
+    if (value && !tags.some(tag => tag.toLowerCase() === value.toLowerCase())) {
+      tags.push(value);
+      renderEditorTags();
+    }
+    editor.elements.tag.value = "";
+  }
 
   function edit(task) {
     editing = task?.id;
     newId = undefined;
     editor.elements.title.value = task?.title ?? "";
-    editor.elements.tags.value = task?.tags.join(", ") ?? "";
+    editor.elements.tag.value = "";
+    tags = [...(task?.tags ?? [])];
+    renderEditorTags();
     editor.elements.done.checked = task?.done ?? false;
     editor.querySelector("h3").textContent = task ? "Edit task" : "Add task";
     newTask.hidden = !task;
@@ -106,15 +144,17 @@ export function setupTaskBoard(project) {
     choices.replaceChildren(...options);
   }
 
-  function render(data) {
-    tasks = data.tasks;
+  function renderViews() {
+    const tag = filter.value;
+    const visible = tasks.filter(task => matchesTag(task, tag));
+    filterStatus.textContent = tag ? `${visible.length} of ${tasks.length} tasks` : "";
     const names = new Map(tasks.map(task => [task.id, task.title]));
     board.replaceChildren(...statuses.map(status => {
       const lane = element("section", null, "column");
       const heading = element("header", null, "column-heading");
       heading.append(element("h3", status));
       lane.append(heading);
-      for (const task of tasks.filter(task => taskStatus(task) === status)) {
+      for (const task of visible.filter(task => taskStatus(task) === status)) {
         const card = element("article", null, "issue-card");
         const button = element("button", task.title, "text-button");
         button.type = "button";
@@ -133,10 +173,39 @@ export function setupTaskBoard(project) {
       }
       return lane;
     }));
-    renderGraph(graph, tasks);
+    renderGraph(graph, tasks, tag);
+  }
+
+  function render(data) {
+    tasks = data.tasks;
+    const previousFilter = filter.value;
+    const options = new Map();
+    for (const task of tasks) {
+      for (const tag of task.tags) {
+        const key = tag.toLowerCase();
+        if (!options.has(key)) options.set(key, tag);
+      }
+    }
+    const values = [...options.values()].sort((first, second) => first.localeCompare(second));
+    filter.replaceChildren(new Option("All tags", ""), ...values.map(tag => new Option(tag, tag.toLowerCase())));
+    filter.value = options.has(previousFilter) ? previousFilter : "";
+    filter.disabled = !values.length;
+    knownTags.replaceChildren(...values.map(tag => new Option(tag)));
+    renderViews();
     edit(tasks.find(task => task.id === editing));
   }
 
+  filter.addEventListener("change", renderViews);
+  addTag.addEventListener("click", () => {
+    addEditorTag();
+    editor.elements.tag.focus();
+  });
+  editor.elements.tag.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      addEditorTag();
+    }
+  });
   newTask.addEventListener("click", () => {
     edit();
     editor.elements.title.focus();
@@ -144,6 +213,7 @@ export function setupTaskBoard(project) {
   editor.addEventListener("submit", async event => {
     event.preventDefault();
     error.textContent = "";
+    addEditorTag();
     const input = new FormData(editor);
     const submit = editor.querySelector('[type="submit"]');
     submit.disabled = true;
@@ -154,7 +224,7 @@ export function setupTaskBoard(project) {
       const data = await coordinatorRequest(endpoint, {
         id: editing ?? newId, create: !editing, project, revision,
         title: input.get("title"),
-        tags: input.get("tags").split(",").map(tag => tag.trim()).filter(Boolean),
+        tags,
         prerequisites: input.getAll("prerequisite"),
         done: input.has("done"),
       });

@@ -76,6 +76,11 @@ main { max-width: 1328px; margin: auto; padding: 32px 24px 56px; }
 #task-editor fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; }
 .task-option { display: flex; align-items: center; gap: 7px; }
 .task-option input { width: auto; }
+#task-tag-filter { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.task-tag-entry { display: flex; align-items: start; gap: 8px; }
+#task-editor-tags { display: flex; flex-wrap: wrap; gap: 7px; list-style: none; padding: 0; }
+#task-editor-tags button { border: 0; }
+.task-graph-match { fill: #e6eeea; stroke: var(--green); }
 .decision-card, .agent-card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--white); }
 .decision-card + .decision-card, .agent-card + .agent-card { margin-top: 10px; }
 .decision-card p:not(.section-label), .agent-card p { line-height: 1.5; margin-top: 8px; font-size: .92rem; overflow-wrap: anywhere; }
