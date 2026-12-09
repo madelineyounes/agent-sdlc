@@ -1,9 +1,9 @@
 import json
 import os
-import re
 from contextlib import closing
 from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
+from string import ascii_letters, digits
 from urllib.parse import urlsplit
 
 
@@ -15,19 +15,111 @@ class GitHubLink:
     stale: bool = False
 
 
+PUBLICATION_MARKER = "agent-sdlc-publication:"
+OWNER_CHARS = frozenset(ascii_letters + digits + "-")
+REPOSITORY_CHARS = OWNER_CHARS | frozenset("_.")
+
+
+class PublishRejected(ValueError):
+    pass
+
+
+def github_repository(value: str) -> str:
+    owner, separator, name = value.partition("/")
+    if (
+        not separator
+        or not owner
+        or not name
+        or name in {".", ".."}
+        or not set(owner) <= OWNER_CHARS
+        or not set(name) <= REPOSITORY_CHARS
+    ):
+        raise ValueError("Enter a GitHub repository as owner/name.")
+    return value
+
+
+def _publication_marker(key: str) -> str:
+    return f"<!-- {PUBLICATION_MARKER}{key} -->"
+
+
+def _issue_request(method: str, path: str, body: dict | None = None):
+    token = os.environ.get("AGENT_SDLC_GITHUB_TOKEN")
+    if not token and method == "POST":
+        raise PublishRejected("Set AGENT_SDLC_GITHUB_TOKEN to publish issues.")
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Content-Type": "application/json",
+        "User-Agent": "Agent-SDLC",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    with closing(HTTPSConnection("api.github.com", timeout=5)) as client:
+        payload = json.dumps(body) if body is not None else None
+        client.request(method, path, body=payload, headers=headers)
+        response = client.getresponse()
+        expected = 201 if method == "POST" else 200
+        if method == "POST" and response.status in (400, 401, 403, 404, 410, 422, 429):
+            raise PublishRejected(
+                f"GitHub rejected the issue (HTTP {response.status})."
+            )
+        return json.load(response) if response.status == expected else None
+
+
+def _published_url(item: dict, repository: str) -> str | None:
+    number = item.get("number")
+    if type(number) is int and number > 0:
+        return f"https://github.com/{repository}/issues/{number}"
+    return None
+
+
+def create_github_issue(repo: str, title: str, body: str, key: str) -> str | None:
+    payload = {"title": title, "body": f"{body}\n\n{_publication_marker(key)}"}
+    try:
+        item = _issue_request("POST", f"/repos/{repo}/issues", payload)
+    except PublishRejected:
+        raise
+    except (HTTPException, OSError, ValueError):
+        return None
+    return _published_url(item, repo) if isinstance(item, dict) else None
+
+
+def find_published_issue(repo: str, key: str) -> str | None:
+    marker = _publication_marker(key)
+    page = 1
+    while True:
+        query = f"state=all&sort=created&direction=desc&per_page=100&page={page}"
+        try:
+            items = _issue_request("GET", f"/repos/{repo}/issues?{query}")
+        except (HTTPException, OSError, ValueError):
+            return None
+        if not isinstance(items, list):
+            return None
+        for item in items:
+            if (
+                isinstance(item, dict)
+                and "pull_request" not in item
+                and isinstance(item.get("body"), str)
+                and marker in item["body"]
+            ):
+                return _published_url(item, repo)
+        if len(items) < 100:
+            return None
+        page += 1
+
+
 def github_link(value: str, kind: str) -> GitHubLink:
     url = urlsplit(value.strip())
     segment = "issues" if kind == "issue" else "pull"
     label = "issue" if kind == "issue" else "pull request"
-    pattern = rf"/([A-Za-z0-9-]+/[A-Za-z0-9_.-]+)/{segment}/([1-9][0-9]*)/?"
-    if url.scheme != "https" or url.netloc.lower() != "github.com":
+    parts = url.path.removeprefix("/").removesuffix("/").split("/")
+    if url.scheme != "https" or url.netloc.lower() != "github.com" or len(parts) != 4:
         raise ValueError(f"Enter a GitHub {label} URL.")
-    match = re.fullmatch(pattern, url.path)
-    if not match:
+    owner, name, collection, number = parts
+    if collection != segment or not number.isascii() or not number.isdecimal():
         raise ValueError(f"Enter a GitHub {label} URL.")
-    repo, number = match.groups()
-    if repo.split("/")[1] in {".", ".."}:
+    if number.startswith("0"):
         raise ValueError(f"Enter a GitHub {label} URL.")
+    repo = github_repository(f"{owner}/{name}")
     return GitHubLink(kind, f"https://github.com/{repo}/{segment}/{number}", "")
 
 

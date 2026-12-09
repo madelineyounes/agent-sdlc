@@ -31,6 +31,8 @@ Add or reuse tags in the task editor, then choose **Filter by tag** to narrow th
 
 Open a saved task to attach a GitHub issue or pull request. Choose **Sync GitHub links** to refresh their status on the card. The task keeps its local board status. For a private repository, start the coordinator with a read token in `AGENT_SDLC_GITHUB_TOKEN`.
 
+To publish a new issue, give that token Issues write access to the target repository. Save the issue draft, approve the saved revision, then choose **Publish on GitHub**. If GitHub does not confirm the result, **Check GitHub** looks for the original request. The coordinator keeps that publication pending until it finds the issue.
+
 Open a task or enter a new task title, then choose **Enhance**. The coordinator suggests existing tags and prerequisite tasks mentioned in the title. Review the preview and choose **Apply to draft** or **Decline**. Choose **Save task** to persist any applied changes.
 
 Choose **Open board demo** to inspect a linked issue and sample session. Approve the transcript design to move issue #5 to Ready, or edit and approve a proposed issue. Board changes stay in the open demo tab.

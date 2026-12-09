@@ -141,6 +141,20 @@
             <button class="primary" type="submit">Sync GitHub links</button>
             <p class="muted" id="task-github-status" role="status"></p>
           </form>
+          <form id="issue-publication" aria-labelledby="issue-publication-title" hidden>
+            <h3 id="issue-publication-title">GitHub issue draft</h3>
+            <label for="issue-publication-repo">Repository (owner/name)</label>
+            <input id="issue-publication-repo" name="repository" maxlength="140" required>
+            <label for="issue-publication-title-input">Issue title</label>
+            <input id="issue-publication-title-input" name="title" maxlength="120" required>
+            <label for="issue-publication-body">Issue description</label>
+            <textarea id="issue-publication-body" name="body" rows="5" maxlength="20000" required></textarea>
+            <button class="primary" id="save-issue-publication" type="submit">Save issue draft</button>
+            <button class="secondary" id="approve-issue-publication" type="button" hidden>Approve saved draft</button>
+            <button class="secondary" id="publish-issue-publication" type="button" hidden>Publish on GitHub</button>
+            <p class="muted" id="issue-publication-status" role="status"></p>
+            <p class="form-error" id="issue-publication-error" role="alert"></p>
+          </form>
         </section>
       </section>
     </main>

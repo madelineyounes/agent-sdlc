@@ -8,7 +8,15 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
-from coordinator.github_links import github_link, sync_github_link
+from coordinator.github_links import (
+    PUBLICATION_MARKER,
+    PublishRejected,
+    create_github_issue,
+    find_published_issue,
+    github_link,
+    github_repository,
+    sync_github_link,
+)
 from coordinator.store import (
     BoardTask,
     Project,
@@ -23,6 +31,7 @@ SPEC_ROUTE = "/api/spec"
 BOARD_ROUTE = "/api/tasks"
 ENHANCE_ROUTE = "/api/task-enhancements"
 GITHUB_ROUTE = "/api/task-github-links"
+PUBLICATION_ROUTE = "/api/task-issue-publication"
 
 
 def _project_id(value: str) -> str:
@@ -113,7 +122,8 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
             if not self._local_host():
                 self.send_error(HTTPStatus.FORBIDDEN)
                 return
-            if self.path not in {SPEC_ROUTE, BOARD_ROUTE, ENHANCE_ROUTE, GITHUB_ROUTE}:
+            routes = {SPEC_ROUTE, BOARD_ROUTE, ENHANCE_ROUTE, GITHUB_ROUTE}
+            if self.path not in routes | {PUBLICATION_ROUTE}:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             try:
@@ -128,11 +138,12 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                     )
                     result = asdict(preview)
                 else:
-                    tasks = (
-                        self._sync_task_links(body)
-                        if self.path == GITHUB_ROUTE
-                        else self._write_task(body)
-                    )
+                    if self.path == PUBLICATION_ROUTE:
+                        tasks = self._publication(body)
+                    elif self.path == GITHUB_ROUTE:
+                        tasks = self._sync_task_links(body)
+                    else:
+                        tasks = self._write_task(body)
                     result = {"tasks": [asdict(task) for task in tasks]}
                 self._json(HTTPStatus.OK, result)
             except StaleRevision as error:
@@ -177,6 +188,48 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                     links.append(github_link(url, kind))
             snapshots = tuple(sync_github_link(link) for link in links)
             return store.save_github_links(project_id, revision, task_id, snapshots)
+
+        def _publication(self, body: dict) -> tuple[BoardTask, ...]:
+            project = _project_id(body["project"])
+            revision = _revision(body["revision"])
+            task = _project_id(body["task"])
+            key = body.get("id")
+            action = body["action"]
+            if action == "save":
+                repo = github_repository(_text(body["repository"], limit=140))
+                description = _text(body["body"], limit=20_000)
+                if PUBLICATION_MARKER in description:
+                    raise ValueError("Remove the reserved publication marker.")
+                title = _text(body["title"], limit=120)
+                expected = _project_id(key) if key is not None else None
+                store.save_issue_draft(
+                    project, revision, task, expected, repo, title, description
+                )
+            elif action == "approve":
+                store.approve_issue_draft(project, revision, task, _project_id(key))
+            elif action == "publish":
+                self._publish_issue(project, revision, task, _project_id(key))
+            else:
+                raise ValueError("Choose save, approve, or publish.")
+            return store.board_tasks(project, revision)
+
+        @staticmethod
+        def _publish_issue(project: str, revision: int, task: str, key: str) -> None:
+            draft, claimed = store.claim_issue_publication(project, revision, task, key)
+            if claimed:
+                try:
+                    url = create_github_issue(
+                        draft.repository, draft.title, draft.body, draft.id
+                    )
+                except PublishRejected:
+                    store.finish_issue_publication(key, None)
+                    raise
+            elif draft.state == "pending":
+                url = find_published_issue(draft.repository, draft.id)
+            else:
+                return
+            if url is not None:
+                store.finish_issue_publication(key, url)
 
         @staticmethod
         def _board_task(body: dict) -> BoardTask:
