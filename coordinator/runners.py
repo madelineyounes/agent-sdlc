@@ -156,7 +156,9 @@ class CodexRunner:
 
     def describe(self) -> RunnerInfo:
         if not self.command:
-            return RunnerInfo("Codex", "", False, detail="Install the native Codex CLI.")
+            return RunnerInfo(
+                "Codex", "", False, detail="Install the native Codex CLI."
+            )
         try:
             result = subprocess.run(  # nosec B603: An argv-only version probe.
                 [*self.command, "--version"],
@@ -166,7 +168,9 @@ class CodexRunner:
                 check=True,
             )
         except (OSError, subprocess.SubprocessError):
-            return RunnerInfo("Codex", "", False, detail="Could not query the Codex CLI.")
+            return RunnerInfo(
+                "Codex", "", False, detail="Could not query the Codex CLI."
+            )
         return RunnerInfo(
             "Codex",
             result.stdout.strip()[:100],
@@ -207,7 +211,9 @@ class CodexRunner:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Observe a coding runner in a worktree.")
+    parser = argparse.ArgumentParser(
+        description="Observe a coding runner in a worktree."
+    )
     parser.add_argument("runner", choices=("scripted", "codex"))
     parser.add_argument("worktree", type=Path)
     parser.add_argument("--codex-executable", type=Path)
