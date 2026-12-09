@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
+from coordinator.github_links import github_link, sync_github_link
 from coordinator.store import (
     BoardTask,
     Project,
@@ -21,6 +22,7 @@ PROTOTYPE = Path(__file__).resolve().parents[1] / "prototype"
 SPEC_ROUTE = "/api/spec"
 BOARD_ROUTE = "/api/tasks"
 ENHANCE_ROUTE = "/api/task-enhancements"
+GITHUB_ROUTE = "/api/task-github-links"
 
 
 def _project_id(value: str) -> str:
@@ -111,7 +113,7 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
             if not self._local_host():
                 self.send_error(HTTPStatus.FORBIDDEN)
                 return
-            if self.path not in {SPEC_ROUTE, BOARD_ROUTE, ENHANCE_ROUTE}:
+            if self.path not in {SPEC_ROUTE, BOARD_ROUTE, ENHANCE_ROUTE, GITHUB_ROUTE}:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             try:
@@ -126,7 +128,11 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                     )
                     result = asdict(preview)
                 else:
-                    tasks = self._write_task(body)
+                    tasks = (
+                        self._sync_task_links(body)
+                        if self.path == GITHUB_ROUTE
+                        else self._write_task(body)
+                    )
                     result = {"tasks": [asdict(task) for task in tasks]}
                 self._json(HTTPStatus.OK, result)
             except StaleRevision as error:
@@ -156,6 +162,21 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 self._board_task(body),
                 create=create,
             )
+
+        def _sync_task_links(self, body: dict) -> tuple[BoardTask, ...]:
+            project_id = _project_id(body["project"])
+            revision = _revision(body["revision"])
+            task_id = _project_id(body["id"])
+            tasks = store.board_tasks(project_id, revision)
+            if not any(task.id == task_id for task in tasks):
+                raise ValueError("Choose a saved task before syncing GitHub links.")
+            links = []
+            for kind in ("issue", "pull"):
+                url = _text(body[kind], limit=2048, required=False)
+                if url:
+                    links.append(github_link(url, kind))
+            snapshots = tuple(sync_github_link(link) for link in links)
+            return store.save_github_links(project_id, revision, task_id, snapshots)
 
         @staticmethod
         def _board_task(body: dict) -> BoardTask:

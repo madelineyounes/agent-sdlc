@@ -85,6 +85,7 @@ main { max-width: 1328px; margin: auto; padding: 32px 24px 56px; }
 .task-graph-match { fill: #e6eeea; stroke: var(--green); }
 #task-enhancement { border: 1px solid var(--line); border-radius: 8px; margin-top: 12px; padding: 12px; }
 #task-enhancement-changes { padding-inline-start: 24px; }
+#task-github-links { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; }
 .decision-card, .agent-card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--white); }
 .decision-card + .decision-card, .agent-card + .agent-card { margin-top: 10px; }
 .decision-card p:not(.section-label), .agent-card p { line-height: 1.5; margin-top: 8px; font-size: .92rem; overflow-wrap: anywhere; }

@@ -97,6 +97,8 @@ export function setupTaskBoard(project) {
   const enhancementChanges = document.querySelector("#task-enhancement-changes");
   const apply = document.querySelector("#apply-task-enhancement");
   const decline = document.querySelector("#decline-task-enhancement");
+  const githubEditor = document.querySelector("#task-github-links");
+  const githubStatus = document.querySelector("#task-github-status");
   let revision;
   let tasks = [];
   let editing;
@@ -147,6 +149,11 @@ export function setupTaskBoard(project) {
     editor.elements.done.checked = task?.done ?? false;
     editor.querySelector("h3").textContent = task ? "Edit task" : "Add task";
     newTask.hidden = !task;
+    githubEditor.hidden = !task;
+    githubStatus.textContent = "";
+    for (const kind of ["issue", "pull"]) {
+      githubEditor.elements[kind].value = task?.github_links.find(link => link.kind === kind)?.url ?? "";
+    }
     const options = tasks.filter(candidate => candidate.id !== editing).map(candidate => {
       const label = element("label", null, "task-option");
       const choice = document.createElement("input");
@@ -194,6 +201,16 @@ export function setupTaskBoard(project) {
         });
         card.append(button);
         if (task.tags.length) card.append(element("small", task.tags.join(", ")));
+        for (const link of task.github_links) {
+          const number = new URL(link.url).pathname.split("/").at(-1);
+          const name = link.kind === "issue" ? "Issue" : "PR";
+          const line = element("small");
+          const anchor = element("a", `${name} #${number}`);
+          anchor.href = link.url;
+          const state = link.status || "unavailable";
+          line.append(anchor, ` · ${state}${link.stale && link.status ? " (last known)" : ""}`);
+          card.append(line);
+        }
         for (const [kind, key] of task.blockers) {
           card.append(element("small", kind === "task"
             ? `Waiting for ${names.get(key) ?? key}`
@@ -206,7 +223,7 @@ export function setupTaskBoard(project) {
     renderGraph(graph, tasks, tag);
   }
 
-  function render(data) {
+  function render(data, resetEditor = true) {
     tasks = data.tasks;
     const previousFilter = filter.value;
     const options = new Map();
@@ -222,10 +239,35 @@ export function setupTaskBoard(project) {
     filter.disabled = !values.length;
     knownTags.replaceChildren(...values.map(tag => new Option(tag)));
     renderViews();
-    edit(tasks.find(task => task.id === editing));
+    if (resetEditor) edit(tasks.find(task => task.id === editing));
   }
 
   filter.addEventListener("change", renderViews);
+  githubEditor.addEventListener("submit", async event => {
+    event.preventDefault();
+    section.inert = true;
+    githubStatus.textContent = "";
+    const links = new FormData(githubEditor);
+    const id = editing;
+    const currentRevision = revision;
+    try {
+      const data = await coordinatorRequest("/api/task-github-links", {
+        project, revision, id,
+        issue: links.get("issue"),
+        pull: links.get("pull"),
+      });
+      if (revision !== currentRevision) return;
+      render(data, false);
+      const task = tasks.find(task => task.id === id);
+      githubStatus.textContent = task.github_links.some(link => link.stale)
+        ? "GitHub status could not be refreshed for every link."
+        : "GitHub links synced.";
+    } catch (failure) {
+      githubStatus.textContent = failure.message;
+    } finally {
+      section.inert = false;
+    }
+  });
   editor.addEventListener("input", clearPreview);
   enhance.addEventListener("click", async () => {
     if (!editor.reportValidity()) return;
