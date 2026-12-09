@@ -22,7 +22,7 @@ def _project_id(value: str) -> str:
 
 def _text(value, *, limit: int, required: bool = True) -> str:
     if not isinstance(value, str):
-        raise ValueError("Expected text.")
+        raise TypeError("Expected text.")
     value = value.strip()
     if len(value) > limit or (required and not value):
         raise ValueError(f"Enter text of up to {limit} characters.")
@@ -34,11 +34,8 @@ def _url(value, *, optional: bool = False) -> str:
     if not value and optional:
         return value
     url = urlsplit(value)
-    if (
-        url.scheme not in {"http", "https"}
-        or not url.hostname
-        or url.username is not None
-    ):
+    is_web = url.scheme in {"http", "https"} and url.hostname
+    if not is_web or url.username is not None:
         raise ValueError("Enter an HTTP or HTTPS URL without credentials.")
     return value
 

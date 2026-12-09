@@ -219,14 +219,12 @@ class Store:
     ) -> SpecState:
         with self._transaction(write=True) as db:
             current = self._get_spec(db, project.id)
-            number = current.latest.number if current.latest else None
+            latest = current.latest
+            number = latest.number if latest else None
             if number != expected:
                 raise StaleRevision("The spec changed. Reload it before saving.")
-            if current.latest and (
-                current.latest.journey,
-                current.latest.criteria,
-                current.latest.sources,
-            ) == (journey, criteria, sources):
+            draft = (journey, criteria, sources)
+            if latest and (latest.journey, latest.criteria, latest.sources) == draft:
                 return current
             self._save_project(db, project)
             number = (number or 0) + 1
