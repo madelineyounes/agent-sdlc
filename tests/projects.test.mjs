@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createProject, readProject, listProjects } from "../prototype/projects.mjs";
+import {
+  createProject, listProjects, readBrainstorm, readProject, saveBrainstorm,
+} from "../prototype/projects.mjs";
 
 class MemoryStorage {
   values = new Map();
@@ -42,4 +44,35 @@ test("write failures are reported without creating a project", () => {
   storage.setItem = () => { throw new Error("storage unavailable"); };
   assert.throws(() => createProject(storage, { name: "Draft" }, () => "draft"), /storage unavailable/);
   assert.deepEqual(listProjects(storage), []);
+});
+
+test("brainstorm edits and source removals persist for only the selected project", () => {
+  const storage = new MemoryStorage();
+  const first = createProject(storage, { name: "Notes" }, () => "first");
+  const second = createProject(storage, { name: "Notes" }, () => "second");
+  const brainstorm = { notes: "Initial idea", sources: [{ title: " Reference ", url: "https://example.com" }] };
+  saveBrainstorm(storage, first.id, brainstorm);
+  saveBrainstorm(storage, second.id, { notes: "Other idea", sources: [] });
+
+  assert.deepEqual(readBrainstorm(storage, first.id), {
+    notes: "Initial idea", sources: [{ title: "Reference", url: "https://example.com/" }],
+  });
+  saveBrainstorm(storage, first.id, { notes: "Revised idea", sources: [] });
+  assert.deepEqual(readBrainstorm(storage, first.id), { notes: "Revised idea", sources: [] });
+  assert.deepEqual(readBrainstorm(storage, second.id), { notes: "Other idea", sources: [] });
+  assert.deepEqual(listProjects(storage), [first, second]);
+});
+
+test("a rejected source leaves the last saved brainstorm intact", () => {
+  const storage = new MemoryStorage();
+  const initial = { notes: "", sources: [] };
+  assert.deepEqual(readBrainstorm(storage, "first"), initial);
+  saveBrainstorm(storage, "first", initial);
+  assert.throws(() => saveBrainstorm(storage, "first", {
+    notes: "Draft", sources: [{ title: "Unsafe link", url: "javascript:alert(1)" }],
+  }), /source URL/i);
+  assert.throws(() => saveBrainstorm(storage, "first", {
+    notes: "Draft", sources: [{ title: " ", url: "https://example.com" }],
+  }), /source a title/i);
+  assert.deepEqual(readBrainstorm(storage, "first"), initial);
 });

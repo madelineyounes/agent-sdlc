@@ -43,6 +43,24 @@
         <a href="./">All projects</a>
         <h1 id="opened-project-name"></h1>
         <p><a id="opened-project-repository" hidden>Open repository</a></p>
+        <h2 id="brainstorm-title">Brainstorm</h2>
+        <form id="brainstorm" aria-labelledby="brainstorm-title">
+          <label for="brainstorm-notes">Notes</label>
+          <textarea id="brainstorm-notes" name="notes" rows="6"></textarea>
+          <div id="brainstorm-sources"></div>
+          <button class="secondary" id="add-source" type="button">Add source</button>
+          <button class="primary" type="submit">Save brainstorm</button>
+          <p class="result" id="brainstorm-status" role="status"></p>
+          <p class="form-error" id="brainstorm-error" role="alert"></p>
+        </form>
+        <template id="source-fields">
+          <fieldset>
+            <legend>Source</legend>
+            <label>Title <input name="source-title" maxlength="120" required></label>
+            <label>URL <input name="source-url" type="url" required></label>
+            <button class="secondary" type="button">Remove source</button>
+          </fieldset>
+        </template>
       </section>
     </main>
   </body>
