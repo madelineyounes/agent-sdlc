@@ -26,6 +26,8 @@ Create a named project and optionally add a repository URL. Refresh the page and
 
 Save notes and source links in **Brainstorm** before you save a spec draft. Each draft copies the saved sources. To approve a revision, enter a rationale and choose **Approve saved revision**. The coordinator saves spec revisions and approvals in `agent-sdlc.sqlite3`. Pass `--db` to use a different database file.
 
+Use **Sketch canvas** to add notes, boxes, ellipses, and connectors. Sketch changes save in this browser. Preview the tidy layout before applying it, and use **Undo layout** to restore the prior positions. For an optional AI layout, set `OPENAI_API_KEY` and `AGENT_SDLC_LAYOUT_MODEL` on the coordinator. Choosing **Preview AI layout** sends the canvas item text to OpenAI and uses the returned ordering to place existing items.
+
 Add a topic to group and filter project sources. Record the claim or decision each source supports, and mark whether it came from the builder or an AI suggestion. The saved spec links each cited claim to its source.
 
 After approval, add tasks and prerequisites in **Task board**. The board and graph update together when you save a task or mark it done.

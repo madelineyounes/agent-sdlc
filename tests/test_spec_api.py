@@ -104,6 +104,29 @@ class SpecTests(unittest.TestCase):
             self.assertEqual(self.request(client, self.draft(revision=1))[0], 409)
             self.assertIsNone(self.request(client)[1]["approved"])
 
+    def test_ai_layout_accepts_only_a_reordering_of_existing_cards(self):
+        first, second = str(uuid4()), str(uuid4())
+        cards = [{"id": first, "text": "Original idea"}, {"id": second, "text": "Next"}]
+        route = "/api/sketch-layout"
+        environment = {
+            "OPENAI_API_KEY": "test-placeholder",
+            "AGENT_SDLC_LAYOUT_MODEL": "test",
+        }
+        with (
+            self.client() as client,
+            patch.dict("os.environ", environment),
+            patch("coordinator.sketch_layout._request_layout") as model,
+        ):
+            for ids, status in (([second, first], 200), ([first, "unknown"], 400)):
+                content = [{"type": "output_text", "text": json.dumps({"order": ids})}]
+                message = {"type": "message", "content": content}
+                model.return_value = {"output": [message]}
+                actual, result = self.request(client, {"nodes": cards}, route)
+                self.assertEqual(actual, status)
+                if status == 200:
+                    self.assertEqual(result, {"order": ids})
+            self.assertEqual(model.call_args.args[2], cards)
+
     def test_github_sync_preserves_local_state_and_last_known_remote_status(self):
         with self.client() as client:
             self.assertEqual(self.request(client, self.draft())[0], 200)

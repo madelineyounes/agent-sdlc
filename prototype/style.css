@@ -65,6 +65,18 @@ main { max-width: 1328px; margin: auto; padding: 32px 24px 56px; }
 #brainstorm-title { margin-top: 20px; }
 #brainstorm fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; min-width: 0; }
 #brainstorm fieldset button { margin-top: 10px; }
+#sketch-workspace { margin-top: 24px; }
+.sketch-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 10px; }
+.sketch-actions[hidden] { display: none; }
+.sketch-viewport { overflow: auto; max-height: 480px; border: 1px solid var(--line); border-radius: 10px; margin-block: 10px; }
+#sketch-canvas { position: relative; width: 640px; min-height: 320px; background: radial-gradient(#d6e2dc 1px, #f7faf8 1px); background-size: 16px 16px; }
+#sketch-connections { position: absolute; width: 100%; height: 100%; pointer-events: none; stroke: var(--green); stroke-width: 2; }
+.sketch-node { position: absolute; width: 170px; height: 72px; padding: 7px 10px; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; border: 1px solid #889e94; border-radius: 8px; background: #fff; color: #172b27; font-size: .85rem; touch-action: none; cursor: grab; }
+.sketch-node[data-kind="note"] { background: #ffefbc; }
+.sketch-node[data-kind="ellipse"] { border-radius: 50%; }
+.sketch-node[aria-pressed="true"] { outline: 2px solid var(--green); }
+.sketch-node:focus-visible { outline: 3px solid #387e78; }
+#sketch-item-editor button { margin-top: 8px; }
 #spec-title { margin-top: 24px; }
 #spec-sources, #spec-approved { margin-top: 16px; }
 #spec-approved p { white-space: pre-wrap; }

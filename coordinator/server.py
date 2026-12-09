@@ -17,6 +17,7 @@ from coordinator.github_links import (
     github_repository,
     sync_github_link,
 )
+from coordinator.sketch_layout import ai_sketch_order
 from coordinator.store import (
     BoardTask,
     Project,
@@ -32,6 +33,7 @@ BOARD_ROUTE = "/api/tasks"
 ENHANCE_ROUTE = "/api/task-enhancements"
 GITHUB_ROUTE = "/api/task-github-links"
 PUBLICATION_ROUTE = "/api/task-issue-publication"
+SKETCH_LAYOUT_ROUTE = "/api/sketch-layout"
 
 
 def _project_id(value: str) -> str:
@@ -136,13 +138,15 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 self.send_error(HTTPStatus.FORBIDDEN)
                 return
             routes = {SPEC_ROUTE, BOARD_ROUTE, ENHANCE_ROUTE, GITHUB_ROUTE}
-            if self.path not in routes | {PUBLICATION_ROUTE}:
+            if self.path not in routes | {PUBLICATION_ROUTE, SKETCH_LAYOUT_ROUTE}:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             try:
                 body = self._request_body()
                 if self.path == SPEC_ROUTE:
                     result = asdict(self._write_spec(body))
+                elif self.path == SKETCH_LAYOUT_ROUTE:
+                    result = {"order": self._sketch_layout(body)}
                 elif self.path == ENHANCE_ROUTE:
                     preview = store.preview_task_enhancement(
                         _project_id(body["project"]),
@@ -175,6 +179,19 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
             if not isinstance(body, dict):
                 raise TypeError("Send a JSON object.")
             return body
+
+        @staticmethod
+        def _sketch_layout(body: dict) -> list[str]:
+            nodes = body["nodes"]
+            if not isinstance(nodes, list) or not 2 <= len(nodes) <= 60:
+                raise ValueError("Send between two and 60 sketch items.")
+            cards = [
+                {"id": _project_id(node["id"]), "text": _text(node["text"], limit=400)}
+                for node in nodes
+            ]
+            if len({card["id"] for card in cards}) != len(cards):
+                raise ValueError("Sketch items must have different IDs.")
+            return ai_sketch_order(cards)
 
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:
             create = body["create"]
