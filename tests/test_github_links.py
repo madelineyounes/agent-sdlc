@@ -2,10 +2,17 @@ import unittest
 from io import BytesIO
 from unittest.mock import patch
 
-from coordinator.github_links import github_link, sync_github_link
+from coordinator.github_links import github_link, github_repository, sync_github_link
 
 
 class GitHubLinksTests(unittest.TestCase):
+    def test_repository_names_require_two_safe_path_components(self):
+        repository = "some-owner/my_repo.js"
+        self.assertEqual(github_repository(repository), repository)
+        for value in ("team/../repo", "team/repo?token=anything", "team/repo/other"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                github_repository(value)
+
     def test_only_canonical_github_issue_or_pr_paths_are_accepted(self):
         for raw in (
             "https://example.org/team/repo/issues/12",

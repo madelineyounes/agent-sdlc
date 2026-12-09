@@ -1,9 +1,9 @@
 import json
 import os
-import re
 from contextlib import closing
 from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
+from string import ascii_letters, digits
 from urllib.parse import urlsplit
 
 
@@ -16,7 +16,8 @@ class GitHubLink:
 
 
 PUBLICATION_MARKER = "agent-sdlc-publication:"
-REPOSITORY_PATTERN = r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+"
+OWNER_CHARS = frozenset(ascii_letters + digits + "-")
+REPOSITORY_CHARS = OWNER_CHARS | frozenset("_.")
 
 
 class PublishRejected(ValueError):
@@ -24,7 +25,15 @@ class PublishRejected(ValueError):
 
 
 def github_repository(value: str) -> str:
-    if not re.fullmatch(REPOSITORY_PATTERN, value) or value.endswith(("/.", "/..")):
+    owner, separator, name = value.partition("/")
+    if (
+        not separator
+        or not owner
+        or not name
+        or name in {".", ".."}
+        or not set(owner) <= OWNER_CHARS
+        or not set(name) <= REPOSITORY_CHARS
+    ):
         raise ValueError("Enter a GitHub repository as owner/name.")
     return value
 
@@ -102,15 +111,15 @@ def github_link(value: str, kind: str) -> GitHubLink:
     url = urlsplit(value.strip())
     segment = "issues" if kind == "issue" else "pull"
     label = "issue" if kind == "issue" else "pull request"
-    pattern = rf"/({REPOSITORY_PATTERN})/{segment}/([1-9][0-9]*)/?"
-    if url.scheme != "https" or url.netloc.lower() != "github.com":
+    parts = url.path.removeprefix("/").removesuffix("/").split("/")
+    if url.scheme != "https" or url.netloc.lower() != "github.com" or len(parts) != 4:
         raise ValueError(f"Enter a GitHub {label} URL.")
-    match = re.fullmatch(pattern, url.path)
-    if not match:
+    owner, name, collection, number = parts
+    if collection != segment or not number.isascii() or not number.isdecimal():
         raise ValueError(f"Enter a GitHub {label} URL.")
-    repo, number = match.groups()
-    if repo.split("/")[1] in {".", ".."}:
+    if number.startswith("0"):
         raise ValueError(f"Enter a GitHub {label} URL.")
+    repo = github_repository(f"{owner}/{name}")
     return GitHubLink(kind, f"https://github.com/{repo}/{segment}/{number}", "")
 
 
