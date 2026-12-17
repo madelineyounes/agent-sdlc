@@ -1,16 +1,37 @@
+import json
+import os
 import sys
+import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from coordinator.runners import CodexRunner, RunRequest, ScriptedRunner
+from coordinator.runners import (
+    ClaudeCodeRunner,
+    CodexRunner,
+    Limits,
+    RunRequest,
+    ScriptedRunner,
+    Usage,
+    _usage,
+    runner_environment,
+)
+from coordinator.slots import process_alive
 
 SESSION_ID = "b1953cca-a75c-4bbb-b2d7-617633864639"
 CODEX_FIXTURE = """\
 import json
+import os
 import sys
 from pathlib import Path
 
+if {"OPENAI_API_KEY", "AGENT_SDLC_GITHUB_TOKEN", "UNLISTED_TOKEN"} & set(os.environ):
+    sys.exit(4)
+if "CODEX_HOME" in os.environ:
+    found = f"{Path.home()}\\n{os.environ['CODEX_HOME']}"
+    Path(os.environ["CODEX_HOME"], "found.txt").write_text(found, encoding="utf-8")
 if sys.argv[1:] == ["--version"]:
     print("codex fixture 1")
     sys.exit(0)
@@ -22,6 +43,55 @@ print(json.dumps({"type": "thread.started", "thread_id": "b1953cca-a75c-4bbb-b2d
 print(json.dumps({"type": "item.completed", "item": {"command": "private contents"}}))
 print(json.dumps({"type": "turn.completed"}))
 sys.exit(int(Path("exit.txt").read_text(encoding="utf-8")))
+"""
+
+CLAUDE_FIXTURE = """\
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+if {"OPENAI_API_KEY", "AGENT_SDLC_GITHUB_TOKEN"} & set(os.environ):
+    sys.exit(4)
+if sys.argv[1:] == ["--version"]:
+    print("2.1.0 (Claude Code)")
+    sys.exit(0)
+flags = ["--print", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits"]
+session = "b1953cca-a75c-4bbb-b2d7-617633864639"
+if sys.argv[1:] not in (flags, [*flags, "--resume", session]):
+    sys.exit(2)
+if sys.stdin.read() != Path("brief.txt").read_text(encoding="utf-8"):
+    sys.exit(3)
+def emit(**event):
+    print(json.dumps({"session_id": session, **event}), flush=True)
+emit(type="system", subtype="init")
+if Path("hang.txt").exists():
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    Path("child.txt").write_text(str(child.pid), encoding="utf-8")
+    emit(type="assistant", message={"content": "private contents"})
+    time.sleep(60)
+emit(type="rate_limit_event")
+emit(type="assistant", message={"content": "private contents"})
+failed = Path("exit.txt").read_text(encoding="utf-8") != "0"
+emit(type="result", subtype="success", is_error=failed, result="private contents")
+"""
+
+
+BUDGET_CLI = """\
+import json, sys
+if sys.argv[1:] == ["--version"]:
+    print("2.1.0 (fixture)")
+    sys.exit(0)
+if sys.argv[sys.argv.index("--max-budget-usd") + 1] != "0.5":
+    sys.exit(2)
+session = "b1953cca-a75c-4bbb-b2d7-617633864639"
+print(json.dumps({"type": "system", "subtype": "init", "session_id": session}))
+print(json.dumps({"type": "result", "subtype": "error_max_budget_usd",
+    "is_error": True, "total_cost_usd": 0.51,
+    "usage": {"input_tokens": 0, "output_tokens": 0}}))
+sys.exit(1)
 """
 
 
@@ -39,9 +109,12 @@ class RunnerTests(unittest.TestCase):
         self.request = RunRequest("attempt-1", worktree, brief)
         self.scripted = ScriptedRunner()
         self.codex = CodexRunner((sys.executable, str(fixture)))
+        claude_fixture = root / "claude_fixture.py"
+        claude_fixture.write_text(CLAUDE_FIXTURE, encoding="utf-8")
+        self.claude = ClaudeCodeRunner((sys.executable, str(claude_fixture)))
 
     def test_lifecycle_contract(self):
-        for runner in (self.scripted, self.codex):
+        for runner in (self.scripted, self.codex, self.claude):
             with self.subTest(runner=runner.describe().name):
                 self.assertTrue(runner.describe().available)
                 events = list(runner.start(self.request).events())
@@ -55,6 +128,77 @@ class RunnerTests(unittest.TestCase):
                     self.assertEqual(event.attempt, self.request.attempt)
                     self.assertEqual(event.native_session, native_session)
                     self.assertNotIn("private contents", event.message)
+
+    def test_a_runner_sees_its_own_login_but_no_coordinator_credentials(self):
+        names = ("OPENAI_API_KEY", "AGENT_SDLC_GITHUB_TOKEN", "UNLISTED_TOKEN")
+        coordinator = dict.fromkeys((*names, "CODEX_API_KEY"), "test-placeholder")
+        login = self.request.worktree.parent / "codex login"
+        login.mkdir()
+        with patch.dict("os.environ", {**coordinator, "CODEX_HOME": str(login)}):
+            self.assertNotIn("CODEX_API_KEY", runner_environment())
+            self.assertIn("CODEX_API_KEY", runner_environment(*CodexRunner.environment))
+            for runner in (self.codex, self.claude):
+                self.assertTrue(runner.describe().available)
+                events = list(runner.start(self.request).events())
+                self.assertEqual(events[-1].kind, "succeeded")
+        found = (login / "found.txt").read_text(encoding="utf-8")
+        self.assertEqual(found.splitlines(), [str(Path.home()), str(login)])
+
+    def run_script(self, body, **limits):
+        script = self.request.worktree.parent / "limited.py"
+        start = json.dumps({"type": "thread.started", "thread_id": SESSION_ID})
+        script.write_text(
+            f"import subprocess, sys, time\nprint({start!r}, flush=True)\n{body}",
+            encoding="utf-8",
+        )
+        runner = CodexRunner((sys.executable, str(script)))
+        request = replace(self.request, limits=Limits(**limits))
+        session = runner.start(request)
+        return session, list(session.events())
+
+    def test_a_silent_run_is_stopped_with_the_commands_it_started(self):
+        child = (
+            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])"
+        )
+        body = f"child = {child}\nopen('child.txt', 'w').write(str(child.pid))\n"
+        session, events = self.run_script(f"{body}time.sleep(60)", quiet_minutes=0.03)
+        self.assertEqual(events[-1].kind, "stopped")
+        self.assertIn("without output", events[-1].message)
+        self.assertIsNotNone(session.process.poll())
+        child = int((self.request.worktree / "child.txt").read_text(encoding="utf-8"))
+        for _ in range(100):
+            if not process_alive(child):
+                break
+            time.sleep(0.05)
+        self.assertFalse(process_alive(child))
+
+    def test_a_busy_run_is_stopped_at_its_time_limit(self):
+        body = "while True:\n    print('{}', flush=True)\n    time.sleep(0.05)"
+        _, events = self.run_script(body, minutes=0.03)
+        self.assertEqual(events[-1].kind, "stopped")
+        self.assertIn("minute limit", events[-1].message)
+
+    def test_reported_usage_is_kept_and_missing_usage_stays_unknown(self):
+        done = {"type": "turn.completed", "usage": {"input_tokens": 9}}
+        _, events = self.run_script(f"print({json.dumps(done)!r})")
+        self.assertEqual(events[-1].usage, Usage(None, 9, None))
+        self.assertIsNone(events[0].usage)
+        self.assertEqual(_usage({"total_cost_usd": True, "usage": 1}), Usage())
+        cached = {"input_tokens": 1, "cache_read_input_tokens": 5, "output_tokens": 2}
+        spent = {"total_cost_usd": 0.25, "usage": cached}
+        self.assertEqual(_usage(spent), Usage(0.25, 6, 2))
+
+    def test_claude_code_enforces_the_spend_limit(self):
+        script = self.request.worktree.parent / "budget.py"
+        script.write_text(BUDGET_CLI, encoding="utf-8")
+        runner = ClaudeCodeRunner((sys.executable, str(script)))
+        self.assertTrue(runner.describe().spend_limit)
+        self.assertFalse(self.codex.describe().spend_limit)
+        request = replace(self.request, limits=Limits(dollars=0.5))
+        event = list(runner.start(request).events())[-1]
+        self.assertEqual(event.kind, "stopped")
+        self.assertEqual(event.message, "Stopped at the $0.5 spend limit.")
+        self.assertEqual(event.usage, Usage(0.51))
 
     def test_scripted_stop_and_same_worktree_resume(self):
         info = self.scripted.describe()
@@ -85,3 +229,37 @@ class RunnerTests(unittest.TestCase):
         events = list(session.events())
         self.assertEqual(events[0].native_session, SESSION_ID)
         self.assertEqual(events[-1].kind, "failed")
+
+    @unittest.skipIf(sys.platform == "win32", "Claude Code stop uses process groups")
+    def test_claude_stops_its_commands_and_resumes_on_a_verified_install(self):
+        hang = self.request.worktree / "hang.txt"
+        hang.touch()
+        with patch("sys.platform", "darwin"):
+            session = self.claude.start(self.request)
+            stream = session.events()
+            self.assertEqual(next(stream).kind, "started")
+            self.assertEqual(next(stream).kind, "progress")
+            session.stop()
+            self.assertEqual([event.kind for event in stream], ["stopped"])
+            child = int((self.request.worktree / "child.txt").read_text())
+            deadline = time.monotonic() + 10
+            with self.assertRaises(ProcessLookupError):
+                while time.monotonic() < deadline:
+                    os.kill(child, 0)
+                    time.sleep(0.05)
+            hang.unlink()
+            events = list(self.claude.start(self.request, resume=SESSION_ID).events())
+            self.assertEqual(events[0].native_session, SESSION_ID)
+            self.assertEqual(events[-1].kind, "succeeded")
+
+    def test_claude_reports_failure_and_withholds_unverified_controls(self):
+        self.exit_code.write_text("1", encoding="utf-8")
+        with patch("sys.platform", "unverified"):
+            info = self.claude.describe()
+            self.assertFalse(info.stop or info.resume)
+            with self.assertRaisesRegex(ValueError, "Resuming"):
+                self.claude.start(self.request, resume=SESSION_ID)
+            session = self.claude.start(self.request)
+            with self.assertRaisesRegex(ValueError, "Stopping"):
+                session.stop()
+        self.assertEqual(list(session.events())[-1].kind, "failed")

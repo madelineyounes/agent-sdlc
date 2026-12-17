@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { approveDesign, approveProposal, createBoard } from "../prototype/board.mjs";
+import { formatChecks, parseChecks } from "../prototype/task-board.mjs";
 
 test("approving the design releases its waiting issue and worker", () => {
   const board = createBoard();
@@ -26,4 +27,12 @@ test("an incomplete proposal cannot be approved", () => {
   const board = createBoard();
   assert.throws(() => approveProposal(board, " ", "Some description"), /title/i);
   assert.equal(board.proposal.approved, false);
+});
+
+test("required checks keep commands that contain colons", () => {
+  const text = "Unit tests: python -m unittest\nDocs: curl http://localhost: 80\nDesign review";
+  const checks = parseChecks(`\n ${text}\n`);
+  assert.deepEqual(checks[1], { name: "Docs", command: "curl http://localhost: 80" });
+  assert.deepEqual(checks[2], { name: "Design review", command: "" });
+  assert.equal(formatChecks(checks), text);
 });

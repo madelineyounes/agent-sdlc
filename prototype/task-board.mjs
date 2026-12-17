@@ -2,15 +2,22 @@ import { coordinatorRequest } from "./coordinator-api.mjs";
 import { setupIssuePublication } from "./issue-publication.mjs";
 
 const endpoint = "/api/tasks";
-const statuses = ["Ready", "Waiting", "Done"];
-
-function taskStatus(task) {
-  if (task.done) return "Done";
-  return task.blockers.length ? "Waiting" : "Ready";
-}
+const statuses = ["Ready", "In progress", "Waiting", "In review", "Done"];
+const active = ["queued", "running"];
 
 function matchesTag(task, tag) {
   return !tag || task.tags.some(value => value.toLowerCase() === tag);
+}
+
+export function parseChecks(text) {
+  return text.split("\n").map(line => line.trim()).filter(Boolean).map(line => {
+    const [name, ...command] = line.split(": ");
+    return { name, command: command.join(": ") };
+  });
+}
+
+export function formatChecks(checks) {
+  return checks.map(({ name, command }) => command ? `${name}: ${command}` : name).join("\n");
 }
 
 function element(tag, text, className) {
@@ -18,6 +25,39 @@ function element(tag, text, className) {
   if (text) item.textContent = text;
   if (className) item.className = className;
   return item;
+}
+
+function resultText({ outcome, branch, commit, note }) {
+  if (outcome === "candidate") return `Candidate ${commit.slice(0, 12)} on branch ${branch}`;
+  if (outcome === "no changes") return "The runner made no changes.";
+  if (outcome === "held") return "Not committed. These files look like secrets:";
+  return `Could not commit the work: ${note}`;
+}
+
+function attemptView(attempt, open) {
+  const view = element("details", null, "attempt");
+  view.dataset.attempt = attempt.id;
+  view.open = open;
+  const latest = attempt.events.at(-1)?.[1];
+  const progress = latest ? `: ${latest}` : "";
+  view.append(element("summary", `${attempt.runner} ${attempt.status}${progress}`));
+  const facts = [
+    `Version ${attempt.version || "unknown"}`,
+    `Started ${new Date(attempt.created_at).toLocaleString()}`,
+    attempt.finished_at && `Ended ${new Date(attempt.finished_at).toLocaleString()}`,
+    `From commit ${attempt.starting_commit.slice(0, 12)}`,
+    `Worktree ${attempt.worktree}`,
+    attempt.session_id && `Session ${attempt.session_id}`,
+    attempt.retry && `Automatic retry ${attempt.retry}`,
+    attempt.finished_at && `Cost ${attempt.dollars === null ? "unknown" : `$${attempt.dollars.toFixed(attempt.dollars < 1 ? 4 : 2)}`}`,
+    attempt.finished_at && `Tokens ${attempt.input_tokens ?? "unknown"} in, ${attempt.output_tokens ?? "unknown"} out`,
+  ].filter(Boolean);
+  view.append(...facts.map(fact => element("small", fact)));
+  const events = element("ol");
+  events.append(...attempt.events.map(([kind, message, at]) => element("li",
+    `${new Date(at).toLocaleTimeString()} ${kind}${message ? `: ${message}` : ""}`)));
+  view.append(events);
+  return view;
 }
 
 function svgElement(tag, attributes) {
@@ -44,7 +84,7 @@ function renderGraph(graph, tasks, tag) {
   const names = new Map(tasks.map(task => [task.id, task.title]));
   description.textContent = tasks.map(task => {
     const dependencies = task.prerequisites.map(id => names.get(id)).join(", ");
-    return `${task.title}. ${taskStatus(task)}.${dependencies ? ` Requires ${dependencies}.` : ""}`;
+    return `${task.title}. ${task.state}.${dependencies ? ` Requires ${dependencies}.` : ""}`;
   }).join(" ");
   graphNode.append(title, description);
   const marker = svgElement("marker", {
@@ -72,7 +112,7 @@ function renderGraph(graph, tasks, tag) {
     if (tag && matchesTag(task, tag)) node.classList.add("task-graph-match");
     const label = svgElement("text", { x: 112, y: y + 5, class: "task-graph-label" });
     const title = task.title.length > 33 ? `${task.title.slice(0, 32)}…` : task.title;
-    label.textContent = `${title} · ${taskStatus(task)}`;
+    label.textContent = `${title} · ${task.state}`;
     graphNode.append(node, label);
   }
   graph.replaceChildren(graphNode);
@@ -86,6 +126,8 @@ export function setupTaskBoard(project) {
   const graph = document.querySelector("#project-task-graph");
   const editor = document.querySelector("#task-editor");
   const choices = document.querySelector("#task-prerequisites");
+  const criteriaChoices = document.querySelector("#task-criteria");
+  const coverage = document.querySelector("#task-coverage");
   const newTask = document.querySelector("#new-task");
   const error = document.querySelector("#task-error");
   const filter = document.querySelector("#task-tag-filter");
@@ -100,8 +142,14 @@ export function setupTaskBoard(project) {
   const decline = document.querySelector("#decline-task-enhancement");
   const githubEditor = document.querySelector("#task-github-links");
   const githubStatus = document.querySelector("#task-github-status");
+  const setup = document.querySelector("#attempt-setup");
+  const limits = document.querySelector("#attempt-limits");
+  const runnerChoice = setup.elements.runner;
   let revision;
+  let shown;
+  let refresh;
   let tasks = [];
+  let criteria = {};
   let editing;
   let newId;
   let tags = [];
@@ -164,17 +212,25 @@ export function setupTaskBoard(project) {
       githubEditor.elements[kind].value = task?.github_links.find(link => link.kind === kind)?.url ?? "";
     }
     githubEditor.elements.issue.readOnly = ["pending", "published"].includes(task?.issue_draft?.state);
-    const options = tasks.filter(candidate => candidate.id !== editing).map(candidate => {
+    editor.elements.goal.value = task?.goal ?? "";
+    editor.elements.checks.value = formatChecks(task?.checks ?? []);
+    const option = (name, value, text, checked) => {
       const label = element("label", null, "task-option");
       const choice = document.createElement("input");
       choice.type = "checkbox";
-      choice.name = "prerequisite";
-      choice.value = candidate.id;
-      choice.checked = task?.prerequisites.includes(candidate.id) ?? false;
-      label.append(choice, candidate.title);
+      choice.name = name;
+      choice.value = value;
+      choice.checked = checked ?? false;
+      label.append(choice, text);
       return label;
-    });
-    choices.replaceChildren(...options);
+    };
+    const lines = Object.entries(criteria);
+    criteriaChoices.replaceChildren(...(lines.length ? lines.map(([key, line]) =>
+      option("criterion", key, `${key}: ${line}`, task?.criteria.includes(key))) : [
+      element("p", "Save and approve the spec again to number its criteria.", "muted"),
+    ]));
+    choices.replaceChildren(...tasks.filter(candidate => candidate.id !== editing).map(({ id, title }) =>
+      option("prerequisite", id, title, task?.prerequisites.includes(id))));
   }
 
   function taskDraft() {
@@ -187,6 +243,9 @@ export function setupTaskBoard(project) {
       title: input.get("title"),
       tags: pendingTag && !included ? [...tags, pendingTag] : tags,
       prerequisites: input.getAll("prerequisite"),
+      goal: input.get("goal"),
+      criteria: input.getAll("criterion"),
+      checks: parseChecks(input.get("checks")),
       done: input.has("done"),
     };
   }
@@ -196,13 +255,20 @@ export function setupTaskBoard(project) {
     const visible = tasks.filter(task => matchesTag(task, tag));
     filterStatus.textContent = tag ? `${visible.length} of ${tasks.length} tasks` : "";
     const names = new Map(tasks.map(task => [task.id, task.title]));
+    const covered = new Set(tasks.flatMap(task => task.criteria));
+    const uncovered = Object.entries(criteria).filter(([key]) => !covered.has(key));
+    coverage.hidden = !uncovered.length;
+    coverage.querySelector("ul").replaceChildren(
+      ...uncovered.map(([key, line]) => element("li", `${key}: ${line}`)));
+    const opened = new Set([...board.querySelectorAll("details[open]")]
+      .map(view => view.dataset.attempt));
     board.replaceChildren(...statuses.map(status => {
       const lane = element("section", null, "column");
       lane.dataset.status = status;
       const heading = element("header", null, "column-heading");
       heading.append(element("h3", status));
       lane.append(heading);
-      for (const task of visible.filter(task => taskStatus(task) === status)) {
+      for (const task of visible.filter(task => task.state === status)) {
         const card = element("article", null, "issue-card");
         const button = element("button", task.title, "text-button");
         button.type = "button";
@@ -211,6 +277,66 @@ export function setupTaskBoard(project) {
           editor.elements.title.focus();
         });
         card.append(button);
+        if (task.needs_review) {
+          const note = `Created in revision ${task.created_revision}. Review it against revision ${revision}. `;
+          card.append(actionLine(note, "Confirm", `Confirm ${task.title} for revision ${revision}`,
+            { action: "confirm", id: task.id }));
+        }
+        if (task.goal) card.append(element("small", task.goal));
+        for (const key of task.criteria) {
+          card.append(element("small", key in criteria
+            ? `Meets ${key}: ${criteria[key]}`
+            : `${key} is no longer in the approved spec.`));
+        }
+        for (const check of task.checks) {
+          card.append(element("small", check.command
+            ? `Check: ${check.name} (${check.command})`
+            : `Review: ${check.name}`));
+        }
+        if (!task.checks.length) {
+          card.append(element("small", "No required check yet."));
+        } else if (task.checks.some(check => !check.approved)) {
+          card.append(actionLine("These checks need your approval. ", "Approve checks",
+            `Approve checks for ${task.title}`,
+            { action: "approve-checks", id: task.id, checks: task.checks }));
+        }
+        if (task.done_by === "builder") card.append(element("small", "Marked done by you."));
+        for (const attempt of task.attempts) {
+          card.append(attemptView(attempt, opened.has(attempt.id)));
+        }
+        const latest = task.attempts[0];
+        if (latest?.status === "succeeded") {
+          const result = latest.result;
+          const key = { attempt: latest.id };
+          if (result) card.append(element("small", resultText(result)));
+          if (result?.files.length) {
+            const files = element("ul", null, "attempt");
+            files.append(...result.files.map(name => element("li", name)));
+            card.append(files);
+          }
+          if (result?.outcome === "held") {
+            card.append(actionLine("Remove them from the worktree and check again, or include them. ",
+              "Include these files", `Commit the listed files for ${task.title}`,
+              { action: "collect", ...key, files: result.files }, "/api/attempts"));
+          }
+          if (!result || ["held", "error"].includes(result.outcome)) {
+            card.append(actionLine("", "Check again", `Check the work for ${task.title} again`,
+              { action: "collect", ...key, files: [] }, "/api/attempts"));
+          } else if (result.outcome === "candidate" && !task.done) {
+            card.append(actionLine("", "Push and open draft PR",
+              `Push ${result.branch} to GitHub and open a draft pull request`,
+              { action: "publish", ...key, commit: result.commit }, "/api/attempts"));
+          }
+        }
+        if (["Ready", "In review"].includes(task.state) && !task.needs_review) {
+          const start = element("button", task.attempts.length ? "Start again" : "Start", "secondary");
+          start.type = "button";
+          start.setAttribute("aria-label", `${start.textContent}: ${task.title}`);
+          start.disabled = !runnerChoice.value || !setup.dataset.saved;
+          start.addEventListener("click", () => act(
+            { action: "start", id: task.id, runner: runnerChoice.value }, "/api/attempts"));
+          card.append(start);
+        }
         if (task.tags.length) card.append(element("small", task.tags.join(", ")));
         for (const link of task.github_links) {
           const number = new URL(link.url).pathname.split("/").at(-1);
@@ -234,8 +360,61 @@ export function setupTaskBoard(project) {
     renderGraph(graph, tasks, tag);
   }
 
+  // Attempts change on their own, so reload the board while one is active.
+  function scheduleRefresh() {
+    clearTimeout(refresh);
+    if (!tasks.some(task => active.includes(task.attempts[0]?.status))) return;
+    const currentRevision = revision;
+    refresh = setTimeout(async () => {
+      try {
+        const query = new URLSearchParams({ project, revision });
+        const data = await coordinatorRequest(`${endpoint}?${query}`);
+        if (revision !== currentRevision || section.inert) return;
+        if (JSON.stringify(data) !== shown) render(data, false);
+      } catch (failure) {
+        error.textContent = failure.message;
+      } finally {
+        if (revision === currentRevision) scheduleRefresh();
+      }
+    }, 2000);
+  }
+
+  async function act(body, route = endpoint) {
+    error.textContent = "";
+    section.inert = true;
+    const currentRevision = revision;
+    try {
+      const data = await coordinatorRequest(route, { project, revision, ...body });
+      if (revision === currentRevision) render(data, false);
+    } catch (failure) {
+      error.textContent = failure.message;
+    } finally {
+      section.inert = false;
+    }
+  }
+
+  function actionLine(note, label, description, body, route = endpoint) {
+    const button = element("button", label, "pill");
+    button.type = "button";
+    button.setAttribute("aria-label", description);
+    button.addEventListener("click", () => act(body, route));
+    const line = element("small", note);
+    line.append(button);
+    return line;
+  }
+
   function render(data, resetEditor = true) {
+    shown = JSON.stringify(data);
     tasks = data.tasks;
+    if (setup.dataset.saved !== data.checkout) {
+      setup.dataset.saved = data.checkout;
+      setup.elements.path.value = data.checkout;
+    }
+    criteria = data.criteria;
+    if (limits.dataset.saved !== JSON.stringify(data.limits)) {
+      limits.dataset.saved = JSON.stringify(data.limits);
+      for (const [name, value] of Object.entries(data.limits)) limits.elements[name].value = value;
+    }
     const previousFilter = filter.value;
     const options = new Map();
     for (const task of tasks) {
@@ -251,7 +430,30 @@ export function setupTaskBoard(project) {
     knownTags.replaceChildren(...values.map(tag => new Option(tag)));
     renderViews();
     if (resetEditor) edit(tasks.find(task => task.id === editing));
+    scheduleRefresh();
   }
+
+  async function loadRunners() {
+    try {
+      const { runners } = await coordinatorRequest("/api/runners");
+      runnerChoice.replaceChildren(...runners.filter(runner => runner.available)
+        .map(runner => new Option(`${runner.name} ${runner.version}`, runner.id)));
+      if (revision) renderViews();
+    } catch (failure) {
+      error.textContent = failure.message;
+    }
+  }
+
+  loadRunners();
+  limits.addEventListener("submit", event => {
+    event.preventDefault();
+    const values = [...new FormData(limits)].map(([name, value]) => [name, Number(value)]);
+    act({ action: "limits", ...Object.fromEntries(values) }, "/api/attempts");
+  });
+  setup.addEventListener("submit", event => {
+    event.preventDefault();
+    act({ action: "checkout", path: setup.elements.path.value }, "/api/attempts");
+  });
 
   filter.addEventListener("change", renderViews);
   githubEditor.addEventListener("submit", async event => {

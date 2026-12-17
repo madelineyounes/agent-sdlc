@@ -6,9 +6,11 @@ from pathlib import Path
 from uuid import UUID
 
 
-def _git(repository: Path, *args: str) -> str:
+def git(repository: Path, *args: str) -> str:
     result = subprocess.run(  # nosec B603, B607: Git from PATH runs without a shell.
         ["git", "-c", f"core.hooksPath={os.devnull}", "-C", str(repository), *args],
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -20,6 +22,15 @@ def _git(repository: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
+def changed_files(repository: Path, baseline: str, commit: str) -> tuple[str, ...]:
+    """List what changed between two commits, such as "added app.py"."""
+    words = {"A": "added", "D": "deleted"}
+    options = ("--name-status", "--no-renames", "-z", "--end-of-options")
+    fields = git(repository, "diff", *options, baseline, commit, "--").split("\0")
+    pairs = zip(fields[::2], fields[1::2], strict=False)
+    return tuple(f"{words.get(status, 'changed')} {path}" for status, path in pairs)
+
+
 def allocate_worktree(
     repository: Path, root: Path, attempt: UUID, starting_commit: str
 ) -> Path:
@@ -27,10 +38,10 @@ def allocate_worktree(
     if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", starting_commit):
         raise ValueError("Select a full Git commit ID for the attempt.")
     repository = repository.resolve(strict=True)
-    if _git(repository, "cat-file", "-t", starting_commit) != "commit":
+    if git(repository, "cat-file", "-t", starting_commit) != "commit":
         raise ValueError("The starting object must be a Git commit.")
     root = root.resolve()
-    source = Path(_git(repository, "rev-parse", "--show-toplevel")).resolve()
+    source = Path(git(repository, "rev-parse", "--show-toplevel")).resolve()
     if root.is_relative_to(source):
         raise ValueError("Use a worktree root outside the source checkout.")
     root.mkdir(parents=True, exist_ok=True)
@@ -40,7 +51,7 @@ def allocate_worktree(
     except FileExistsError as error:
         raise ValueError("This attempt already has a worktree directory.") from error
     try:
-        _git(
+        git(
             repository,
             "worktree",
             "add",

@@ -5,9 +5,11 @@ from dataclasses import asdict
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
+from coordinator.attempts import Attempts, allowed_checkout
 from coordinator.github_links import (
     PUBLICATION_MARKER,
     PublishRejected,
@@ -17,15 +19,19 @@ from coordinator.github_links import (
     github_repository,
     sync_github_link,
 )
-from coordinator.runners import CodexRunner, ScriptedRunner
+from coordinator.runners import Runner, local_runners
 from coordinator.sketch_layout import ai_sketch_order
+from coordinator.slots import process_alive
 from coordinator.store import (
     BoardTask,
+    Check,
     Project,
+    RunLimits,
     Source,
     SpecState,
     StaleRevision,
     Store,
+    spec_criteria,
 )
 
 PROTOTYPE = Path(__file__).resolve().parents[1] / "prototype"
@@ -36,6 +42,7 @@ GITHUB_ROUTE = "/api/task-github-links"
 PUBLICATION_ROUTE = "/api/task-issue-publication"
 SKETCH_LAYOUT_ROUTE = "/api/sketch-layout"
 RUNNERS_ROUTE = "/api/runners"
+ATTEMPTS_ROUTE = "/api/attempts"
 
 
 def _project_id(value: str) -> str:
@@ -85,8 +92,62 @@ def _source(value: dict) -> Source:
     )
 
 
-def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
+def _checks(values) -> tuple[Check, ...]:
+    if not isinstance(values, list) or len(values) > 20:
+        raise ValueError("Send up to 20 required checks.")
+    checks = tuple(
+        Check(
+            _text(value["name"], limit=120),
+            _text(value["command"], limit=500, required=False),
+        )
+        for value in values
+    )
+    if len({check.name.lower() for check in checks}) != len(checks):
+        raise ValueError("Give each required check a different name.")
+    return checks
+
+
+def _run_limits(body: dict) -> RunLimits:
+    def number(name: str, low: float, high: float) -> float:
+        value = body[name]
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise TypeError("Send each limit as a number.")
+        if not low <= value <= high:
+            raise ValueError(f"Set each limit between {low:g} and {high:g}.")
+        return value
+
+    retries = number("retries", 0, 5)
+    if retries != int(retries):
+        raise ValueError("Set a whole number of retries.")
+    return RunLimits(
+        number("minutes", 1, 1_440),
+        number("quiet_minutes", 1, 1_440),
+        number("dollars", 0, 1_000),
+        int(retries),
+    )
+
+
+class CoordinatorServer(ThreadingHTTPServer):
+    attempts: Attempts
+
+    def server_bind(self) -> None:
+        # HTTPServer also looks up the host's name, which can stall startup on macOS.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+    def server_close(self) -> None:
+        super().server_close()
+        self.attempts.close()
+
+
+def create_server(
+    path: Path,
+    port: int = 8080,
+    runners: dict[str, Runner] | None = None,
+    checkouts: Path | None = None,
+) -> CoordinatorServer:
     store = Store(path)
+    attempts = Attempts(store, local_runners() if runners is None else runners)
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -115,8 +176,10 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 return
             route = urlsplit(self.path)
             if route.path == RUNNERS_ROUTE:
-                runners = (ScriptedRunner(), CodexRunner())
-                descriptions = [asdict(runner.describe()) for runner in runners]
+                descriptions = [
+                    {"id": key, **asdict(runner.describe())}
+                    for key, runner in attempts.runners.items()
+                ]
                 self._json(HTTPStatus.OK, {"runners": descriptions})
                 return
             if route.path not in {SPEC_ROUTE, BOARD_ROUTE}:
@@ -129,8 +192,9 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                     self._json(HTTPStatus.OK, asdict(store.get_spec(project)))
                 else:
                     revision = _revision(int(query["revision"][0]))
+                    store.reconcile_slots(process_alive)
                     tasks = store.board_tasks(project, revision)
-                    result = {"tasks": [asdict(task) for task in tasks]}
+                    result = self._board(project, tasks)
                     self._json(HTTPStatus.OK, result)
             except StaleRevision as error:
                 self._json(HTTPStatus.CONFLICT, {"error": str(error)})
@@ -145,7 +209,8 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 self.send_error(HTTPStatus.FORBIDDEN)
                 return
             routes = {SPEC_ROUTE, BOARD_ROUTE, ENHANCE_ROUTE, GITHUB_ROUTE}
-            if self.path not in routes | {PUBLICATION_ROUTE, SKETCH_LAYOUT_ROUTE}:
+            routes |= {PUBLICATION_ROUTE, SKETCH_LAYOUT_ROUTE, ATTEMPTS_ROUTE}
+            if self.path not in routes:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             try:
@@ -166,9 +231,11 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                         tasks = self._publication(body)
                     elif self.path == GITHUB_ROUTE:
                         tasks = self._sync_task_links(body)
+                    elif self.path == ATTEMPTS_ROUTE:
+                        tasks = self._attempt(body)
                     else:
                         tasks = self._write_task(body)
-                    result = {"tasks": [asdict(task) for task in tasks]}
+                    result = self._board(body["project"], tasks)
                 self._json(HTTPStatus.OK, result)
             except StaleRevision as error:
                 self._json(HTTPStatus.CONFLICT, {"error": str(error)})
@@ -176,6 +243,16 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             except sqlite3.Error:
                 self._unavailable()
+
+        @staticmethod
+        def _board(project: str, tasks: tuple[BoardTask, ...]) -> dict:
+            approved = store.get_spec(project).approved
+            return {
+                "checkout": store.checkout(project),
+                "limits": asdict(store.run_limits(project)),
+                "criteria": spec_criteria(approved.criteria),
+                "tasks": [asdict(task) for task in tasks],
+            }
 
         def _request_body(self) -> dict:
             size = int(self.headers.get("Content-Length", "0"))
@@ -200,7 +277,45 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 raise ValueError("Sketch items must have different IDs.")
             return ai_sketch_order(cards)
 
+        def _attempt(self, body: dict) -> tuple[BoardTask, ...]:
+            project = _project_id(body["project"])
+            revision = _revision(body["revision"])
+            if body["action"] == "checkout":
+                path = _text(body["path"], limit=1_000)
+                root = checkouts or Path.home()
+                store.save_checkout(project, allowed_checkout(path, root))
+            elif body["action"] == "limits":
+                store.save_run_limits(project, _run_limits(body))
+            elif body["action"] == "start":
+                task = _project_id(body["id"])
+                attempts.start(project, revision, task, _text(body["runner"], limit=40))
+            elif body["action"] == "collect":
+                files = body["files"]
+                if not isinstance(files, list):
+                    raise TypeError("Send the approved files as a list.")
+                allowed = tuple(_text(name, limit=4_096) for name in files)
+                key = _project_id(body["attempt"])
+                attempts.collect(project, revision, key, allowed)
+            elif body["action"] == "publish":
+                key = _project_id(body["attempt"])
+                commit = _text(body["commit"], limit=64)
+                attempts.publish(project, revision, key, commit)
+            else:
+                raise ValueError("Choose checkout, limits, start, collect, or publish.")
+            return store.board_tasks(project, revision)
+
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:
+            action = body.get("action")
+            if action in ("confirm", "approve-checks"):
+                project = _project_id(body["project"])
+                revision = _revision(body["revision"])
+                task = _project_id(body["id"])
+                if action == "confirm":
+                    store.confirm_task(project, revision, task)
+                else:
+                    checks = _checks(body["checks"])
+                    store.approve_checks(project, revision, task, checks)
+                return store.board_tasks(project, revision)
             create = body["create"]
             if not isinstance(create, bool):
                 raise TypeError("Send the create state as a boolean.")
@@ -274,8 +389,11 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 raise TypeError("Send the done state as a boolean.")
             tags = body["tags"]
             prerequisites = body["prerequisites"]
-            if not isinstance(tags, list) or not isinstance(prerequisites, list):
-                raise TypeError("Send tags and prerequisites as lists.")
+            criteria = body["criteria"]
+            if not all(
+                isinstance(value, list) for value in (tags, prerequisites, criteria)
+            ):
+                raise TypeError("Send tags, prerequisites, and criteria as lists.")
             known_tags = {}
             for value in tags:
                 tag = _text(value, limit=40)
@@ -286,6 +404,11 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 tuple(known_tags.values()),
                 tuple(dict.fromkeys(_project_id(item) for item in prerequisites)),
                 body["done"],
+                goal=_text(body["goal"], limit=2_000, required=False),
+                criteria=tuple(
+                    dict.fromkeys(_text(item, limit=20) for item in criteria)
+                ),
+                checks=_checks(body["checks"]),
             )
 
         def _write_spec(self, body: dict) -> SpecState:
@@ -310,15 +433,23 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 tuple(_source(source) for source in body["sources"]),
             )
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = CoordinatorServer(("127.0.0.1", port), Handler)
+    server.attempts = attempts
+    return server
 
 
 def main():
     parser = argparse.ArgumentParser(description="Run the local Arachne prototype.")
     parser.add_argument("--db", type=Path, default=Path("agent-sdlc.sqlite3"))
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument(
+        "--checkouts",
+        type=Path,
+        help="Folder that holds your Git checkouts. Defaults to your home folder.",
+    )
     args = parser.parse_args()
-    with create_server(args.db, args.port) as server:
+    Store(args.db).reconcile_slots(process_alive)
+    with create_server(args.db, args.port, checkouts=args.checkouts) as server:
         print(f"Open http://127.0.0.1:{server.server_port}/", flush=True)
         try:
             server.serve_forever()

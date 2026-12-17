@@ -4,7 +4,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from http.client import HTTPException, HTTPSConnection
 from string import ascii_letters, digits
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 
 @dataclass(frozen=True)
@@ -42,10 +42,17 @@ def _publication_marker(key: str) -> str:
     return f"<!-- {PUBLICATION_MARKER}{key} -->"
 
 
+def require_token() -> str:
+    token = os.environ.get("AGENT_SDLC_GITHUB_TOKEN")
+    if not token:
+        raise PublishRejected("Set AGENT_SDLC_GITHUB_TOKEN to publish on GitHub.")
+    return token
+
+
 def _issue_request(method: str, path: str, body: dict | None = None):
     token = os.environ.get("AGENT_SDLC_GITHUB_TOKEN")
-    if not token and method == "POST":
-        raise PublishRejected("Set AGENT_SDLC_GITHUB_TOKEN to publish issues.")
+    if method == "POST":
+        token = require_token()
     headers = {
         "Accept": "application/vnd.github+json",
         "Content-Type": "application/json",
@@ -60,7 +67,7 @@ def _issue_request(method: str, path: str, body: dict | None = None):
         expected = 201 if method == "POST" else 200
         if method == "POST" and response.status in (400, 401, 403, 404, 410, 422, 429):
             raise PublishRejected(
-                f"GitHub rejected the issue (HTTP {response.status})."
+                f"GitHub rejected the request (HTTP {response.status})."
             )
         return json.load(response) if response.status == expected else None
 
@@ -81,6 +88,34 @@ def create_github_issue(repo: str, title: str, body: str, key: str) -> str | Non
     except (HTTPException, OSError, ValueError):
         return None
     return _published_url(item, repo) if isinstance(item, dict) else None
+
+
+def open_draft_pull(repo: str, branch: str, title: str, body: str) -> str:
+    """Open a draft pull request, or return the one this branch already has."""
+    owner = repo.partition("/")[0]
+    try:
+        # Look first, because an earlier request may have timed out after it worked.
+        query = f"head={quote(f'{owner}:{branch}', safe='')}&state=all"
+        pulls = _issue_request("GET", f"/repos/{repo}/pulls?{query}")
+        if not pulls:
+            details = _issue_request("GET", f"/repos/{repo}")
+            payload = {
+                "title": title,
+                "head": branch,
+                "base": details["default_branch"],
+                "body": body,
+                "draft": True,
+            }
+            pulls = [_issue_request("POST", f"/repos/{repo}/pulls", payload)]
+        number = pulls[0]["number"]
+    except PublishRejected:
+        raise
+    except (HTTPException, KeyError, OSError, TypeError, ValueError) as error:
+        raise ValueError(
+            "The branch was pushed, but GitHub did not confirm the pull request."
+            " Try again to find or open it."
+        ) from error
+    return f"https://github.com/{repo}/pull/{int(number)}"
 
 
 def find_published_issue(repo: str, key: str) -> str | None:

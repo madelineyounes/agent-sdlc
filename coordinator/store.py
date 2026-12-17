@@ -3,15 +3,23 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from coordinator.github_links import GitHubLink
 
-SCHEMA = """
-BEGIN;
+if TYPE_CHECKING:
+    from coordinator.runners import RunnerEvent
+
+# Each entry upgrades PRAGMA user_version by one. Append new entries and never edit
+# a released one. Statements are split on ";", so keep it out of literals.
+# The first entry also adopts databases created before the schema was versioned.
+MIGRATIONS = (
+    """
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY NOT NULL,
     name TEXT NOT NULL,
@@ -106,8 +114,131 @@ CREATE TABLE IF NOT EXISTS issue_publications (
     PRIMARY KEY (project_id, task_id),
     FOREIGN KEY (project_id, task_id) REFERENCES spec_tasks (project_id, task_id)
 );
-COMMIT;
-"""
+""",
+    """
+ALTER TABLE spec_tasks ADD COLUMN created_revision INTEGER NOT NULL DEFAULT 0;
+UPDATE spec_tasks SET created_revision = revision;
+ALTER TABLE spec_tasks ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0
+""",
+    """
+ALTER TABLE spec_tasks ADD COLUMN goal TEXT NOT NULL DEFAULT '';
+ALTER TABLE spec_tasks ADD COLUMN criteria TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE spec_tasks ADD COLUMN checks TEXT NOT NULL DEFAULT '[]'
+""",
+    """
+CREATE TABLE execution_slots (
+    position INTEGER PRIMARY KEY AUTOINCREMENT,
+    attempt_id TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL CHECK (role IN ('lead', 'worker', 'delegated')),
+    state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'released')),
+    owner_pid INTEGER NOT NULL,
+    runner_pid INTEGER
+)
+""",
+    """
+CREATE TABLE handoffs (
+    position INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
+);
+CREATE TABLE handoff_deliveries (
+    handoff_id TEXT NOT NULL REFERENCES handoffs (id),
+    recipient TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'started', 'acknowledged')),
+    PRIMARY KEY (handoff_id, recipient)
+);
+CREATE INDEX handoff_inbox ON handoff_deliveries (recipient, state)
+""",
+    """
+CREATE TABLE check_results (
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    commit_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    command TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('passed', 'failed')),
+    output TEXT NOT NULL,
+    PRIMARY KEY (project_id, task_id, commit_id, name),
+    FOREIGN KEY (project_id, task_id) REFERENCES spec_tasks (project_id, task_id)
+);
+CREATE TABLE test_changes (
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    commit_id TEXT NOT NULL,
+    baseline TEXT NOT NULL,
+    files TEXT NOT NULL,
+    PRIMARY KEY (project_id, task_id, commit_id),
+    FOREIGN KEY (project_id, task_id) REFERENCES spec_tasks (project_id, task_id)
+);
+CREATE TABLE candidates (
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    commit_id TEXT NOT NULL,
+    launch TEXT NOT NULL,
+    PRIMARY KEY (project_id, task_id),
+    FOREIGN KEY (project_id, task_id) REFERENCES spec_tasks (project_id, task_id)
+)
+""",
+    """
+ALTER TABLE attempts ADD COLUMN runner TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN version TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN worktree TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN starting_commit TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN created_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN finished_at TEXT NOT NULL DEFAULT '';
+CREATE TABLE attempt_events (
+    position INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    message TEXT NOT NULL,
+    at TEXT NOT NULL,
+    FOREIGN KEY (project_id, attempt_id) REFERENCES attempts (project_id, id)
+);
+CREATE INDEX attempt_history ON attempt_events (project_id, attempt_id, position);
+CREATE TABLE checkouts (
+    project_id TEXT PRIMARY KEY NOT NULL REFERENCES projects (id),
+    path TEXT NOT NULL
+);
+ALTER TABLE tasks ADD COLUMN done_by TEXT NOT NULL DEFAULT '';
+UPDATE tasks SET done_by = 'builder' WHERE done = 1
+""",
+    """
+CREATE TABLE attempt_results (
+    project_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    commit_id TEXT NOT NULL,
+    files TEXT NOT NULL,
+    note TEXT NOT NULL,
+    PRIMARY KEY (project_id, attempt_id),
+    FOREIGN KEY (project_id, attempt_id) REFERENCES attempts (project_id, id)
+)
+""",
+    """
+CREATE TABLE run_limits (
+    project_id TEXT PRIMARY KEY NOT NULL REFERENCES projects (id),
+    minutes REAL NOT NULL,
+    quiet_minutes REAL NOT NULL,
+    dollars REAL NOT NULL,
+    retries INTEGER NOT NULL
+);
+ALTER TABLE attempts ADD COLUMN dollars REAL;
+ALTER TABLE attempts ADD COLUMN input_tokens INTEGER;
+ALTER TABLE attempts ADD COLUMN output_tokens INTEGER;
+ALTER TABLE attempts ADD COLUMN retry INTEGER NOT NULL DEFAULT 0
+""",
+)
+
+MAX_EXECUTIONS = 8
+NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+RECENT_EVENTS = 20
 
 BLOCKERS = """
 SELECT 'task', prerequisite_id
@@ -150,11 +281,80 @@ class Decision:
 
 
 @dataclass(frozen=True)
+class RunLimits:
+    """A project's limits for each attempt, and how often a failure is retried."""
+
+    minutes: float = 60
+    quiet_minutes: float = 15
+    dollars: float = 0
+    retries: int = 0
+
+
+@dataclass(frozen=True)
+class AttemptResult:
+    """What an attempt left behind: a candidate, no changes, held files, or an error."""
+
+    outcome: str
+    branch: str = ""
+    commit: str = ""
+    files: tuple[str, ...] = ()
+    note: str = ""
+
+
+@dataclass(frozen=True)
 class Attempt:
     id: str
     task_id: str
     session_id: str
     status: str
+    runner: str = ""
+    version: str = ""
+    worktree: str = ""
+    starting_commit: str = ""
+    created_at: str = ""
+    finished_at: str = ""
+    # Kind, message, and time of the most recent events, oldest first.
+    events: tuple[tuple[str, str, str], ...] = ()
+    result: AttemptResult | None = None
+    # Which automatic retry this is. Zero means the builder started it.
+    retry: int = 0
+    # Reported usage. None means the runner did not say.
+    dollars: float | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+@dataclass(frozen=True)
+class Slot:
+    attempt: str
+    role: str
+    state: str
+    owner_pid: int
+    runner_pid: int | None
+
+
+@dataclass(frozen=True)
+class Handoff:
+    id: str
+    project_id: str
+    task_id: str
+    author: str
+    body: str
+    evidence: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    name: str
+    command: str
+    status: str
+    output: str = ""
+
+
+@dataclass(frozen=True)
+class Candidate:
+    commit: str
+    launch: str
 
 
 @dataclass(frozen=True)
@@ -187,6 +387,18 @@ class SpecRevision:
 class SpecState:
     latest: SpecRevision | None
     approved: SpecRevision | None
+    # Tasks that approving the latest draft would carry forward, by title, and
+    # whether each one would need review.
+    carries: tuple[tuple[str, bool], ...] = ()
+
+
+@dataclass(frozen=True)
+class Check:
+    """A required check. Without a command, a person reviews it."""
+
+    name: str
+    command: str = ""
+    approved: bool = False
 
 
 @dataclass(frozen=True)
@@ -199,6 +411,14 @@ class BoardTask:
     blockers: tuple[tuple[str, str], ...] = ()
     github_links: tuple[GitHubLink, ...] = ()
     issue_draft: IssueDraft | None = None
+    created_revision: int = 0
+    needs_review: bool = False
+    goal: str = ""
+    criteria: tuple[str, ...] = ()
+    checks: tuple[Check, ...] = ()
+    done_by: str = ""
+    attempts: tuple[Attempt, ...] = ()
+    state: str = "Ready"
 
 
 @dataclass(frozen=True)
@@ -222,15 +442,95 @@ def _title_phrase(value: str) -> str:
     return " " + " ".join(re.findall(r"\w+", value.lower())) + " "
 
 
+# What comes before a criterion: a list mark and an optional ID. Matching only this
+# part keeps the time short however long the line is.
+CRITERION = re.compile(
+    r"(\s*(?:(?:[-*+]|\d{1,9}[.)])\s+)?(?:\[[ xX]\]\s+)?)(?:AC-(\d{1,9})\b:?)?"
+)
+
+
+def _criteria(text: str) -> list[tuple[str, int | None, str]]:
+    """Split each criterion into its mark, number, and text. Headings are skipped."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    return [
+        (match[1], int(match[2]) if match[2] else None, line[match.end() :].strip())
+        for line in lines
+        if line.lstrip()[0] != "#" and (match := CRITERION.match(line))
+    ]
+
+
+def spec_criteria(text: str) -> dict[str, str]:
+    """Map each numbered criterion's ID to its text."""
+    return {f"AC-{number}": line for _, number, line in _criteria(text) if number}
+
+
+def _number_criteria(text: str, history: list[str]) -> str:
+    """Give each new criterion an ID that no earlier revision used."""
+    numbers = [number for _, number, _ in _criteria(text) if number]
+    if len(set(numbers)) != len(numbers):
+        raise ValueError("Use each criterion number once.")
+    past = [row for revision in history for row in _criteria(revision)]
+    highest = max([*numbers, *(number for _, number, _ in past if number)], default=0)
+    # Unnumbered text that repeats a criterion in the latest revision keeps its ID.
+    latest = _criteria(history[0]) if history else []
+    known = {line: number for _, number, line in latest if number}
+    lines = []
+    for source in text.splitlines():
+        rows = _criteria(source)
+        if rows:
+            mark, number, line = rows[0]
+            if not line:
+                raise ValueError("Describe each acceptance criterion.")
+            if number is None:
+                number = known.get(line)
+                if number is None or number in numbers:
+                    highest = number = highest + 1
+                numbers.append(number)
+            source = f"{mark}AC-{number}: {line}"
+        lines.append(source)
+    return "\n".join(lines)
+
+
+def _task_state(
+    done: bool, blockers: tuple[tuple[str, str], ...], attempts: tuple[Attempt, ...]
+) -> str:
+    """Derive a task's column from its newest attempt and its blockers."""
+    status = attempts[0].status if attempts else ""
+    if done:
+        return "Done"
+    if status in ("queued", "running"):
+        return "In progress"
+    result = attempts[0].result if attempts else None
+    if status == "succeeded" and not (result and result.outcome == "no changes"):
+        return "In review"
+    return "Waiting" if blockers else "Ready"
+
+
 class StaleRevision(ValueError):
     pass
+
+
+def _migrate(db: sqlite3.Connection) -> None:
+    db.isolation_level = None
+    db.execute("BEGIN IMMEDIATE")
+    (version,) = db.execute("PRAGMA user_version").fetchone()
+    if version > len(MIGRATIONS):
+        raise ValueError(
+            f"This database uses schema {version}. This version of Arachne supports"
+            f" up to {len(MIGRATIONS)}. Update Arachne or choose another --db file."
+        )
+    for migration in MIGRATIONS[version:]:
+        for statement in migration.split(";"):
+            db.execute(statement)
+    db.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
+    db.execute("COMMIT")
 
 
 class Store:
     def __init__(self, path: Path):
         self.path = path
         with closing(sqlite3.connect(path)) as db:
-            db.executescript(SCHEMA)
+            _migrate(db)
 
     @contextmanager
     def _transaction(self, *, write: bool = False):
@@ -268,6 +568,7 @@ class Store:
             (project_id,),
         )
         latest = None
+        carries = ()
         for number, journey, criteria, sources, rationale in revisions:
             revision = SpecRevision(
                 number,
@@ -278,9 +579,35 @@ class Store:
             )
             if latest is None:
                 latest = revision
+                if rationale is None:
+                    rows = Store._carried_tasks(db, project_id, criteria)
+                    carries = tuple((title, changed) for _, title, changed in rows)
             if rationale is not None:
-                return SpecState(latest, revision)
-        return SpecState(latest, None)
+                return SpecState(latest, revision, carries)
+        return SpecState(latest, None, carries)
+
+    @staticmethod
+    def _carried_tasks(
+        db: sqlite3.Connection, project_id: str, criteria: str
+    ) -> list[tuple[str, str, bool]]:
+        """List each task and whether these criteria change one that it links to."""
+        rows = db.execute(
+            """SELECT tasks.id, title, spec_tasks.criteria, spec_revisions.criteria
+               FROM spec_tasks
+               JOIN tasks ON tasks.project_id = spec_tasks.project_id
+                   AND tasks.id = spec_tasks.task_id
+               JOIN spec_revisions ON number = revision
+                   AND spec_revisions.project_id = spec_tasks.project_id
+               WHERE spec_tasks.project_id = ? ORDER BY title, tasks.id""",
+            (project_id,),
+        )
+        new = spec_criteria(criteria)
+        result = []
+        for task_id, title, linked, previous in rows:
+            old = spec_criteria(previous)
+            changed = any(old.get(key) != new.get(key) for key in json.loads(linked))
+            result.append((task_id, title, changed))
+        return result
 
     def save_spec(
         self,
@@ -296,6 +623,12 @@ class Store:
             number = latest.number if latest else None
             if number != expected:
                 raise StaleRevision("The spec changed. Reload it before saving.")
+            history = db.execute(
+                """SELECT criteria FROM spec_revisions
+                   WHERE project_id = ? ORDER BY number DESC""",
+                (project.id,),
+            )
+            criteria = _number_criteria(criteria, [text for (text,) in history])
             draft = (journey, criteria, sources)
             if latest and (latest.journey, latest.criteria, latest.sources) == draft:
                 return current
@@ -335,7 +668,56 @@ class Store:
                 "INSERT INTO approvals VALUES (?, ?, ?)",
                 (project_id, f"spec:{number}", rationale),
             )
+            # Every revision, so tasks stranded by earlier approvals come back too.
+            carried = self._carried_tasks(db, project_id, current.latest.criteria)
+            db.executemany(
+                """UPDATE spec_tasks SET revision = ?, needs_review = needs_review OR ?
+                   WHERE project_id = ? AND task_id = ?""",
+                ((number, changed, project_id, key) for key, _, changed in carried),
+            )
             return self._get_spec(db, project_id)
+
+    def confirm_task(self, project_id: str, revision: int, task_id: str) -> None:
+        """Record that the builder reviewed a task carried from an earlier revision."""
+        with self._transaction(write=True) as db:
+            self._require_approved_spec(db, project_id, revision)
+            result = db.execute(
+                """UPDATE spec_tasks SET needs_review = 0
+                   WHERE project_id = ? AND task_id = ? AND revision = ?""",
+                (project_id, task_id, revision),
+            )
+            if result.rowcount == 0:
+                raise ValueError("Choose a task from this spec revision.")
+
+    def approve_checks(
+        self, project_id: str, revision: int, task_id: str, checks: tuple[Check, ...]
+    ) -> None:
+        """Approve the checks the builder saw, unless they have changed since."""
+        with self._transaction(write=True) as db:
+            self._require_approved_spec(db, project_id, revision)
+            saved = self._required_checks(db, project_id, task_id)
+            if [(c.name, c.command) for c in saved] != [
+                (c.name, c.command) for c in checks
+            ]:
+                raise StaleRevision("The checks changed. Reload them before approving.")
+            approved = [{**asdict(check), "approved": True} for check in saved]
+            db.execute(
+                """UPDATE spec_tasks SET checks = ?
+                   WHERE project_id = ? AND task_id = ?""",
+                (json.dumps(approved), project_id, task_id),
+            )
+
+    @staticmethod
+    def _required_checks(
+        db: sqlite3.Connection, project_id: str, task_id: str
+    ) -> tuple[Check, ...]:
+        row = db.execute(
+            "SELECT checks FROM spec_tasks WHERE project_id = ? AND task_id = ?",
+            (project_id, task_id),
+        ).fetchone()
+        if row is None:
+            raise ValueError("Choose a task from the approved spec.")
+        return tuple(Check(**check) for check in json.loads(row[0]))
 
     def board_tasks(self, project_id: str, revision: int) -> tuple[BoardTask, ...]:
         with self._transaction() as db:
@@ -591,22 +973,46 @@ class Store:
             for key in task.prerequisites:
                 if self._would_create_cycle(db, project_id, task.id, key):
                     raise ValueError(self._cycle_message(task.title, titles[key]))
+            approved = self._get_spec(db, project_id).approved
+            if not set(spec_criteria(approved.criteria)).issuperset(task.criteria):
+                raise ValueError("Choose acceptance criteria from this spec revision.")
+            # Saving a task never approves a check. An unchanged one stays approved.
+            approved_checks = {
+                (check.name, check.command)
+                for check in (
+                    () if create else self._required_checks(db, project_id, task.id)
+                )
+                if check.approved
+            }
+            checks = [
+                {**asdict(c), "approved": (c.name, c.command) in approved_checks}
+                for c in task.checks
+            ]
+            details = (
+                json.dumps(task.tags),
+                task.goal,
+                json.dumps(task.criteria),
+                json.dumps(checks),
+            )
             if create:
                 db.execute(
-                    "INSERT INTO tasks VALUES (?, ?, ?, 0)",
+                    "INSERT INTO tasks (project_id, id, title) VALUES (?, ?, ?)",
                     (project_id, task.id, task.title),
                 )
                 db.execute(
-                    "INSERT INTO spec_tasks VALUES (?, ?, ?, ?)",
-                    (project_id, task.id, revision, json.dumps(task.tags)),
+                    """INSERT INTO spec_tasks
+                       (project_id, task_id, revision, created_revision,
+                        tags, goal, criteria, checks)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (project_id, task.id, revision, revision, *details),
                 )
             elif task.id not in task_ids:
                 raise ValueError("Choose a task from this spec revision.")
             else:
                 db.execute(
-                    """UPDATE spec_tasks SET tags = ?
+                    """UPDATE spec_tasks SET tags = ?, goal = ?, criteria = ?, checks = ?
                        WHERE project_id = ? AND task_id = ?""",
-                    (json.dumps(task.tags), project_id, task.id),
+                    (*details, project_id, task.id),
                 )
             db.execute(
                 "DELETE FROM task_dependencies WHERE project_id = ? AND task_id = ?",
@@ -618,8 +1024,11 @@ class Store:
             )
             if task.done and self._blockers(db, project_id, task.id):
                 raise ValueError("Complete the prerequisites before marking it done.")
+            # Marking a task done by hand overrides what its evidence says.
             db.execute(
-                "UPDATE tasks SET title = ?, done = ? WHERE project_id = ? AND id = ?",
+                """UPDATE tasks SET title = ?1, done = ?2, done_by = CASE
+                       WHEN NOT ?2 THEN '' WHEN done THEN done_by ELSE 'builder' END
+                   WHERE project_id = ?3 AND id = ?4""",
                 (task.title, task.done, project_id, task.id),
             )
             return self._board_tasks(db, project_id, revision)
@@ -635,7 +1044,8 @@ class Store:
         self, db: sqlite3.Connection, project_id: str, revision: int
     ) -> tuple[BoardTask, ...]:
         rows = db.execute(
-            """SELECT tasks.id, title, tags, done
+            """SELECT tasks.id, title, tags, done, created_revision, needs_review,
+                   goal, criteria, checks, done_by
                FROM spec_tasks JOIN tasks ON tasks.project_id = spec_tasks.project_id
                    AND tasks.id = spec_tasks.task_id
                WHERE spec_tasks.project_id = ? AND revision = ?
@@ -643,7 +1053,10 @@ class Store:
             (project_id, revision),
         )
         results = []
-        for key, title, tags, done in rows:
+        for row in rows:
+            key, title, tags, done, created, review, goal, criteria, checks, by = row
+            blockers = self._blockers(db, project_id, key)
+            attempts = self._attempts(db, project_id, key)
             edges = db.execute(
                 """SELECT prerequisite_id FROM task_dependencies
                    WHERE project_id = ? AND task_id = ? ORDER BY prerequisite_id""",
@@ -656,9 +1069,17 @@ class Store:
                     tuple(json.loads(tags)),
                     tuple(prerequisite for (prerequisite,) in edges),
                     bool(done),
-                    self._blockers(db, project_id, key),
+                    blockers,
                     self._github_links(db, project_id, key),
                     self._issue_draft(db, project_id, key),
+                    created,
+                    bool(review),
+                    goal,
+                    tuple(json.loads(criteria)),
+                    tuple(Check(**check) for check in json.loads(checks)),
+                    by,
+                    attempts,
+                    _task_state(bool(done), blockers, attempts),
                 )
             )
         return tuple(results)
@@ -689,7 +1110,8 @@ class Store:
     def complete_task(self, project_id: str, task_id: str) -> None:
         with self._transaction() as db:
             result = db.execute(
-                "UPDATE tasks SET done = 1 WHERE project_id = ? AND id = ?",
+                """UPDATE tasks SET done = 1, done_by = 'builder'
+                   WHERE project_id = ? AND id = ?""",
                 (project_id, task_id),
             )
             if result.rowcount == 0:
@@ -728,7 +1150,8 @@ class Store:
     def save_attempt(self, project_id: str, attempt: Attempt) -> None:
         with self._transaction() as db:
             result = db.execute(
-                """INSERT INTO attempts VALUES (?, ?, ?, ?, ?)
+                """INSERT INTO attempts (project_id, id, task_id, session_id, status)
+                   VALUES (?, ?, ?, ?, ?)
                    ON CONFLICT (project_id, id) DO UPDATE SET
                    session_id = excluded.session_id, status = excluded.status
                    WHERE attempts.task_id = excluded.task_id""",
@@ -742,6 +1165,462 @@ class Store:
             )
             if result.rowcount == 0:
                 raise ValueError("An attempt cannot move to a different task.")
+
+    def create_attempt(
+        self, project_id: str, revision: int, attempt: Attempt, owner_pid: int
+    ) -> tuple[BoardTask, SpecRevision]:
+        """Save an attempt and its place in the queue before anything launches."""
+        with self._transaction(write=True) as db:
+            self._require_approved_spec(db, project_id, revision)
+            tasks = self._board_tasks(db, project_id, revision)
+            task = next((task for task in tasks if task.id == attempt.task_id), None)
+            if task is None:
+                raise ValueError("Choose a task from this spec revision.")
+            if task.blockers:
+                raise ValueError(
+                    "Complete the prerequisites before starting this task."
+                )
+            if task.needs_review:
+                raise ValueError("Confirm this task against the new spec first.")
+            if task.state not in ("Ready", "In review"):
+                raise ValueError(f"This task is already {task.state.lower()}.")
+            db.execute(
+                f"""INSERT INTO attempts (project_id, id, task_id, session_id, status,
+                       runner, version, worktree, starting_commit, retry, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
+                (
+                    project_id,
+                    attempt.id,
+                    attempt.task_id,
+                    attempt.session_id,
+                    attempt.status,
+                    attempt.runner,
+                    attempt.version,
+                    attempt.worktree,
+                    attempt.starting_commit,
+                    attempt.retry,
+                ),
+            )
+            db.execute(
+                """INSERT INTO execution_slots (attempt_id, role, state, owner_pid)
+                   VALUES (?, 'worker', 'queued', ?)""",
+                (attempt.id, owner_pid),
+            )
+            spec = self._get_spec(db, project_id).approved
+            if spec is None:
+                raise StaleRevision("Reload the board for the latest approved spec.")
+            return task, spec
+
+    def record_event(self, project_id: str, event: RunnerEvent) -> None:
+        """Save one runner event and move its unfinished attempt along."""
+        working = event.kind in ("started", "progress")
+        status = "running" if working else event.kind
+        finished = "''" if working else NOW
+        with self._transaction(write=True) as db:
+            db.execute(
+                f"""INSERT INTO attempt_events
+                       (project_id, attempt_id, kind, message, at)
+                   VALUES (?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
+                (project_id, event.attempt, event.kind, event.message),
+            )
+            db.execute(
+                f"""UPDATE attempts SET status = ?, finished_at = {finished},
+                       session_id = COALESCE(?, session_id)
+                   WHERE project_id = ? AND id = ?
+                       AND status IN ('queued', 'running')""",  # nosec B608: Fixed text.
+                (status, event.native_session, project_id, event.attempt),
+            )
+            if event.usage is not None:
+                db.execute(
+                    """UPDATE attempts
+                       SET dollars = ?, input_tokens = ?, output_tokens = ?
+                       WHERE project_id = ? AND id = ?""",
+                    (*asdict(event.usage).values(), project_id, event.attempt),
+                )
+
+    @staticmethod
+    def _attempts(
+        db: sqlite3.Connection, project_id: str, task_id: str
+    ) -> tuple[Attempt, ...]:
+        """List a task's attempts, newest first, with their recent events."""
+        rows = db.execute(
+            """SELECT id, task_id, session_id, status, runner, version, worktree,
+                   starting_commit, created_at, finished_at,
+                   retry, dollars, input_tokens, output_tokens
+               FROM attempts WHERE project_id = ? AND task_id = ? ORDER BY rowid DESC""",
+            (project_id, task_id),
+        )
+        attempts = []
+        for *row, retry, dollars, read, written in rows:
+            events = db.execute(
+                """SELECT kind, message, at FROM attempt_events
+                   WHERE project_id = ? AND attempt_id = ?
+                   ORDER BY position DESC LIMIT ?""",
+                (project_id, row[0], RECENT_EVENTS),
+            )
+            result = db.execute(
+                """SELECT outcome, branch, commit_id, files, note FROM attempt_results
+                   WHERE project_id = ? AND attempt_id = ?""",
+                (project_id, row[0]),
+            ).fetchone()
+            if result:
+                *names, files, note = result
+                result = AttemptResult(*names, tuple(json.loads(files)), note)
+            usage = (retry, dollars, read, written)
+            attempts.append(Attempt(*row, tuple(events)[::-1], result, *usage))
+        return tuple(attempts)
+
+    def save_attempt_result(
+        self, project_id: str, attempt: str, result: AttemptResult
+    ) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                """INSERT OR REPLACE INTO attempt_results
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    project_id,
+                    attempt,
+                    result.outcome,
+                    result.branch,
+                    result.commit,
+                    json.dumps(result.files),
+                    result.note,
+                ),
+            )
+
+    def save_pull_link(self, project_id: str, task_id: str, url: str) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                """INSERT OR REPLACE INTO github_task_links
+                       (project_id, task_id, kind, url, status, stale)
+                   VALUES (?, ?, 'pull', ?, 'draft', 0)""",
+                (project_id, task_id, url),
+            )
+
+    def save_run_limits(self, project_id: str, limits: RunLimits) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO run_limits VALUES (?, ?, ?, ?, ?)",
+                (project_id, *asdict(limits).values()),
+            )
+
+    def run_limits(self, project_id: str) -> RunLimits:
+        with self._transaction() as db:
+            row = db.execute(
+                """SELECT minutes, quiet_minutes, dollars, retries
+                   FROM run_limits WHERE project_id = ?""",
+                (project_id,),
+            ).fetchone()
+            return RunLimits(*row) if row else RunLimits()
+
+    def save_checkout(self, project_id: str, path: str) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                """INSERT INTO checkouts VALUES (?, ?)
+                   ON CONFLICT (project_id) DO UPDATE SET path = excluded.path""",
+                (project_id, path),
+            )
+
+    def checkout(self, project_id: str) -> str:
+        """Return the local checkout that attempts start from, if one is set."""
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT path FROM checkouts WHERE project_id = ?", (project_id,)
+            ).fetchone()
+            return row[0] if row else ""
+
+    def claim_slot(
+        self, attempt: str, role: str, owner_pid: int, alive: Callable[[int], bool]
+    ) -> bool:
+        """Join the queue once, then report whether the attempt may execute."""
+        with self._transaction(write=True) as db:
+            db.execute(
+                """INSERT INTO execution_slots (attempt_id, role, state, owner_pid)
+                   VALUES (?, ?, 'queued', ?) ON CONFLICT (attempt_id) DO NOTHING""",
+                (attempt, role, owner_pid),
+            )
+            self._reconcile_slots(db, alive)
+            slots = self._active_slots(db)
+            slot = next((slot for slot in slots if slot.attempt == attempt), None)
+            if slot is None:
+                raise ValueError("This attempt has already released its slot.")
+            if slot.state == "running":
+                return True
+            running = sum(slot.state == "running" for slot in slots)
+            queued = [slot.attempt for slot in slots if slot.state == "queued"]
+            if attempt not in queued[: max(0, MAX_EXECUTIONS - running)]:
+                return False
+            db.execute(
+                "UPDATE execution_slots SET state = 'running' WHERE attempt_id = ?",
+                (attempt,),
+            )
+            return True
+
+    def reconcile_slots(self, alive: Callable[[int], bool]) -> None:
+        """Free slots left by a stopped coordinator and mark their attempts."""
+        with self._transaction(write=True) as db:
+            self._reconcile_slots(db, alive)
+
+    def _reconcile_slots(
+        self, db: sqlite3.Connection, alive: Callable[[int], bool]
+    ) -> None:
+        """Release slots whose coordinator and runner processes have both stopped."""
+        for slot in self._active_slots(db):
+            if alive(slot.owner_pid):
+                continue
+            # A coordinator can stop before it records the runner it started. Keep
+            # that slot until the builder confirms nothing is executing.
+            if slot.state == "running" and (
+                slot.runner_pid is None or alive(slot.runner_pid)
+            ):
+                continue
+            self._release_slot(db, slot.attempt)
+            self._interrupt_attempt(db, slot.attempt)
+
+    @staticmethod
+    def _interrupt_attempt(db: sqlite3.Connection, attempt: str) -> None:
+        """Mark an attempt whose process is gone. Nothing relaunches it."""
+        db.execute(
+            f"""UPDATE attempts SET status = 'interrupted', finished_at = {NOW}
+               WHERE id = ? AND status IN ('queued', 'running')""",  # nosec B608: Fixed text.
+            (attempt,),
+        )
+
+    def record_runner(self, attempt: str, pid: int) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                "UPDATE execution_slots SET runner_pid = ? WHERE attempt_id = ?",
+                (pid, attempt),
+            )
+
+    def release_slot(self, attempt: str, *, interrupted: bool = False) -> None:
+        with self._transaction(write=True) as db:
+            self._release_slot(db, attempt)
+            if interrupted:
+                self._interrupt_attempt(db, attempt)
+
+    @staticmethod
+    def _release_slot(db: sqlite3.Connection, attempt: str) -> None:
+        db.execute(
+            "UPDATE execution_slots SET state = 'released' WHERE attempt_id = ?",
+            (attempt,),
+        )
+
+    def active_slots(self) -> tuple[Slot, ...]:
+        with self._transaction() as db:
+            return self._active_slots(db)
+
+    @staticmethod
+    def _active_slots(db: sqlite3.Connection) -> tuple[Slot, ...]:
+        rows = db.execute(
+            """SELECT attempt_id, role, state, owner_pid, runner_pid
+               FROM execution_slots WHERE state <> 'released' ORDER BY position"""
+        )
+        return tuple(Slot(*row) for row in rows)
+
+    def send_handoff(self, handoff: Handoff, recipients: tuple[str, ...]) -> None:
+        """Store a handoff and its deliveries. Resending the same ID is safe."""
+        if not handoff.body.strip() or not all(map(str.strip, handoff.evidence)):
+            raise ValueError("Enter a handoff message and links to its evidence.")
+        if not handoff.evidence or not recipients:
+            raise ValueError("A handoff needs evidence and at least one recipient.")
+        for recipient in recipients:
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", recipient):
+                raise ValueError(
+                    "Name recipients with lowercase letters, digits, and hyphens."
+                )
+        with self._transaction(write=True) as db:
+            stored = self._handoffs(db, "handoffs.id = ?", (handoff.id,))
+            if stored:
+                sent = {recipient for _, recipient, _ in stored}
+                if stored[0][0] != handoff or sent != set(recipients):
+                    raise ValueError("This handoff ID belongs to another message.")
+                return
+            task = db.execute(
+                "SELECT 1 FROM tasks WHERE project_id = ? AND id = ?",
+                (handoff.project_id, handoff.task_id),
+            ).fetchone()
+            if task is None:
+                raise ValueError("Choose a saved task for the handoff.")
+            db.execute(
+                """INSERT INTO handoffs (id, project_id, task_id, author, body, evidence)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (
+                    handoff.id,
+                    handoff.project_id,
+                    handoff.task_id,
+                    handoff.author,
+                    handoff.body,
+                    json.dumps(handoff.evidence),
+                ),
+            )
+            db.executemany(
+                "INSERT INTO handoff_deliveries VALUES (?, ?, 'pending')",
+                ((handoff.id, recipient) for recipient in dict.fromkeys(recipients)),
+            )
+
+    @staticmethod
+    def _handoffs(
+        db: sqlite3.Connection, where: str, values: tuple[str, ...]
+    ) -> list[tuple[Handoff, str, str]]:
+        rows = db.execute(
+            f"""SELECT id, project_id, task_id, author, body, evidence, recipient, state
+                FROM handoffs JOIN handoff_deliveries ON handoff_id = handoffs.id
+                WHERE {where} ORDER BY position, recipient""",  # nosec B608: Fixed text.
+            values,
+        )
+        return [
+            (Handoff(*row[:5], tuple(json.loads(row[5]))), row[6], row[7])
+            for row in rows
+        ]
+
+    def pending_handoffs(self, recipient: str) -> tuple[tuple[Handoff, str], ...]:
+        """List a recipient's unacknowledged handoffs with their state, oldest first."""
+        where = "recipient = ? AND state <> 'acknowledged'"
+        with self._transaction() as db:
+            rows = self._handoffs(db, where, (recipient,))
+            return tuple((handoff, state) for handoff, _, state in rows)
+
+    def start_handoff(self, key: str, recipient: str) -> bool:
+        """Claim the requested action. Only the first claim returns True."""
+        with self._transaction(write=True) as db:
+            self._require_delivery(db, key, recipient)
+            result = db.execute(
+                """UPDATE handoff_deliveries SET state = 'started'
+                   WHERE handoff_id = ? AND recipient = ? AND state = 'pending'""",
+                (key, recipient),
+            )
+            return result.rowcount == 1
+
+    def acknowledge_handoff(self, key: str, recipient: str) -> None:
+        with self._transaction(write=True) as db:
+            self._require_delivery(db, key, recipient)
+            db.execute(
+                """UPDATE handoff_deliveries SET state = 'acknowledged'
+                   WHERE handoff_id = ? AND recipient = ?""",
+                (key, recipient),
+            )
+
+    @staticmethod
+    def _require_delivery(db: sqlite3.Connection, key: str, recipient: str) -> None:
+        delivery = db.execute(
+            "SELECT 1 FROM handoff_deliveries WHERE handoff_id = ? AND recipient = ?",
+            (key, recipient),
+        ).fetchone()
+        if delivery is None:
+            raise ValueError("This handoff was not addressed to that recipient.")
+
+    def handoff_receipts(self, key: str) -> dict[str, str]:
+        with self._transaction() as db:
+            rows = self._handoffs(db, "handoffs.id = ?", (key,))
+            return {recipient: state for _, recipient, state in rows}
+
+    def save_check_result(
+        self, project_id: str, task_id: str, commit: str, result: CheckResult
+    ) -> None:
+        if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit):
+            raise ValueError("Record results against a full Git commit ID.")
+        with self._transaction(write=True) as db:
+            checks = self._required_checks(db, project_id, task_id)
+            if Check(result.name, result.command, True) not in checks:
+                raise ValueError("The task has no approved check like this.")
+            db.execute(
+                "INSERT OR REPLACE INTO check_results VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (project_id, task_id, commit, *asdict(result).values()),
+            )
+
+    def save_test_changes(
+        self,
+        project_id: str,
+        task_id: str,
+        commit: str,
+        baseline: str,
+        files: tuple[str, ...],
+    ) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO test_changes VALUES (?, ?, ?, ?, ?)",
+                (project_id, task_id, commit, baseline, json.dumps(files)),
+            )
+
+    def test_changes(self, project_id: str, task_id: str, commit: str) -> dict | None:
+        """Return the test files a commit changed, or None if nobody compared it."""
+        with self._transaction() as db:
+            row = db.execute(
+                """SELECT baseline, files FROM test_changes
+                   WHERE project_id = ? AND task_id = ? AND commit_id = ?""",
+                (project_id, task_id, commit),
+            ).fetchone()
+            return {"since": row[0], "files": json.loads(row[1])} if row else None
+
+    def check_results(
+        self, project_id: str, task_id: str, commit: str
+    ) -> tuple[CheckResult, ...]:
+        """List each required check. One without current evidence is missing.
+
+        A check the builder has not approved is unapproved, whatever its evidence.
+        """
+        with self._transaction() as db:
+            return self._check_results(db, project_id, task_id, commit)
+
+    def _check_results(
+        self, db: sqlite3.Connection, project_id: str, task_id: str, commit: str
+    ) -> tuple[CheckResult, ...]:
+        rows = db.execute(
+            """SELECT name, command, status, output FROM check_results
+               WHERE project_id = ? AND task_id = ? AND commit_id = ?""",
+            (project_id, task_id, commit),
+        )
+        saved = {(row[0], row[1]): CheckResult(*row) for row in rows}
+        return tuple(
+            saved.get(
+                (check.name, check.command),
+                CheckResult(check.name, check.command, "missing"),
+            )
+            if check.approved
+            else CheckResult(check.name, check.command, "unapproved")
+            for check in self._required_checks(db, project_id, task_id)
+        )
+
+    def _require_passing(
+        self, db: sqlite3.Connection, project_id: str, task_id: str, commit: str
+    ) -> None:
+        results = self._check_results(db, project_id, task_id, commit)
+        if not results:
+            raise ValueError("Add a required check to the task before approval.")
+        blocking = [f"{r.name} ({r.status})" for r in results if r.status != "passed"]
+        if blocking:
+            raise ValueError(f"Required checks block approval: {', '.join(blocking)}.")
+
+    def approve_candidate(
+        self, project_id: str, task_id: str, commit: str, launch: str
+    ) -> None:
+        if not launch.strip():
+            raise ValueError("Enter the command that opens the prototype.")
+        with self._transaction(write=True) as db:
+            self._require_passing(db, project_id, task_id, commit)
+            db.execute(
+                "INSERT OR REPLACE INTO candidates VALUES (?, ?, ?, ?)",
+                (project_id, task_id, commit, launch),
+            )
+            db.execute(
+                """UPDATE tasks SET done = 1, done_by = 'evidence'
+                   WHERE project_id = ? AND id = ?""",
+                (project_id, task_id),
+            )
+
+    def approved_candidate(self, project_id: str, task_id: str) -> Candidate:
+        """Return the approved commit while its required checks still pass."""
+        with self._transaction() as db:
+            row = db.execute(
+                """SELECT commit_id, launch FROM candidates
+                   WHERE project_id = ? AND task_id = ?""",
+                (project_id, task_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Approve a verified candidate first.")
+            self._require_passing(db, project_id, task_id, row[0])
+            return Candidate(*row)
 
     def blockers(self, project_id: str, task_id: str) -> tuple[tuple[str, str], ...]:
         with self._transaction() as db:

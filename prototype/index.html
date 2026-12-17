@@ -139,7 +139,8 @@
             <label for="spec-journey">User journey</label>
             <textarea id="spec-journey" name="journey" rows="4" maxlength="20000"></textarea>
             <label for="spec-criteria">Acceptance criteria</label>
-            <textarea id="spec-criteria" name="criteria" rows="4" maxlength="20000"></textarea>
+            <textarea id="spec-criteria" name="criteria" rows="4" maxlength="20000" aria-describedby="spec-criteria-help"></textarea>
+            <p id="spec-criteria-help" class="muted">One per line. Saving numbers each one, such as <code>AC-3</code>. Keep the number when you reword a criterion.</p>
             <button class="primary" type="submit">Save draft</button>
           </form>
           <section id="spec-sources" hidden>
@@ -149,6 +150,10 @@
           <form id="spec-approval" hidden>
             <label for="spec-rationale">Approval rationale</label>
             <textarea id="spec-rationale" name="rationale" rows="2" maxlength="4000" required></textarea>
+            <div id="spec-carries" hidden>
+              <p class="muted">Approval moves these tasks to this revision:</p>
+              <ul></ul>
+            </div>
             <button class="primary" type="submit">Approve saved revision</button>
           </form>
           <details id="spec-approved" hidden>
@@ -169,6 +174,28 @@
           <label for="task-tag-filter">Filter by tag</label>
           <select id="task-tag-filter"></select>
           <p id="task-filter-status" class="muted" role="status"></p>
+          <form id="attempt-setup" aria-labelledby="attempt-setup-title">
+            <h3 id="attempt-setup-title">Run tasks</h3>
+            <label for="attempt-checkout">Local checkout</label>
+            <input id="attempt-checkout" name="path" maxlength="1000" required aria-describedby="attempt-checkout-help">
+            <p id="attempt-checkout-help" class="muted">Full path of the Git checkout on this computer. Each attempt starts from its latest commit in a separate worktree, so uncommitted changes are not included.</p>
+            <button class="secondary" type="submit">Save checkout</button>
+            <label for="attempt-runner">Runner</label>
+            <select id="attempt-runner" name="runner"></select>
+          </form>
+          <form id="attempt-limits" aria-labelledby="attempt-limits-title">
+            <h3 id="attempt-limits-title">Limits for each attempt</h3>
+            <label>Total minutes <input name="minutes" type="number" min="1" max="1440" step="any" required></label>
+            <label>Minutes without output <input name="quiet_minutes" type="number" min="1" max="1440" step="any" required></label>
+            <label>Spend limit in US dollars, or 0 for none <input name="dollars" type="number" min="0" max="1000" step="any" required></label>
+            <label>Automatic retries after a failure <input name="retries" type="number" min="0" max="5" step="1" required></label>
+            <p class="muted">The runner checks its spend between steps, so it can go slightly over. Each retry gets the full limits again.</p>
+            <button class="secondary" type="submit">Save limits</button>
+          </form>
+          <section id="task-coverage" aria-labelledby="task-coverage-title" hidden>
+            <h3 id="task-coverage-title">Criteria no task covers</h3>
+            <ul></ul>
+          </section>
           <div id="project-task-board" class="board"></div>
           <h3>Dependency graph</h3>
           <div id="project-task-graph"></div>
@@ -176,6 +203,15 @@
             <h3 id="task-editor-title">Add task</h3>
             <label for="task-title">Title</label>
             <input id="task-title" name="title" maxlength="120" required>
+            <label for="task-goal">Goal</label>
+            <textarea id="task-goal" name="goal" rows="2" maxlength="2000"></textarea>
+            <fieldset>
+              <legend>Acceptance criteria</legend>
+              <div id="task-criteria"></div>
+            </fieldset>
+            <label for="task-checks">Required checks</label>
+            <textarea id="task-checks" name="checks" rows="3" aria-describedby="task-checks-help"></textarea>
+            <p id="task-checks-help" class="muted">One per line, as <code>Name: command</code>. Enter only a name for a review by a person.</p>
             <label for="task-tag">Tag</label>
             <div class="task-tag-entry">
               <input id="task-tag" name="tag" type="text" maxlength="40" list="task-known-tags">
