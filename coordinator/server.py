@@ -315,6 +315,7 @@ def create_server(
                 "checkout": store.checkout(project),
                 "limits": asdict(store.run_limits(project)),
                 "criteria": spec_criteria(approved.criteria),
+                "spec": asdict(approved),
                 "tasks": [asdict(task) for task in tasks],
             }
 
@@ -377,12 +378,16 @@ def create_server(
 
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:
             action = body.get("action")
-            if action in ("confirm", "approve-checks"):
+            if action in ("confirm", "approve-checks", "confirm-reason"):
                 project = _project_id(body["project"])
                 revision = _revision(body["revision"])
                 task = _project_id(body["id"])
                 if action == "confirm":
                     store.confirm_task(project, revision, task)
+                elif action == "confirm-reason":
+                    commit = _text(body["commit"], limit=64)
+                    reason = _text(body["reason"], limit=4_000)
+                    store.confirm_reason(project, revision, task, commit, reason)
                 else:
                     checks = _checks(body["checks"])
                     store.approve_checks(project, revision, task, checks)

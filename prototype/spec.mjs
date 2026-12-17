@@ -1,21 +1,9 @@
 import { loadProject } from "./projects.mjs";
 import { coordinatorRequest } from "./coordinator-api.mjs";
+import { showSources } from "./sources.mjs";
 import { setupTaskBoard } from "./task-board.mjs";
 
 const endpoint = "/api/spec";
-
-function showSources(list, sources) {
-  list.replaceChildren(...sources.map(({ title, url, topic, claim, origin }) => {
-    const item = document.createElement("li");
-    const link = document.createElement("a");
-    link.textContent = claim || title;
-    link.href = url;
-    item.append(link);
-    const details = [claim && title, topic, origin === "ai" ? "AI-suggested" : "Builder reference"].filter(Boolean);
-    item.append(` · ${details.join(" · ")}`);
-    return item;
-  }));
-}
 
 export async function openSpec(project) {
   const draft = document.querySelector("#spec-draft");

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { approveDesign, approveProposal, createBoard } from "../prototype/board.mjs";
+import { explainChoice } from "../prototype/learn.mjs";
 import { formatChecks, parseChecks, waitingOn } from "../prototype/task-board.mjs";
 
 test("approving the design releases its waiting issue and worker", () => {
@@ -41,4 +42,21 @@ test("a question lists every unfinished task that waits on it", () => {
   const task = (id, prerequisites, done = false) => ({ id, prerequisites, done });
   const tasks = [task("c", ["b"]), task("a", []), task("b", ["a"]), task("d", []), task("e", ["a"], true)];
   assert.deepEqual(waitingOn(tasks, "a").map(({ id }) => id), ["c", "b"]);
+});
+
+test("a reason is inferred only when no decision or confirmation explains the commit", () => {
+  const criteria = { "AC-1": "It opens." };
+  const attempt = { result: { outcome: "candidate", commit: "new" }, decision: null };
+  const task = { title: "Open", goal: "", criteria: ["AC-1", "AC-9"], approved_commit: "", reasons: [], attempts: [attempt] };
+  assert.equal(explainChoice({ ...task, attempts: [] }, criteria), null);
+  assert.equal(explainChoice(task, criteria).inferred, "AC-1: It opens.");
+  assert.equal(explainChoice({ ...task, goal: "Open fast" }, criteria).inferred, "Open fast");
+  assert.equal(explainChoice({ ...task, approved_commit: "old" }, criteria).commit, "old");
+
+  const reasons = [["old", "Because."]];
+  assert.equal(explainChoice({ ...task, reasons }, criteria).inferred, "AC-1: It opens.");
+  assert.equal(explainChoice({ ...task, reasons, approved_commit: "old" }, criteria).inferred, null);
+  const asked = answer => ({ ...task, attempts: [{ ...attempt, decision: { answer } }] });
+  assert.equal(explainChoice(asked(""), criteria).inferred, "AC-1: It opens.");
+  assert.equal(explainChoice(asked("Blue"), criteria).inferred, null);
 });
