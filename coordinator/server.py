@@ -23,8 +23,10 @@ from coordinator.runners import Runner, local_runners
 from coordinator.sketch_layout import ai_sketch_order
 from coordinator.slots import process_alive
 from coordinator.store import (
+    LIBRARY_KINDS,
     BoardTask,
     Check,
+    LibraryItem,
     Project,
     RunLimits,
     Source,
@@ -43,6 +45,7 @@ PUBLICATION_ROUTE = "/api/task-issue-publication"
 SKETCH_LAYOUT_ROUTE = "/api/sketch-layout"
 RUNNERS_ROUTE = "/api/runners"
 PROJECTS_ROUTE = "/api/projects"
+LIBRARY_ROUTE = "/api/library"
 ATTEMPTS_ROUTE = "/api/attempts"
 
 
@@ -84,13 +87,25 @@ def _source(value: dict) -> Source:
     origin = value.get("origin", "builder")
     if origin not in ("builder", "ai"):
         raise ValueError("Choose builder or AI-suggested source origin.")
+    library = value.get("library", "") and _project_id(value["library"])
     return Source(
         _text(value["title"], limit=120),
-        _url(value["url"]),
+        _url(value["url"], optional=bool(library)),
         _text(value.get("topic", ""), limit=80, required=False),
         _text(value.get("claim", ""), limit=240, required=False),
         origin,
+        library,
     )
+
+
+def _library_item(value: dict) -> LibraryItem:
+    kind, url = value["kind"], _url(value["url"], optional=True)
+    if kind not in LIBRARY_KINDS:
+        raise ValueError("Choose a listed kind.")
+    detail = _text(value["detail"], limit=2_000, required=not url)
+    if kind == "check" and (not detail or len(detail) > 500 or "\n" in detail):
+        raise ValueError("Enter the check's command on one line.")
+    return LibraryItem(kind, _text(value["title"], limit=120), url, detail)
 
 
 def _project(value: dict) -> Project:
@@ -235,10 +250,18 @@ def create_server(
                 ]
                 self._json(HTTPStatus.OK, {"runners": descriptions})
                 return
-            if route.path not in {SPEC_ROUTE, BOARD_ROUTE, PROJECTS_ROUTE}:
+            if route.path not in {
+                SPEC_ROUTE,
+                BOARD_ROUTE,
+                PROJECTS_ROUTE,
+                LIBRARY_ROUTE,
+            }:
                 super().do_GET()
                 return
             try:
+                if route.path == LIBRARY_ROUTE:
+                    self._json(HTTPStatus.OK, self._library())
+                    return
                 query = parse_qs(route.query)
                 if route.path == PROJECTS_ROUTE and not query:
                     projects = [asdict(project) for project in store.projects()]
@@ -271,7 +294,7 @@ def create_server(
                 return
             routes = {SPEC_ROUTE, BOARD_ROUTE, ENHANCE_ROUTE, GITHUB_ROUTE}
             routes |= {PUBLICATION_ROUTE, SKETCH_LAYOUT_ROUTE, ATTEMPTS_ROUTE}
-            routes.add(PROJECTS_ROUTE)
+            routes |= {PROJECTS_ROUTE, LIBRARY_ROUTE}
             if self.path not in routes:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
@@ -281,6 +304,8 @@ def create_server(
                     result = asdict(self._write_spec(body))
                 elif self.path == PROJECTS_ROUTE:
                     result = self._write_project(body)
+                elif self.path == LIBRARY_ROUTE:
+                    result = self._write_library(body)
                 elif self.path == SKETCH_LAYOUT_ROUTE:
                     result = {"order": self._sketch_layout(body)}
                 elif self.path == ENHANCE_ROUTE:
@@ -486,6 +511,25 @@ def create_server(
                 ),
                 checks=_checks(body["checks"]),
             )
+
+        @staticmethod
+        def _library() -> dict:
+            items, proposals = store.library()
+            return {
+                "items": [asdict(item) for item in items],
+                "proposals": [asdict(item) for item in proposals],
+            }
+
+        def _write_library(self, body: dict) -> dict:
+            action = body["action"]
+            if action == "add":
+                store.save_library_item(_library_item(body["item"]))
+            elif action in ("save", "decline"):
+                origin = _text(body["origin"], limit=2_048)
+                store.decide_library_proposal(origin, action == "save")
+            else:
+                raise ValueError("Choose add, save, or decline.")
+            return self._library()
 
         @staticmethod
         def _write_project(body: dict) -> dict:

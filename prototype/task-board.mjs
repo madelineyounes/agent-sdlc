@@ -1,4 +1,5 @@
 import { coordinatorRequest } from "./coordinator-api.mjs";
+import { fillLibraryChoices } from "./library-choices.mjs";
 import { setupLearn } from "./learn.mjs";
 import { setupIssuePublication } from "./issue-publication.mjs";
 
@@ -553,6 +554,13 @@ export function setupTaskBoard(project) {
   }
 
   loadRunners();
+  fillLibraryChoices(document.querySelector("#task-library-checks"), ({ kind }) => kind === "check", item => {
+    clearPreview();
+    // The name ends at the first colon, so a colon in the title would split it.
+    const check = { name: item.title.replaceAll(": ", " - "), command: item.detail };
+    editor.elements.checks.value = [editor.elements.checks.value.trim(), formatChecks([check])].filter(Boolean).join("\n");
+    editor.elements.checks.focus();
+  }).catch(failure => { error.textContent = failure.message; });
   limits.addEventListener("submit", event => {
     event.preventDefault();
     const values = [...new FormData(limits)].map(([name, value]) => [name, Number(value)]);

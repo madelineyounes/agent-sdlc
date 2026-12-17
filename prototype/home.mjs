@@ -1,6 +1,7 @@
 import {
   checkBrainstorm, importBrowserProjects, listProjects, loadProject, newProject, removeImportedProjects, saveProject,
 } from "./projects.mjs";
+import { fillLibraryChoices } from "./library-choices.mjs";
 import { openSpec } from "./spec.mjs";
 import { openSketch } from "./sketch.mjs";
 
@@ -88,7 +89,7 @@ function refreshTopics() {
   filterSources();
 }
 
-function appendSource({ title = "", url = "", topic = "", claim = "", origin = "builder" } = {}) {
+function appendSource({ title = "", url = "", topic = "", claim = "", origin = "builder", library = "" } = {}) {
   const fields = document.querySelector("#source-fields").content.firstElementChild.cloneNode(true);
   const titleInput = fields.querySelector('[name="source-title"]');
   titleInput.value = title;
@@ -96,6 +97,8 @@ function appendSource({ title = "", url = "", topic = "", claim = "", origin = "
   fields.querySelector('[name="source-topic"]').value = topic;
   fields.querySelector('[name="source-claim"]').value = claim;
   fields.querySelector('[name="source-origin"]').value = origin;
+  fields.querySelector('[name="source-library"]').value = library;
+  if (library) fields.querySelector("legend").textContent = "Source from your Library";
   fields.querySelector("button").addEventListener("click", () => {
     fields.remove();
     refreshTopics();
@@ -125,6 +128,11 @@ async function openProject(id) {
     brainstorm.elements.notes.value = saved?.content.notes ?? "";
     for (const source of saved?.content.sources ?? []) appendSource(source);
     refreshTopics();
+    fillLibraryChoices(document.querySelector("#insert-library"), () => true, item => {
+      brainstormStatus.textContent = "";
+      // A claim is short, and the original keeps the full text.
+      appendSource({ ...item, topic: topicFilter.value, claim: item.detail.slice(0, 240), origin: "builder", library: item.id }).focus();
+    }).catch(failure => { brainstormError.textContent = failure.message; });
   } catch (failure) {
     status.textContent = failure.message;
   }
@@ -146,7 +154,7 @@ brainstorm.addEventListener("submit", async (event) => {
   brainstormError.textContent = "";
   const fields = new FormData(brainstorm);
   const sources = [...sourceList.children].map(group => Object.fromEntries(
-    ["title", "url", "topic", "claim", "origin"].map(name => [
+    ["title", "url", "topic", "claim", "origin", "library"].map(name => [
       name, group.querySelector(`[name="source-${name}"]`).value,
     ]),
   ));
