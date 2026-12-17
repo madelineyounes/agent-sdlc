@@ -95,6 +95,13 @@ class SpecTests(unittest.TestCase):
         decisions = Store(self.db).load_project(PROJECT["id"]).decisions
         self.assertEqual(decisions[0].rationale, self.approval(1)["rationale"])
 
+    def test_startup_does_not_wait_for_a_name_lookup(self):
+        with (
+            patch("socket.getfqdn", side_effect=AssertionError("Looked up a name.")),
+            create_server(self.db, port=0) as server,
+        ):
+            self.assertGreater(server.server_port, 0)
+
     def test_stale_or_incomplete_revisions_cannot_be_approved(self):
         with self.client() as client:
             self.assertEqual(self.request(client, self.draft(criteria=""))[0], 200)

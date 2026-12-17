@@ -1,10 +1,10 @@
 # Quality checks
 
-CI runs on every push, pull requests to `main`, and merge queue checks. The weekly run checks for advisories even when the code stays the same. The `ci-required` check passes only when both Python runners, the repository security job, and CodeQL succeed.
+CI runs on every push, pull requests to `main`, and merge queue checks. The weekly run checks for advisories even when the code stays the same. The `ci-required` check passes only when all three Python runners, the repository security job, and CodeQL succeed.
 
 | Area | Checks |
 | --- | --- |
-| Python on Linux and Windows | Ruff lint and format, unit tests, Bandit, dependency consistency, and pip-audit |
+| Python on Linux, Windows, and macOS | Ruff lint and format, unit tests, Bandit, dependency consistency, and pip-audit |
 | GitHub Actions | actionlint syntax and expression checks, zizmor security checks, and actions pinned by commit SHA |
 | Code scanning | CodeQL analyzes Python and JavaScript and waits for GitHub to process its reports |
 | Board prototype | Node.js checks JavaScript syntax and runs board behavior tests |

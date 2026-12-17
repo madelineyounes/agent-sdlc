@@ -22,6 +22,18 @@ From the repository root, serve the prototype with Python 3.12 and open `http://
 python -m coordinator.server --port 8080
 ```
 
+On a Mac, install Git and Python 3.12 first. This uses [Homebrew](https://brew.sh). You can also install Python 3.12 from [python.org](https://www.python.org/downloads/macos/).
+
+```sh
+xcode-select --install
+brew install python@3.12
+git clone https://github.com/madelineyounes/agent-sdlc.git
+cd agent-sdlc
+python3.12 -m coordinator.server --port 8080
+```
+
+Skip `xcode-select --install` if Git already works. The coordinator needs no other packages. To stop it, press Ctrl+C.
+
 Create a named project and optionally add a repository URL. Refresh the page and reopen the project from **Saved projects**. Project details are stored in the browser.
 
 Save notes and source links in **Brainstorm** before you save a spec draft. Each draft copies the saved sources. To approve a revision, enter a rationale and choose **Approve saved revision**. The coordinator saves spec revisions and approvals in `agent-sdlc.sqlite3`. Pass `--db` to use a different database file.

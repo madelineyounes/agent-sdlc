@@ -5,6 +5,7 @@ from dataclasses import asdict
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
@@ -83,6 +84,13 @@ def _source(value: dict) -> Source:
         _text(value.get("claim", ""), limit=240, required=False),
         origin,
     )
+
+
+class LocalServer(ThreadingHTTPServer):
+    def server_bind(self) -> None:
+        # HTTPServer also looks up the host's name, which can stall startup on macOS.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
@@ -310,7 +318,7 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 tuple(_source(source) for source in body["sources"]),
             )
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    return LocalServer(("127.0.0.1", port), Handler)
 
 
 def main():
