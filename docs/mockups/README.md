@@ -31,6 +31,7 @@ Git keeps the versions, so file names never carry a version number. Edit the scr
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 2.1 | 17 December 2026 | **Ready to merge** shows the caps used by the run beside the acceptance checks. |
 | 2 | 17 December 2026 | Riso print look and new logos. Decisions have no preselected answer. The screens match the product spec. |
 | 1 | 14 December 2026 | First upload, in commit `5a7d0c6`. |
 
