@@ -1,6 +1,6 @@
 # Quality checks
 
-CI runs on every push, pull requests to `main`, and merge queue checks. The weekly run checks for advisories even when the code stays the same. The `ci-required` check passes only when all three Python runners, the repository security job, and CodeQL succeed.
+CI runs on every push, pull requests to `main`, and merge queue checks. The weekly run checks for advisories even when the code stays the same. The `ci-required` check passes only when all three Python runners, the repository security job, and CodeQL succeed. The one exception is a [local macOS pass](#when-github-has-no-mac-available).
 
 | Area | Checks |
 | --- | --- |
@@ -30,6 +30,18 @@ python -m unittest discover -s tests -v
 bandit -r .
 pip-audit --strict -r requirements-ci.txt
 ```
+
+## When GitHub has no Mac available
+
+GitHub cancels the macOS job when no Mac is free. `ci-required` then accepts a `macos-local` status on the same commit. A macOS job that ran and failed still blocks merging.
+
+On a Mac, run the Python checks above on the pushed commit with a clean working tree. If they all pass, record it:
+
+```sh
+gh api "repos/{owner}/{repo}/statuses/$(git rev-parse HEAD)" -f state=success -f context=macos-local -f description="Python checks passed on a local Mac"
+```
+
+If `ci-required` has already failed, rerun that job from Actions after recording the pass.
 
 ## Make CI required on GitHub
 

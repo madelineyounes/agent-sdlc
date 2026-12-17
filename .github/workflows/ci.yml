@@ -111,15 +111,29 @@ jobs:
     timeout-minutes: 5
     needs: [python, repository, codeql]
     if: ${{ always() }}
+    permissions:
+      actions: read
+      statuses: read
     steps:
       - name: Require all jobs to succeed
         env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PYTHON_RESULT: ${{ needs.python.result }}
           REPOSITORY_RESULT: ${{ needs.repository.result }}
           CODEQL_RESULT: ${{ needs.codeql.result }}
         run: |
           printf 'Python: %s\nRepository: %s\nCodeQL: %s\n' "$PYTHON_RESULT" "$REPOSITORY_RESULT" "$CODEQL_RESULT"
-          [[ "$PYTHON_RESULT" == success && "$REPOSITORY_RESULT" == success && "$CODEQL_RESULT" == success ]]
+          [[ "$REPOSITORY_RESULT" == success && "$CODEQL_RESULT" == success ]] || exit 1
+          if [[ "$PYTHON_RESULT" == success ]]; then exit 0; fi
+
+          # A local pass counts only when GitHub never assigned a Mac (runner_id 0), not when the job ran and failed.
+          failed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest" \
+            --jq '.jobs[] | select((.name | startswith("Python (")) and .conclusion != "success") | "\(.name) \(.conclusion) \(.runner_id)"')
+          local_mac=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/status" \
+            --jq '.statuses[] | select(.context == "macos-local") | .state')
+          printf 'Not passed: %s\nmacos-local: %s\n' "$failed" "${local_mac:-none}"
+          [[ "$failed" == "Python (macos-15) cancelled 0" && "$local_mac" == success ]]
 
   codeql:
     name: CodeQL (Python and JavaScript)
