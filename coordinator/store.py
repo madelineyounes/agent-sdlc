@@ -150,6 +150,36 @@ CREATE TABLE handoff_deliveries (
 );
 CREATE INDEX handoff_inbox ON handoff_deliveries (recipient, state)
 """,
+    """
+CREATE TABLE check_results (
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    commit_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    command TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('passed', 'failed')),
+    output TEXT NOT NULL,
+    PRIMARY KEY (project_id, task_id, commit_id, name),
+    FOREIGN KEY (project_id, task_id) REFERENCES spec_tasks (project_id, task_id)
+);
+CREATE TABLE test_changes (
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    commit_id TEXT NOT NULL,
+    baseline TEXT NOT NULL,
+    files TEXT NOT NULL,
+    PRIMARY KEY (project_id, task_id, commit_id),
+    FOREIGN KEY (project_id, task_id) REFERENCES spec_tasks (project_id, task_id)
+);
+CREATE TABLE candidates (
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    commit_id TEXT NOT NULL,
+    launch TEXT NOT NULL,
+    PRIMARY KEY (project_id, task_id),
+    FOREIGN KEY (project_id, task_id) REFERENCES spec_tasks (project_id, task_id)
+)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -219,6 +249,20 @@ class Handoff:
     author: str
     body: str
     evidence: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    name: str
+    command: str
+    status: str
+    output: str = ""
+
+
+@dataclass(frozen=True)
+class Candidate:
+    commit: str
+    launch: str
 
 
 @dataclass(frozen=True)
@@ -1187,6 +1231,108 @@ class Store:
         with self._transaction() as db:
             rows = self._handoffs(db, "handoffs.id = ?", (key,))
             return {recipient: state for _, recipient, state in rows}
+
+    def save_check_result(
+        self, project_id: str, task_id: str, commit: str, result: CheckResult
+    ) -> None:
+        if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit):
+            raise ValueError("Record results against a full Git commit ID.")
+        with self._transaction(write=True) as db:
+            checks = self._required_checks(db, project_id, task_id)
+            if Check(result.name, result.command, True) not in checks:
+                raise ValueError("The task has no approved check like this.")
+            db.execute(
+                "INSERT OR REPLACE INTO check_results VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (project_id, task_id, commit, *asdict(result).values()),
+            )
+
+    def save_test_changes(
+        self,
+        project_id: str,
+        task_id: str,
+        commit: str,
+        baseline: str,
+        files: tuple[str, ...],
+    ) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO test_changes VALUES (?, ?, ?, ?, ?)",
+                (project_id, task_id, commit, baseline, json.dumps(files)),
+            )
+
+    def test_changes(self, project_id: str, task_id: str, commit: str) -> dict | None:
+        """Return the test files a commit changed, or None if nobody compared it."""
+        with self._transaction() as db:
+            row = db.execute(
+                """SELECT baseline, files FROM test_changes
+                   WHERE project_id = ? AND task_id = ? AND commit_id = ?""",
+                (project_id, task_id, commit),
+            ).fetchone()
+            return {"since": row[0], "files": json.loads(row[1])} if row else None
+
+    def check_results(
+        self, project_id: str, task_id: str, commit: str
+    ) -> tuple[CheckResult, ...]:
+        """List each required check. One without current evidence is missing.
+
+        A check the builder has not approved is unapproved, whatever its evidence.
+        """
+        with self._transaction() as db:
+            return self._check_results(db, project_id, task_id, commit)
+
+    def _check_results(
+        self, db: sqlite3.Connection, project_id: str, task_id: str, commit: str
+    ) -> tuple[CheckResult, ...]:
+        rows = db.execute(
+            """SELECT name, command, status, output FROM check_results
+               WHERE project_id = ? AND task_id = ? AND commit_id = ?""",
+            (project_id, task_id, commit),
+        )
+        saved = {(row[0], row[1]): CheckResult(*row) for row in rows}
+        return tuple(
+            saved.get(
+                (check.name, check.command),
+                CheckResult(check.name, check.command, "missing"),
+            )
+            if check.approved
+            else CheckResult(check.name, check.command, "unapproved")
+            for check in self._required_checks(db, project_id, task_id)
+        )
+
+    def _require_passing(
+        self, db: sqlite3.Connection, project_id: str, task_id: str, commit: str
+    ) -> None:
+        results = self._check_results(db, project_id, task_id, commit)
+        if not results:
+            raise ValueError("Add a required check to the task before approval.")
+        blocking = [f"{r.name} ({r.status})" for r in results if r.status != "passed"]
+        if blocking:
+            raise ValueError(f"Required checks block approval: {', '.join(blocking)}.")
+
+    def approve_candidate(
+        self, project_id: str, task_id: str, commit: str, launch: str
+    ) -> None:
+        if not launch.strip():
+            raise ValueError("Enter the command that opens the prototype.")
+        with self._transaction(write=True) as db:
+            self._require_passing(db, project_id, task_id, commit)
+            db.execute(
+                "INSERT OR REPLACE INTO candidates VALUES (?, ?, ?, ?)",
+                (project_id, task_id, commit, launch),
+            )
+
+    def approved_candidate(self, project_id: str, task_id: str) -> Candidate:
+        """Return the approved commit while its required checks still pass."""
+        with self._transaction() as db:
+            row = db.execute(
+                """SELECT commit_id, launch FROM candidates
+                   WHERE project_id = ? AND task_id = ?""",
+                (project_id, task_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Approve a verified candidate first.")
+            self._require_passing(db, project_id, task_id, row[0])
+            return Candidate(*row)
 
     def blockers(self, project_id: str, task_id: str) -> tuple[tuple[str, str], ...]:
         with self._transaction() as db:

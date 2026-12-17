@@ -6,7 +6,7 @@ from pathlib import Path
 from uuid import UUID
 
 
-def _git(repository: Path, *args: str) -> str:
+def git(repository: Path, *args: str) -> str:
     result = subprocess.run(  # nosec B603, B607: Git from PATH runs without a shell.
         ["git", "-c", f"core.hooksPath={os.devnull}", "-C", str(repository), *args],
         capture_output=True,
@@ -27,10 +27,10 @@ def allocate_worktree(
     if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", starting_commit):
         raise ValueError("Select a full Git commit ID for the attempt.")
     repository = repository.resolve(strict=True)
-    if _git(repository, "cat-file", "-t", starting_commit) != "commit":
+    if git(repository, "cat-file", "-t", starting_commit) != "commit":
         raise ValueError("The starting object must be a Git commit.")
     root = root.resolve()
-    source = Path(_git(repository, "rev-parse", "--show-toplevel")).resolve()
+    source = Path(git(repository, "rev-parse", "--show-toplevel")).resolve()
     if root.is_relative_to(source):
         raise ValueError("Use a worktree root outside the source checkout.")
     root.mkdir(parents=True, exist_ok=True)
@@ -40,7 +40,7 @@ def allocate_worktree(
     except FileExistsError as error:
         raise ValueError("This attempt already has a worktree directory.") from error
     try:
-        _git(
+        git(
             repository,
             "worktree",
             "add",
