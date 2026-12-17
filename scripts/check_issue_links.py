@@ -27,10 +27,17 @@ def issue_link_error(body):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Check how a PR relates to GitHub issues.")
+    parser = argparse.ArgumentParser(
+        description="Check how a PR relates to GitHub issues."
+    )
     parser.add_argument("document", type=Path)
     payload = json.loads(parser.parse_args().document.read_bytes())
-    if error := issue_link_error(payload.get("pull_request", payload).get("body")):
+    pull_request = payload.get("pull_request", payload)
+    author = pull_request.get("user") or pull_request.get("author") or {}
+    # Dependabot writes its own descriptions. Events and the gh CLI spell its login differently.
+    if author.get("login") in ("dependabot[bot]", "app/dependabot"):
+        return 0
+    if error := issue_link_error(pull_request.get("body")):
         print(error)
         return 1
     return 0

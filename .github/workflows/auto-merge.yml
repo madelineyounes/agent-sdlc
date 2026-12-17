@@ -45,7 +45,7 @@ jobs:
               if length == 1 then .[0].number else empty end')
           if [[ -z "$pr" ]]; then exit 0; fi
 
-          gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json body > "$RUNNER_TEMP/agent-sdlc-pr.json"
+          gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json author,body > "$RUNNER_TEMP/agent-sdlc-pr.json"
           python3 -m scripts.check_issue_links "$RUNNER_TEMP/agent-sdlc-pr.json"
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$pr/files" --jq '.[].filename')
           gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$HEAD_SHA"

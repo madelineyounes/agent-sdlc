@@ -16,7 +16,7 @@ The current tests verify the design's internal links, the routing example, and t
 
 Ready PRs from branches in this repository are squash-merged after `ci-required` passes for the current head commit. Drafts wait until they are marked ready, which starts a fresh CI run. Fork PRs use manual review and merging. GitHub's branch rules still apply to automatic merges.
 
-The merge workflow runs from the default branch and uses GitHub metadata to resolve the PR and checked commit. It checks the current PR description using the validator from the default branch before merging. Use `Closes #N` for completed issue work, `Refs #N` for partial work, or `No issue:` with a reason. Create issue-backed branches from the issue's **Development** section.
+The merge workflow runs from the default branch and uses GitHub metadata to resolve the PR and checked commit. It checks the current PR description using the validator from the default branch before merging. Use `Closes #N` for completed issue work, `Refs #N` for partial work, or `No issue:` with a reason. Dependabot PRs skip this check. Create issue-backed branches from the issue's **Development** section.
 
 ## Run the Python checks locally
 

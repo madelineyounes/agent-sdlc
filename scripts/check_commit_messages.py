@@ -1,5 +1,5 @@
 import argparse
-import subprocess
+import subprocess  # nosec B404: Runs git only.
 
 
 def problems(message):
@@ -9,7 +9,9 @@ def problems(message):
     if not subject.strip():
         errors.append("add a nonempty commit subject")
     if subject != subject.strip() or len(subject) > 100:
-        errors.append("keep the subject to 100 characters without surrounding whitespace")
+        errors.append(
+            "keep the subject to 100 characters without surrounding whitespace"
+        )
     if subject.startswith(("fixup! ", "squash! ", "amend! ")):
         errors.append("squash fixup commits before merging")
     if len(lines) > 1 and lines[1] != "":
@@ -18,11 +20,13 @@ def problems(message):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Check the subject and body of each new non-merge commit.")
+    parser = argparse.ArgumentParser(
+        description="Check the subject and body of each new non-merge commit."
+    )
     parser.add_argument("base")
     parser.add_argument("head")
     args = parser.parse_args()
-    log = subprocess.check_output(
+    log = subprocess.check_output(  # nosec B603 B607: No shell; CI passes commit ids.
         [
             "git",
             "log",

@@ -39,8 +39,37 @@ class IssueLinkTests(unittest.TestCase):
                 patch("sys.argv", ["check_issue_links", str(document)]),
                 redirect_stdout(io.StringIO()) as output,
             ):
-                document.write_text(json.dumps({"pull_request": {"body": None}}), encoding="utf-8")
+                document.write_text(
+                    json.dumps({"pull_request": {"body": None}}), encoding="utf-8"
+                )
                 self.assertEqual(main(), 1)
                 self.assertIn("Closes #N", output.getvalue())
-                document.write_text(json.dumps({"body": "Closes #66"}), encoding="utf-8")
+                document.write_text(
+                    json.dumps({"body": "Closes #66"}), encoding="utf-8"
+                )
                 self.assertEqual(main(), 0)
+
+    def test_skips_dependabot_but_not_other_authors(self):
+        cases = (
+            (
+                {
+                    "pull_request": {
+                        "body": "Bumps x",
+                        "user": {"login": "dependabot[bot]"},
+                    }
+                },
+                0,
+            ),
+            ({"body": "Bumps x", "author": {"login": "app/dependabot"}}, 0),
+            ({"body": "Bumps x", "author": {"login": "someone"}}, 1),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            document = Path(directory) / "event.json"
+            for payload, expected in cases:
+                with (
+                    self.subTest(payload=payload),
+                    patch("sys.argv", ["check_issue_links", str(document)]),
+                    redirect_stdout(io.StringIO()),
+                ):
+                    document.write_text(json.dumps(payload), encoding="utf-8")
+                    self.assertEqual(main(), expected)
