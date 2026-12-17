@@ -110,6 +110,11 @@ CREATE TABLE IF NOT EXISTS issue_publications (
     FOREIGN KEY (project_id, task_id) REFERENCES spec_tasks (project_id, task_id)
 );
 """,
+    """
+ALTER TABLE spec_tasks ADD COLUMN created_revision INTEGER NOT NULL DEFAULT 0;
+UPDATE spec_tasks SET created_revision = revision;
+ALTER TABLE spec_tasks ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0
+""",
 )
 
 BLOCKERS = """
@@ -190,6 +195,8 @@ class SpecRevision:
 class SpecState:
     latest: SpecRevision | None
     approved: SpecRevision | None
+    # Titles of the tasks that approving the latest draft would carry forward.
+    carries: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -202,6 +209,8 @@ class BoardTask:
     blockers: tuple[tuple[str, str], ...] = ()
     github_links: tuple[GitHubLink, ...] = ()
     issue_draft: IssueDraft | None = None
+    created_revision: int = 0
+    needs_review: bool = False
 
 
 @dataclass(frozen=True)
@@ -287,6 +296,7 @@ class Store:
             (project_id,),
         )
         latest = None
+        carries = ()
         for number, journey, criteria, sources, rationale in revisions:
             revision = SpecRevision(
                 number,
@@ -297,9 +307,18 @@ class Store:
             )
             if latest is None:
                 latest = revision
+                if rationale is None:
+                    tasks = db.execute(
+                        """SELECT title FROM spec_tasks JOIN tasks
+                           ON tasks.project_id = spec_tasks.project_id
+                               AND tasks.id = spec_tasks.task_id
+                           WHERE spec_tasks.project_id = ? ORDER BY title, tasks.id""",
+                        (project_id,),
+                    )
+                    carries = tuple(title for (title,) in tasks)
             if rationale is not None:
-                return SpecState(latest, revision)
-        return SpecState(latest, None)
+                return SpecState(latest, revision, carries)
+        return SpecState(latest, None, carries)
 
     def save_spec(
         self,
@@ -354,7 +373,25 @@ class Store:
                 "INSERT INTO approvals VALUES (?, ?, ?)",
                 (project_id, f"spec:{number}", rationale),
             )
+            # Every revision, so tasks stranded by earlier approvals come back too.
+            db.execute(
+                """UPDATE spec_tasks SET revision = ?, needs_review = 1
+                   WHERE project_id = ?""",
+                (number, project_id),
+            )
             return self._get_spec(db, project_id)
+
+    def confirm_task(self, project_id: str, revision: int, task_id: str) -> None:
+        """Record that the builder reviewed a task carried from an earlier revision."""
+        with self._transaction(write=True) as db:
+            self._require_approved_spec(db, project_id, revision)
+            result = db.execute(
+                """UPDATE spec_tasks SET needs_review = 0
+                   WHERE project_id = ? AND task_id = ? AND revision = ?""",
+                (project_id, task_id, revision),
+            )
+            if result.rowcount == 0:
+                raise ValueError("Choose a task from this spec revision.")
 
     def board_tasks(self, project_id: str, revision: int) -> tuple[BoardTask, ...]:
         with self._transaction() as db:
@@ -616,8 +653,10 @@ class Store:
                     (project_id, task.id, task.title),
                 )
                 db.execute(
-                    "INSERT INTO spec_tasks VALUES (?, ?, ?, ?)",
-                    (project_id, task.id, revision, json.dumps(task.tags)),
+                    """INSERT INTO spec_tasks
+                       (project_id, task_id, revision, created_revision, tags)
+                       VALUES (?, ?, ?, ?, ?)""",
+                    (project_id, task.id, revision, revision, json.dumps(task.tags)),
                 )
             elif task.id not in task_ids:
                 raise ValueError("Choose a task from this spec revision.")
@@ -654,7 +693,7 @@ class Store:
         self, db: sqlite3.Connection, project_id: str, revision: int
     ) -> tuple[BoardTask, ...]:
         rows = db.execute(
-            """SELECT tasks.id, title, tags, done
+            """SELECT tasks.id, title, tags, done, created_revision, needs_review
                FROM spec_tasks JOIN tasks ON tasks.project_id = spec_tasks.project_id
                    AND tasks.id = spec_tasks.task_id
                WHERE spec_tasks.project_id = ? AND revision = ?
@@ -662,7 +701,7 @@ class Store:
             (project_id, revision),
         )
         results = []
-        for key, title, tags, done in rows:
+        for key, title, tags, done, created, review in rows:
             edges = db.execute(
                 """SELECT prerequisite_id FROM task_dependencies
                    WHERE project_id = ? AND task_id = ? ORDER BY prerequisite_id""",
@@ -678,6 +717,8 @@ class Store:
                     self._blockers(db, project_id, key),
                     self._github_links(db, project_id, key),
                     self._issue_draft(db, project_id, key),
+                    created,
+                    bool(review),
                 )
             )
         return tuple(results)
