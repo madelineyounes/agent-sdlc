@@ -289,6 +289,11 @@ def create_server(
             elif body["action"] == "start":
                 task = _project_id(body["id"])
                 attempts.start(project, revision, task, _text(body["runner"], limit=40))
+            elif body["action"] == "answer":
+                key = _project_id(body["attempt"])
+                answer = _text(body["answer"], limit=2_000)
+                reason = _text(body["reason"], limit=4_000)
+                attempts.answer(project, revision, key, answer, reason)
             elif body["action"] == "collect":
                 files = body["files"]
                 if not isinstance(files, list):
@@ -301,7 +306,9 @@ def create_server(
                 commit = _text(body["commit"], limit=64)
                 attempts.publish(project, revision, key, commit)
             else:
-                raise ValueError("Choose checkout, limits, start, collect, or publish.")
+                raise ValueError(
+                    "Choose checkout, limits, start, answer, collect, or publish."
+                )
             return store.board_tasks(project, revision)
 
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:

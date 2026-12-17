@@ -10,7 +10,7 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import suppress
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryFile
 from threading import Event, Thread
@@ -18,7 +18,7 @@ from typing import Protocol
 from uuid import UUID, uuid4
 
 from coordinator.slots import run_in_slot
-from coordinator.store import Store
+from coordinator.store import Question, Store
 from coordinator.worktrees import allocate_worktree
 
 # What any command-line tool needs to find its files, network, and locale.
@@ -132,6 +132,38 @@ class RunnerEvent:
     message: str = ""
     version: int = 1
     usage: Usage | None = None
+    question: Question | None = None
+
+
+QUESTION_FILE = "arachne-question.json"
+
+
+def take_question(worktree: Path) -> Question | None:
+    """Read and remove the question an agent left in place of finished work."""
+    path = worktree / QUESTION_FILE
+    if not path.is_symlink() and not path.exists():
+        return None
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 65_536:
+        raise ValueError("The agent asked a question that could not be read.")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        texts = [data["question"], data["recommendation"]]
+        lists = [data["options"], data.get("evidence", [])]
+        valid = (
+            all(isinstance(values, list) for values in lists)
+            and 1 <= len(lists[0]) <= 4
+            and len(lists[1]) <= 10
+            and all(
+                isinstance(text, str) and 0 < len(text.strip()) <= 2_000
+                for text in [*texts, *lists[0], *lists[1]]
+            )
+        )
+    except (AttributeError, KeyError, TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise ValueError("The agent asked a question that could not be read.")
+    path.unlink()
+    return Question(*texts, *map(tuple, lists))
 
 
 class Session(Protocol):
@@ -185,6 +217,7 @@ class CliSession:
 
     def __init__(self, request: RunRequest, process: subprocess.Popen[str]):
         self.attempt = request.attempt
+        self.worktree = request.worktree
         self.limits = request.limits
         self.process = process
         self.last_output = time.monotonic()
@@ -196,9 +229,19 @@ class CliSession:
         self.stopped = False
 
     def _event(self, kind: str, message: str = "") -> RunnerEvent:
-        ended = kind in ("succeeded", "failed", "stopped")
+        ended = kind in ("succeeded", "failed", "stopped", "needs_input")
         usage = self.usage if ended else None
         return RunnerEvent(kind, self.attempt, self.session, message, usage=usage)
+
+    def _finish(self) -> RunnerEvent:
+        """Report a completed turn as finished work or as a question."""
+        try:
+            question = take_question(self.worktree)
+        except (OSError, ValueError) as error:
+            return self._event("failed", str(error))
+        if question is None:
+            return self._event("succeeded")
+        return replace(self._event("needs_input"), question=question)
 
     def _watch(self, finished: Event) -> None:
         """Stop the process once it runs, or stays quiet, for too long."""
@@ -249,7 +292,7 @@ class CliSession:
             if self.stopped:
                 yield self._event("stopped", self.reason)
             elif self.completed and not self.failed and self.session and not exit_code:
-                yield self._event("succeeded")
+                yield self._finish()
             else:
                 message = (
                     self.reason or "The runner exited without completing the turn."
@@ -562,7 +605,7 @@ def main() -> int:
         request = RunRequest(str(attempt), worktree, brief)
         for event in run_in_slot(Store(options.db), runner, request, options.role):
             print(json.dumps(asdict(event)), flush=True)
-            if event.kind in ("failed", "stopped"):
+            if event.kind in ("failed", "stopped", "needs_input"):
                 return 1
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)

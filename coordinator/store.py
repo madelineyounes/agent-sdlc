@@ -234,6 +234,20 @@ ALTER TABLE attempts ADD COLUMN input_tokens INTEGER;
 ALTER TABLE attempts ADD COLUMN output_tokens INTEGER;
 ALTER TABLE attempts ADD COLUMN retry INTEGER NOT NULL DEFAULT 0
 """,
+    """
+CREATE TABLE attempt_questions (
+    project_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    answered_at TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (project_id, attempt_id),
+    FOREIGN KEY (project_id, attempt_id) REFERENCES attempts (project_id, id)
+);
+ALTER TABLE attempts ADD COLUMN runner_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN continues TEXT NOT NULL DEFAULT ''
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -291,6 +305,26 @@ class RunLimits:
 
 
 @dataclass(frozen=True)
+class Question:
+    """A decision an agent needs from the builder before it can go on."""
+
+    question: str
+    recommendation: str
+    options: tuple[str, ...]
+    evidence: tuple[str, ...] = ()
+    version: int = 1
+
+
+@dataclass(frozen=True)
+class Decided:
+    """A question and, once the builder has decided, the answer and reason."""
+
+    question: Question
+    answer: str = ""
+    reason: str = ""
+
+
+@dataclass(frozen=True)
 class AttemptResult:
     """What an attempt left behind: a candidate, no changes, held files, or an error."""
 
@@ -322,6 +356,10 @@ class Attempt:
     dollars: float | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
+    runner_id: str = ""
+    # The attempt whose worktree and decision this one carries on from.
+    continues: str = ""
+    decision: Decided | None = None
 
 
 @dataclass(frozen=True)
@@ -500,6 +538,9 @@ def _task_state(
         return "Done"
     if status in ("queued", "running"):
         return "In progress"
+    decision = attempts[0].decision if attempts else None
+    if status == "needs_input" and decision and not decision.answer:
+        return "Waiting"
     result = attempts[0].result if attempts else None
     if status == "succeeded" and not (result and result.outcome == "no changes"):
         return "In review"
@@ -1182,12 +1223,18 @@ class Store:
                 )
             if task.needs_review:
                 raise ValueError("Confirm this task against the new spec first.")
+            latest = task.attempts[0] if task.attempts else None
+            if latest and latest.decision and not latest.decision.answer:
+                raise ValueError("Answer this task's question first.")
+            if attempt.continues and (not latest or latest.id != attempt.continues):
+                raise ValueError("Work already went on from this decision.")
             if task.state not in ("Ready", "In review"):
                 raise ValueError(f"This task is already {task.state.lower()}.")
             db.execute(
                 f"""INSERT INTO attempts (project_id, id, task_id, session_id, status,
-                       runner, version, worktree, starting_commit, retry, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
+                       runner, version, worktree, starting_commit, retry,
+                       runner_id, continues, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
                 (
                     project_id,
                     attempt.id,
@@ -1199,6 +1246,8 @@ class Store:
                     attempt.worktree,
                     attempt.starting_commit,
                     attempt.retry,
+                    attempt.runner_id,
+                    attempt.continues,
                 ),
             )
             db.execute(
@@ -1230,6 +1279,12 @@ class Store:
                        AND status IN ('queued', 'running')""",  # nosec B608: Fixed text.
                 (status, event.native_session, project_id, event.attempt),
             )
+            if event.question is not None:
+                db.execute(
+                    """INSERT INTO attempt_questions (project_id, attempt_id, question)
+                       VALUES (?, ?, ?)""",
+                    (project_id, event.attempt, json.dumps(asdict(event.question))),
+                )
             if event.usage is not None:
                 db.execute(
                     """UPDATE attempts
@@ -1246,12 +1301,13 @@ class Store:
         rows = db.execute(
             """SELECT id, task_id, session_id, status, runner, version, worktree,
                    starting_commit, created_at, finished_at,
-                   retry, dollars, input_tokens, output_tokens
+                   retry, dollars, input_tokens, output_tokens, runner_id, continues
                FROM attempts WHERE project_id = ? AND task_id = ? ORDER BY rowid DESC""",
             (project_id, task_id),
         )
         attempts = []
-        for *row, retry, dollars, read, written in rows:
+        for stored in rows:
+            row, extra = stored[:10], stored[10:]
             events = db.execute(
                 """SELECT kind, message, at FROM attempt_events
                    WHERE project_id = ? AND attempt_id = ?
@@ -1266,9 +1322,40 @@ class Store:
             if result:
                 *names, files, note = result
                 result = AttemptResult(*names, tuple(json.loads(files)), note)
-            usage = (retry, dollars, read, written)
-            attempts.append(Attempt(*row, tuple(events)[::-1], result, *usage))
+            decision = Store._decision(db, project_id, row[0])
+            history = tuple(events)[::-1]
+            attempts.append(Attempt(*row, history, result, *extra, decision))
         return tuple(attempts)
+
+    @staticmethod
+    def _decision(
+        db: sqlite3.Connection, project_id: str, attempt: str
+    ) -> Decided | None:
+        row = db.execute(
+            """SELECT question, answer, reason FROM attempt_questions
+               WHERE project_id = ? AND attempt_id = ?""",
+            (project_id, attempt),
+        ).fetchone()
+        if row is None:
+            return None
+        data = json.loads(row[0])
+        for name in ("options", "evidence"):
+            data[name] = tuple(data[name])
+        return Decided(Question(**data), row[1], row[2])
+
+    def answer_question(
+        self, project_id: str, attempt: str, answer: str, reason: str
+    ) -> None:
+        """Save the builder's decision. The first answer stands."""
+        with self._transaction(write=True) as db:
+            result = db.execute(
+                f"""UPDATE attempt_questions
+                    SET answer = ?, reason = ?, answered_at = {NOW}
+                    WHERE project_id = ? AND attempt_id = ? AND answer = ''""",  # nosec B608: Fixed text.
+                (answer, reason, project_id, attempt),
+            )
+            if result.rowcount == 0:
+                raise StaleRevision("This question already has an answer.")
 
     def save_attempt_result(
         self, project_id: str, attempt: str, result: AttemptResult

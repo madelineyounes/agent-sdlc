@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from coordinator.candidates import collect, publish
 from coordinator.runners import (
+    QUESTION_FILE,
     Limits,
     Runner,
     RunnerEvent,
@@ -15,7 +16,14 @@ from coordinator.runners import (
     Session,
 )
 from coordinator.slots import run_in_slot
-from coordinator.store import Attempt, BoardTask, SpecRevision, Store, spec_criteria
+from coordinator.store import (
+    Attempt,
+    BoardTask,
+    Decided,
+    SpecRevision,
+    Store,
+    spec_criteria,
+)
 from coordinator.worktrees import allocate_worktree, git
 
 
@@ -43,6 +51,22 @@ def find_checkout(value: str) -> str:
         raise ValueError("That folder is not a Git checkout.") from error
 
 
+ASK = (
+    "The builder is the person who approved this task. You are not the builder."
+    " If requirements conflict, or leave a choice to the builder, do not decide it."
+    f" Write {QUESTION_FILE} in this directory and end your turn. It holds a JSON object"
+    ' with "question", "recommendation", "options" (one to four short answers, including'
+    ' the one you recommend), and "evidence" (a list of file paths or links).'
+)
+
+
+def decision_text(decision: Decided) -> str:
+    return (
+        f"- Question: {decision.question.question}\n"
+        f"  Answer: {decision.answer}\n  Reason: {decision.reason}"
+    )
+
+
 def task_brief(task: BoardTask, spec: SpecRevision) -> str:
     """Describe one task to a runner using only what the builder approved."""
     criteria = spec_criteria(spec.criteria)
@@ -52,6 +76,11 @@ def task_brief(task: BoardTask, spec: SpecRevision) -> str:
         for check in task.checks
         if check.approved
     ]
+    decisions = [
+        decision_text(attempt.decision)
+        for attempt in reversed(task.attempts)
+        if attempt.decision and attempt.decision.answer
+    ]
     sections = [
         ("Task", [task.title]),
         ("Goal", [task.goal] if task.goal else []),
@@ -59,6 +88,8 @@ def task_brief(task: BoardTask, spec: SpecRevision) -> str:
         ("Checks that will run on your work", checks),
         ("User journey for the whole project", [spec.journey]),
         ("Limits", ["Work only in this directory. Do not push or open pull requests."]),
+        ("If you need a decision", [ASK]),
+        ("Decisions already made", decisions),
     ]
     return "\n\n".join(f"{name}\n" + "\n".join(rows) for name, rows in sections if rows)
 
@@ -99,6 +130,11 @@ class Attempts:
             )
         key = uuid4()
         root = repository.parent / f"{repository.name}-attempts"
+        continues = self._answered(project, revision, task_id)
+        if continues:
+            worktree, starting = Path(continues.worktree), continues.starting_commit
+        else:
+            worktree, starting = root / str(key), git(repository, "rev-parse", "HEAD")
         attempt = Attempt(
             str(key),
             task_id,
@@ -106,28 +142,48 @@ class Attempts:
             "queued",
             runner=info.name,
             version=info.version,
-            worktree=str(root / str(key)),
-            starting_commit=git(repository, "rev-parse", "HEAD"),
+            worktree=str(worktree),
+            starting_commit=starting,
             retry=retry,
+            runner_id=runner_id,
+            continues=continues.id if continues else "",
         )
         # Saved before anything launches, so a crash from here on can be found.
         task, spec = self.store.create_attempt(project, revision, attempt, os.getpid())
         try:
-            worktree = allocate_worktree(repository, root, key, attempt.starting_commit)
+            if continues is None:
+                worktree = allocate_worktree(repository, root, key, starting)
         except (OSError, ValueError) as error:
             self._fail(project, attempt.id, error)
             self.store.release_slot(attempt.id)
             raise
+        brief, resume = task_brief(task, spec), None
+        if continues:
+            same = continues.runner_id == runner_id and info.resume
+            if same and continues.session_id and continues.decision:
+                resume = continues.session_id
+                answer = decision_text(continues.decision)
+                brief = f"The builder decided:\n{answer}\n\nCarry on with the task."
+            else:
+                brief += "\n\nEarlier work on this task is already in this directory."
         request = RunRequest(
             attempt.id,
             worktree,
-            task_brief(task, spec),
+            brief,
             Limits(limits.minutes, limits.quiet_minutes, limits.dollars),
         )
-        args = (project, task_id, runner_id, request, retry)
+        args = (project, task_id, runner_id, request, retry, resume)
         thread = Thread(target=self._run, args=args, daemon=True)
         self.live[thread] = None
         thread.start()
+
+    def _answered(self, project: str, revision: int, key: str) -> Attempt | None:
+        """Find the paused attempt whose answer this task has not used yet."""
+        for task in self.store.board_tasks(project, revision):
+            latest = task.attempts[0] if task.id == key and task.attempts else None
+            if latest and latest.decision and latest.decision.answer:
+                return latest if Path(latest.worktree).is_dir() else None
+        return None
 
     def _find(self, project: str, revision: int, key: str) -> tuple[BoardTask, Attempt]:
         for task in self.store.board_tasks(project, revision):
@@ -135,6 +191,19 @@ class Attempts:
                 if attempt.id == key:
                     return task, attempt
         raise ValueError("Choose an attempt from this board.")
+
+    def answer(
+        self, project: str, revision: int, key: str, answer: str, reason: str
+    ) -> None:
+        """Save a decision first, then carry on from the attempt that asked."""
+        task, attempt = self._find(project, revision, key)
+        self.store.answer_question(project, key, answer, reason)
+        try:
+            self.start(project, revision, task.id, attempt.runner_id)
+        except (OSError, ValueError) as error:
+            raise ValueError(
+                f"Your answer is saved, but work did not restart: {error}"
+            ) from error
 
     def collect(
         self, project: str, revision: int, key: str, allowed: tuple[str, ...] = ()
@@ -180,6 +249,7 @@ class Attempts:
         runner_id: str,
         request: RunRequest,
         retry: int,
+        resume: str | None,
     ) -> None:
         thread = current_thread()
 
@@ -196,6 +266,7 @@ class Attempts:
                 request,
                 "worker",
                 started=started,
+                resume=resume,
             ):
                 failed = event.kind == "failed"
                 if event.kind == "succeeded":

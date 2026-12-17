@@ -55,6 +55,7 @@ def run_in_slot(
     *,
     poll: float = 1,
     started: Callable[[Session], None] | None = None,
+    resume: str | None = None,
 ) -> Iterator[RunnerEvent]:
     """Wait for an execution slot, run the attempt, and free the slot once it stops."""
     attempt = request.attempt
@@ -62,7 +63,7 @@ def run_in_slot(
         time.sleep(poll)
     process = None
     try:
-        session = runner.start(request)
+        session = runner.start(request, resume)
         process = getattr(session, "process", None)
         if process is not None:
             store.record_runner(attempt, process.pid)
