@@ -131,6 +131,25 @@ CREATE TABLE execution_slots (
     runner_pid INTEGER
 )
 """,
+    """
+CREATE TABLE handoffs (
+    position INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
+);
+CREATE TABLE handoff_deliveries (
+    handoff_id TEXT NOT NULL REFERENCES handoffs (id),
+    recipient TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'started', 'acknowledged')),
+    PRIMARY KEY (handoff_id, recipient)
+);
+CREATE INDEX handoff_inbox ON handoff_deliveries (recipient, state)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -190,6 +209,16 @@ class Slot:
     state: str
     owner_pid: int
     runner_pid: int | None
+
+
+@dataclass(frozen=True)
+class Handoff:
+    id: str
+    project_id: str
+    task_id: str
+    author: str
+    body: str
+    evidence: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -1061,6 +1090,103 @@ class Store:
                FROM execution_slots WHERE state <> 'released' ORDER BY position"""
         )
         return tuple(Slot(*row) for row in rows)
+
+    def send_handoff(self, handoff: Handoff, recipients: tuple[str, ...]) -> None:
+        """Store a handoff and its deliveries. Resending the same ID is safe."""
+        if not handoff.body.strip() or not all(map(str.strip, handoff.evidence)):
+            raise ValueError("Enter a handoff message and links to its evidence.")
+        if not handoff.evidence or not recipients:
+            raise ValueError("A handoff needs evidence and at least one recipient.")
+        for recipient in recipients:
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", recipient):
+                raise ValueError(
+                    "Name recipients with lowercase letters, digits, and hyphens."
+                )
+        with self._transaction(write=True) as db:
+            stored = self._handoffs(db, "handoffs.id = ?", (handoff.id,))
+            if stored:
+                sent = {recipient for _, recipient, _ in stored}
+                if stored[0][0] != handoff or sent != set(recipients):
+                    raise ValueError("This handoff ID belongs to another message.")
+                return
+            task = db.execute(
+                "SELECT 1 FROM tasks WHERE project_id = ? AND id = ?",
+                (handoff.project_id, handoff.task_id),
+            ).fetchone()
+            if task is None:
+                raise ValueError("Choose a saved task for the handoff.")
+            db.execute(
+                """INSERT INTO handoffs (id, project_id, task_id, author, body, evidence)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (
+                    handoff.id,
+                    handoff.project_id,
+                    handoff.task_id,
+                    handoff.author,
+                    handoff.body,
+                    json.dumps(handoff.evidence),
+                ),
+            )
+            db.executemany(
+                "INSERT INTO handoff_deliveries VALUES (?, ?, 'pending')",
+                ((handoff.id, recipient) for recipient in dict.fromkeys(recipients)),
+            )
+
+    @staticmethod
+    def _handoffs(
+        db: sqlite3.Connection, where: str, values: tuple[str, ...]
+    ) -> list[tuple[Handoff, str, str]]:
+        rows = db.execute(
+            f"""SELECT id, project_id, task_id, author, body, evidence, recipient, state
+                FROM handoffs JOIN handoff_deliveries ON handoff_id = handoffs.id
+                WHERE {where} ORDER BY position, recipient""",  # nosec B608: Fixed text.
+            values,
+        )
+        return [
+            (Handoff(*row[:5], tuple(json.loads(row[5]))), row[6], row[7])
+            for row in rows
+        ]
+
+    def pending_handoffs(self, recipient: str) -> tuple[tuple[Handoff, str], ...]:
+        """List a recipient's unacknowledged handoffs with their state, oldest first."""
+        where = "recipient = ? AND state <> 'acknowledged'"
+        with self._transaction() as db:
+            rows = self._handoffs(db, where, (recipient,))
+            return tuple((handoff, state) for handoff, _, state in rows)
+
+    def start_handoff(self, key: str, recipient: str) -> bool:
+        """Claim the requested action. Only the first claim returns True."""
+        with self._transaction(write=True) as db:
+            self._require_delivery(db, key, recipient)
+            result = db.execute(
+                """UPDATE handoff_deliveries SET state = 'started'
+                   WHERE handoff_id = ? AND recipient = ? AND state = 'pending'""",
+                (key, recipient),
+            )
+            return result.rowcount == 1
+
+    def acknowledge_handoff(self, key: str, recipient: str) -> None:
+        with self._transaction(write=True) as db:
+            self._require_delivery(db, key, recipient)
+            db.execute(
+                """UPDATE handoff_deliveries SET state = 'acknowledged'
+                   WHERE handoff_id = ? AND recipient = ?""",
+                (key, recipient),
+            )
+
+    @staticmethod
+    def _require_delivery(db: sqlite3.Connection, key: str, recipient: str) -> None:
+        delivery = db.execute(
+            "SELECT 1 FROM handoff_deliveries WHERE handoff_id = ? AND recipient = ?",
+            (key, recipient),
+        ).fetchone()
+        if delivery is None:
+            raise ValueError("This handoff was not addressed to that recipient.")
+
+    def handoff_receipts(self, key: str) -> dict[str, str]:
+        with self._transaction() as db:
+            rows = self._handoffs(db, "handoffs.id = ?", (key,))
+            return {recipient: state for _, recipient, state in rows}
 
     def blockers(self, project_id: str, task_id: str) -> tuple[tuple[str, str], ...]:
         with self._transaction() as db:

@@ -28,6 +28,8 @@ Tasks, decisions, and attempts use separate tables. An approval references the d
 
 SQLite's `user_version` records the schema version. Opening a database applies the missing entries from `MIGRATIONS` in `coordinator/store.py` in one transaction, so a failed upgrade leaves the file as it was. An older coordinator refuses a database from a newer one. To change the schema, append an entry.
 
+Handoffs use the same file. The coordinator stores the message and one delivery per recipient in a transaction, then writes each recipient's pending messages to `agent-sdlc-inboxes/<recipient>.json`. Those files are a cache. Delete them and `python -m coordinator.handoffs inbox <recipient>` writes them again. A recipient runs `start` before acting and `ack` when finished. After a restart, a message marked `started` tells the recipient to check the evidence before repeating anything. This covers local delivery without Redis.
+
 The Neo4j proposal below represents dependencies as graph relationships and uses transactions for durable writes. SQLite covers the pilot's direct blocker and release queries with joins and needs no database service. If the coordinator later needs a shared database across hosts, or deeper graph queries become a bottleneck, benchmark the same restart and dependency fixture in Neo4j. To migrate, preserve project, task, decision, revision, and attempt IDs. Compare recovered records and query results before switching the coordinator's write path. [Neo4j transactions](https://neo4j.com/docs/operations-manual/current/database-internals/concurrent-data-access/)
 
 ### Graph and cache proposal
