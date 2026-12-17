@@ -22,6 +22,15 @@ def git(repository: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
+def contains(repository: Path, commit: str, ancestor: str) -> bool:
+    """Tell whether a commit's history includes another commit."""
+    try:
+        git(repository, "merge-base", "--is-ancestor", ancestor, commit)
+    except ValueError:
+        return False
+    return True
+
+
 def changed_files(repository: Path, baseline: str, commit: str) -> tuple[str, ...]:
     """List what changed between two commits, such as "added app.py"."""
     words = {"A": "added", "D": "deleted"}

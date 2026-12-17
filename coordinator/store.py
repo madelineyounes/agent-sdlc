@@ -248,6 +248,18 @@ CREATE TABLE attempt_questions (
 ALTER TABLE attempts ADD COLUMN runner_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE attempts ADD COLUMN continues TEXT NOT NULL DEFAULT ''
 """,
+    """
+CREATE TABLE integration_problems (
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    commit_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('conflict', 'checks')),
+    tasks TEXT NOT NULL,
+    details TEXT NOT NULL,
+    PRIMARY KEY (project_id, task_id),
+    FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
+)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -440,6 +452,17 @@ class Check:
 
 
 @dataclass(frozen=True)
+class IntegrationProblem:
+    """Why an approved commit could not join the integration branch."""
+
+    commit: str
+    kind: str
+    tasks: tuple[str, ...]
+    # Conflicting files, or the checks that failed on the combined commit.
+    details: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class BoardTask:
     id: str
     title: str
@@ -457,6 +480,7 @@ class BoardTask:
     done_by: str = ""
     attempts: tuple[Attempt, ...] = ()
     state: str = "Ready"
+    problem: IntegrationProblem | None = None
 
 
 @dataclass(frozen=True)
@@ -1121,6 +1145,7 @@ class Store:
                     by,
                     attempts,
                     _task_state(bool(done), blockers, attempts),
+                    self._integration_problem(db, project_id, key),
                 )
             )
         return tuple(results)
@@ -1679,6 +1704,52 @@ class Store:
         if blocking:
             raise ValueError(f"Required checks block approval: {', '.join(blocking)}.")
 
+    @staticmethod
+    def _integration_problem(
+        db: sqlite3.Connection, project_id: str, task_id: str
+    ) -> IntegrationProblem | None:
+        row = db.execute(
+            """SELECT commit_id, kind, tasks, details FROM integration_problems
+               WHERE project_id = ? AND task_id = ?""",
+            (project_id, task_id),
+        ).fetchone()
+        if row is None:
+            return None
+        commit, kind, tasks, details = row
+        return IntegrationProblem(
+            commit, kind, tuple(json.loads(tasks)), tuple(json.loads(details))
+        )
+
+    def save_integration_problem(
+        self, project_id: str, task_id: str, problem: IntegrationProblem
+    ) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO integration_problems VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    project_id,
+                    task_id,
+                    problem.commit,
+                    problem.kind,
+                    json.dumps(problem.tasks),
+                    json.dumps(problem.details),
+                ),
+            )
+
+    def require_passing(self, project_id: str, task_id: str, commit: str) -> None:
+        """Refuse a commit whose required checks have not all passed."""
+        with self._transaction() as db:
+            self._require_passing(db, project_id, task_id, commit)
+
+    def approved_commits(self, project_id: str) -> dict[str, str]:
+        with self._transaction() as db:
+            return dict(
+                db.execute(
+                    "SELECT task_id, commit_id FROM candidates WHERE project_id = ?",
+                    (project_id,),
+                )
+            )
+
     def approve_candidate(
         self, project_id: str, task_id: str, commit: str, launch: str
     ) -> None:
@@ -1689,6 +1760,11 @@ class Store:
             db.execute(
                 "INSERT OR REPLACE INTO candidates VALUES (?, ?, ?, ?)",
                 (project_id, task_id, commit, launch),
+            )
+            db.execute(
+                """DELETE FROM integration_problems
+                   WHERE project_id = ? AND task_id = ?""",
+                (project_id, task_id),
             )
             db.execute(
                 """UPDATE tasks SET done = 1, done_by = 'evidence'

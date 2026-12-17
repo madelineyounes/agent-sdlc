@@ -70,6 +70,8 @@ A card moves to **In review** when its attempt leaves changes to look at, and to
 
 Verify a commit from the command line. The project ID is in the workspace URL, and `tasks` lists task IDs. `run` checks out the exact commit, runs the task's approved checks, and saves the results. It also lists the test files that changed since the starting commit, so you can see whether a test was weakened. Record a check without a command with `review`. `approve` refuses a commit with a failed, missing, or unapproved check, and `launch` checks out the approved commit and prints the command that opens it.
 
+Approved work is combined on a local branch named `arachne/integration-` plus the start of the project ID. `approve` merges the exact commit there and runs the commands for every included task again on the result. If that fails or the merge conflicts, the branch and the task stay as they were, and **Needs you** lists the tasks and the files or checks. A task that depends on approved work starts from the combined commit. Approving never changes `main` or anything on GitHub. Merge the pull request there when you are ready.
+
 ```sh
 python -m coordinator.verification --project <project-id> tasks
 python -m coordinator.verification --project <project-id> run <task-id> <commit> --baseline <starting-commit> --worktree-root ../arachne-checks

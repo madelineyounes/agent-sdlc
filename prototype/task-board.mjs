@@ -307,6 +307,23 @@ export function setupTaskBoard(project) {
     return form;
   }
 
+  function problemCard({ title, problem }) {
+    const others = tasks.filter(({ id }) => problem.tasks.includes(id)).map(task => task.title);
+    const card = element("article", null, "issue-card");
+    const list = element("ul");
+    list.append(...problem.details.map(detail => element("li", detail)));
+    const between = others.length ? others.join(", ") : "the latest approved work";
+    card.append(
+      element("h4", problem.kind === "conflict"
+        ? `${title} conflicts with ${between}`
+        : `${title} fails checks when combined with ${between}`),
+      element("p", problem.kind === "conflict" ? "Files changed by both:" : "Failed checks:"),
+      list,
+      element("small", `Commit ${problem.commit.slice(0, 12)} was not added, and the integration branch is unchanged. Start the task again to redo it on top of the approved work.`),
+    );
+    return card;
+  }
+
   // Keep the forms that are still open, so a refresh does not clear an answer.
   function renderNeeds() {
     const asking = tasks.filter(({ state, attempts: [latest] }) =>
@@ -320,7 +337,12 @@ export function setupTaskBoard(project) {
       form.querySelector(".waiting-tasks").textContent = `Waiting: ${[task.title, ...waiting].join(", ")}`;
     }
     for (const form of open.values()) form.remove();
-    needs.hidden = !asking.length;
+    for (const card of needs.querySelectorAll("article")) card.remove();
+    const blocked = tasks.filter(({ done, problem, attempts: [latest] }) =>
+      problem && !done && !active.includes(latest?.status)
+      && (!latest?.result?.commit || latest.result.commit === problem.commit));
+    needs.append(...blocked.map(problemCard));
+    needs.hidden = !asking.length && !blocked.length;
   }
 
   function renderViews() {
