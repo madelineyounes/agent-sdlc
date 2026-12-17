@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import shutil
+import signal
 import subprocess  # nosec B404: The adapter launches the configured local executable.
 import sys
 from collections.abc import Iterator
@@ -151,22 +152,37 @@ class ScriptedRunner:
         return ScriptedSession(request.attempt, session)
 
 
-class CodexSession:
+class CliSession:
+    """Read one CLI process as events. Subclasses translate its JSON lines."""
+
     def __init__(self, attempt: str, process: subprocess.Popen[str]):
         self.attempt = attempt
         self.process = process
         self.session: str | None = None
+        self.completed = False
+        self.failed = False
+        self.stopped = False
 
     def _event(self, kind: str, message: str = "") -> RunnerEvent:
         return RunnerEvent(kind, self.attempt, self.session, message)
+
+    def _translate(self, data: dict) -> Iterator[RunnerEvent]:
+        raise NotImplementedError
+
+    def _start_session(self, value: object) -> Iterator[RunnerEvent]:
+        if self.session is not None:
+            return
+        try:
+            self.session = str(UUID(value))
+        except (AttributeError, TypeError, ValueError):
+            return
+        yield self._event("started")
 
     def events(self) -> Iterator[RunnerEvent]:
         process = self.process
         stream = process.stdout
         if stream is None:
-            raise RuntimeError("Codex output was not connected.")
-        completed = False
-        failed = False
+            raise RuntimeError("Runner output was not connected.")
         try:
             with stream as output:
                 for line in output:
@@ -174,36 +190,89 @@ class CodexSession:
                         data = json.loads(line)
                     except ValueError:
                         continue
-                    if not isinstance(data, dict):
-                        continue
-                    kind = data.get("type")
-                    if kind == "thread.started" and self.session is None:
-                        try:
-                            self.session = str(UUID(data["thread_id"]))
-                        except (AttributeError, KeyError, TypeError, ValueError):
-                            continue
-                        yield self._event("started")
-                    elif kind == "item.completed" and self.session:
-                        yield self._event("progress", "Codex completed a step.")
-                    elif kind == "turn.completed":
-                        completed = True
-                    elif kind == "turn.failed":
-                        failed = True
+                    if isinstance(data, dict):
+                        yield from self._translate(data)
             exit_code = process.wait()
-            if completed and not failed and self.session and exit_code == 0:
+            if self.stopped:
+                yield self._event("stopped")
+            elif self.completed and not self.failed and self.session and not exit_code:
                 yield self._event("succeeded")
             else:
-                yield self._event("failed", "Codex exited without completing the turn.")
+                message = "The runner exited without completing the turn."
+                yield self._event("failed", message)
         finally:
-            if process.poll() is None:
-                with suppress(ProcessLookupError):
-                    process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    with suppress(ProcessLookupError):
-                        process.kill()
-                    process.wait()
+            self._terminate()
+
+    def _signal(self, name: str) -> None:
+        with suppress(ProcessLookupError, PermissionError):
+            if sys.platform == "win32":
+                self.process.terminate()
+            else:
+                os.killpg(self.process.pid, getattr(signal, name))
+
+    def _terminate(self) -> None:
+        """Stop the runner and, outside Windows, the commands it started."""
+        if self.process.poll() is not None:
+            return
+        self._signal("SIGTERM")
+        try:
+            self.process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        self._signal("SIGKILL")
+        self.process.wait()
+
+    def stop(self) -> None:
+        raise ValueError("Stopping this live session has not been verified.")
+
+
+def _launch(
+    args: list[str], request: RunRequest, names: tuple[str, ...]
+) -> subprocess.Popen[str]:
+    directory = request.directory()
+    with TemporaryFile() as prompt:
+        prompt.write(request.brief.encode())
+        prompt.seek(0)
+        return subprocess.Popen(  # nosec B603: No shell; brief goes through stdin.
+            args,
+            cwd=directory,
+            env=runner_environment(*names),
+            stdin=prompt,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            start_new_session=True,
+        )
+
+
+def _version(command: tuple[str, ...], names: tuple[str, ...]) -> str | None:
+    try:
+        result = subprocess.run(  # nosec B603: An argv-only version probe.
+            [*command, "--version"],
+            env=runner_environment(*names),
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip()[:100]
+
+
+class CodexSession(CliSession):
+    def _translate(self, data: dict) -> Iterator[RunnerEvent]:
+        kind = data.get("type")
+        if kind == "thread.started":
+            yield from self._start_session(data.get("thread_id"))
+        elif kind == "item.completed" and self.session:
+            yield self._event("progress", "Codex completed a step.")
+        elif kind == "turn.completed":
+            self.completed = True
+        elif kind == "turn.failed":
+            self.failed = True
 
     def stop(self) -> None:
         raise ValueError("Stopping a live Codex session has not been verified.")
@@ -223,22 +292,14 @@ class CodexRunner:
             return RunnerInfo(
                 "Codex", "", False, detail="Install the native Codex CLI."
             )
-        try:
-            result = subprocess.run(  # nosec B603: An argv-only version probe.
-                [*self.command, "--version"],
-                env=runner_environment(*self.environment),
-                capture_output=True,
-                text=True,
-                timeout=3,
-                check=True,
-            )
-        except (OSError, subprocess.SubprocessError):
+        version = _version(self.command, self.environment)
+        if version is None:
             return RunnerInfo(
                 "Codex", "", False, detail="Could not query the Codex CLI."
             )
         return RunnerInfo(
             "Codex",
-            result.stdout.strip()[:100],
+            version,
             True,
             detail="CLI detected. A live run requires configured Codex authentication.",
         )
@@ -248,7 +309,6 @@ class CodexRunner:
             raise ValueError("Resuming a live Codex session has not been verified.")
         if not self.command:
             raise ValueError("Install the native Codex CLI or supply its executable.")
-        directory = request.directory()
         args = [
             *self.command,
             "-a",
@@ -259,28 +319,97 @@ class CodexRunner:
             "workspace-write",
             "-",
         ]
-        with TemporaryFile() as prompt:
-            prompt.write(request.brief.encode())
-            prompt.seek(0)
-            process = subprocess.Popen(  # nosec B603: No shell; brief goes through stdin.
-                args,
-                cwd=directory,
-                env=runner_environment(*self.environment),
-                stdin=prompt,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
+        return CodexSession(request.attempt, _launch(args, request, self.environment))
+
+
+class ClaudeCodeSession(CliSession):
+    def __init__(self, attempt: str, process: subprocess.Popen[str], can_stop: bool):
+        super().__init__(attempt, process)
+        self.can_stop = can_stop
+
+    def _translate(self, data: dict) -> Iterator[RunnerEvent]:
+        kind = data.get("type")
+        if kind == "system" and data.get("subtype") == "init":
+            yield from self._start_session(data.get("session_id"))
+        elif kind == "assistant" and self.session:
+            yield self._event("progress", "Claude Code completed a step.")
+        elif kind == "result":
+            succeeded = data.get("subtype") == "success" and not data.get("is_error")
+            self.completed = succeeded
+            self.failed = not succeeded
+
+    def stop(self) -> None:
+        if not self.can_stop:
+            raise ValueError("Stopping is not verified for this Claude Code install.")
+        if self.process.poll() is None:
+            self.stopped = True
+            self._terminate()
+
+
+class ClaudeCodeRunner:
+    environment = (
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_MODEL",
+    )
+
+    def __init__(self, command: tuple[str, ...] | None = None):
+        executable = shutil.which("claude.exe" if sys.platform == "win32" else "claude")
+        self.command = (
+            command if command is not None else ((executable,) if executable else ())
+        )
+
+    def describe(self) -> RunnerInfo:
+        if not self.command:
+            return RunnerInfo(
+                "Claude Code", "", False, detail="Install the Claude Code CLI."
             )
-        return CodexSession(request.attempt, process)
+        version = _version(self.command, self.environment)
+        if version is None:
+            return RunnerInfo(
+                "Claude Code", "", False, detail="Could not query the Claude Code CLI."
+            )
+        # Resume and stop were exercised against a live 2.1 CLI on macOS only.
+        verified = sys.platform == "darwin" and version.startswith("2.1.")
+        detail = "CLI detected. A live run requires Claude Code authentication."
+        if not verified:
+            detail += " Resume and stop are verified only for 2.1 on macOS."
+        return RunnerInfo("Claude Code", version, True, verified, verified, detail)
+
+    def start(
+        self, request: RunRequest, resume: str | None = None
+    ) -> ClaudeCodeSession:
+        info = self.describe()
+        if not info.available:
+            raise ValueError(info.detail)
+        args = [
+            *self.command,
+            "--print",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--permission-mode",
+            "acceptEdits",
+        ]
+        if resume is not None:
+            if not info.resume:
+                raise ValueError(
+                    "Resuming is not verified for this Claude Code install."
+                )
+            args += ["--resume", str(UUID(resume))]
+        return ClaudeCodeSession(
+            request.attempt, _launch(args, request, self.environment), info.stop
+        )
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Observe a coding runner in a worktree."
     )
-    parser.add_argument("runner", choices=("scripted", "codex"))
+    parser.add_argument("runner", choices=("scripted", "codex", "claude"))
     parser.add_argument("worktree", type=Path)
     parser.add_argument("--codex-executable", type=Path)
     parser.add_argument("--starting-commit", help="Full commit ID for a new worktree.")
@@ -293,6 +422,8 @@ def main() -> int:
     runner: Runner
     if options.runner == "scripted":
         runner = ScriptedRunner()
+    elif options.runner == "claude":
+        runner = ClaudeCodeRunner()
     else:
         executable = options.codex_executable
         if (

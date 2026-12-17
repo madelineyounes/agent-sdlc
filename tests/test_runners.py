@@ -1,10 +1,13 @@
+import os
 import sys
+import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from coordinator.runners import (
+    ClaudeCodeRunner,
     CodexRunner,
     RunRequest,
     ScriptedRunner,
@@ -36,6 +39,39 @@ print(json.dumps({"type": "turn.completed"}))
 sys.exit(int(Path("exit.txt").read_text(encoding="utf-8")))
 """
 
+CLAUDE_FIXTURE = """\
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+if {"OPENAI_API_KEY", "AGENT_SDLC_GITHUB_TOKEN"} & set(os.environ):
+    sys.exit(4)
+if sys.argv[1:] == ["--version"]:
+    print("2.1.0 (Claude Code)")
+    sys.exit(0)
+flags = ["--print", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits"]
+session = "b1953cca-a75c-4bbb-b2d7-617633864639"
+if sys.argv[1:] not in (flags, [*flags, "--resume", session]):
+    sys.exit(2)
+if sys.stdin.read() != Path("brief.txt").read_text(encoding="utf-8"):
+    sys.exit(3)
+def emit(**event):
+    print(json.dumps({"session_id": session, **event}), flush=True)
+emit(type="system", subtype="init")
+if Path("hang.txt").exists():
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    Path("child.txt").write_text(str(child.pid), encoding="utf-8")
+    emit(type="assistant", message={"content": "private contents"})
+    time.sleep(60)
+emit(type="rate_limit_event")
+emit(type="assistant", message={"content": "private contents"})
+failed = Path("exit.txt").read_text(encoding="utf-8") != "0"
+emit(type="result", subtype="success", is_error=failed, result="private contents")
+"""
+
 
 class RunnerTests(unittest.TestCase):
     def setUp(self):
@@ -51,9 +87,12 @@ class RunnerTests(unittest.TestCase):
         self.request = RunRequest("attempt-1", worktree, brief)
         self.scripted = ScriptedRunner()
         self.codex = CodexRunner((sys.executable, str(fixture)))
+        claude_fixture = root / "claude_fixture.py"
+        claude_fixture.write_text(CLAUDE_FIXTURE, encoding="utf-8")
+        self.claude = ClaudeCodeRunner((sys.executable, str(claude_fixture)))
 
     def test_lifecycle_contract(self):
-        for runner in (self.scripted, self.codex):
+        for runner in (self.scripted, self.codex, self.claude):
             with self.subTest(runner=runner.describe().name):
                 self.assertTrue(runner.describe().available)
                 events = list(runner.start(self.request).events())
@@ -76,9 +115,10 @@ class RunnerTests(unittest.TestCase):
         with patch.dict("os.environ", {**coordinator, "CODEX_HOME": str(login)}):
             self.assertNotIn("CODEX_API_KEY", runner_environment())
             self.assertIn("CODEX_API_KEY", runner_environment(*CodexRunner.environment))
-            self.assertTrue(self.codex.describe().available)
-            events = list(self.codex.start(self.request).events())
-        self.assertEqual(events[-1].kind, "succeeded")
+            for runner in (self.codex, self.claude):
+                self.assertTrue(runner.describe().available)
+                events = list(runner.start(self.request).events())
+                self.assertEqual(events[-1].kind, "succeeded")
         found = (login / "found.txt").read_text(encoding="utf-8")
         self.assertEqual(found.splitlines(), [str(Path.home()), str(login)])
 
@@ -111,3 +151,37 @@ class RunnerTests(unittest.TestCase):
         events = list(session.events())
         self.assertEqual(events[0].native_session, SESSION_ID)
         self.assertEqual(events[-1].kind, "failed")
+
+    @unittest.skipIf(sys.platform == "win32", "Claude Code stop uses process groups")
+    def test_claude_stops_its_commands_and_resumes_on_a_verified_install(self):
+        hang = self.request.worktree / "hang.txt"
+        hang.touch()
+        with patch("sys.platform", "darwin"):
+            session = self.claude.start(self.request)
+            stream = session.events()
+            self.assertEqual(next(stream).kind, "started")
+            self.assertEqual(next(stream).kind, "progress")
+            session.stop()
+            self.assertEqual([event.kind for event in stream], ["stopped"])
+            child = int((self.request.worktree / "child.txt").read_text())
+            deadline = time.monotonic() + 10
+            with self.assertRaises(ProcessLookupError):
+                while time.monotonic() < deadline:
+                    os.kill(child, 0)
+                    time.sleep(0.05)
+            hang.unlink()
+            events = list(self.claude.start(self.request, resume=SESSION_ID).events())
+            self.assertEqual(events[0].native_session, SESSION_ID)
+            self.assertEqual(events[-1].kind, "succeeded")
+
+    def test_claude_reports_failure_and_withholds_unverified_controls(self):
+        self.exit_code.write_text("1", encoding="utf-8")
+        with patch("sys.platform", "unverified"):
+            info = self.claude.describe()
+            self.assertFalse(info.stop or info.resume)
+            with self.assertRaisesRegex(ValueError, "Resuming"):
+                self.claude.start(self.request, resume=SESSION_ID)
+            session = self.claude.start(self.request)
+            with self.assertRaisesRegex(ValueError, "Stopping"):
+                session.stop()
+        self.assertEqual(list(session.events())[-1].kind, "failed")
