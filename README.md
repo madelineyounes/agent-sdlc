@@ -58,6 +58,8 @@ Open a task or enter a new task title, then choose **Enhance**. The coordinator 
 
 To run a task, enter the full path of a local Git checkout under **Run tasks**. It must be inside your home folder. For another place, start the server with `--checkouts` and that folder. Then choose a runner, and select **Start** on a ready card. Arachne saves the attempt, creates a worktree in a folder beside the checkout, and shows progress on the card. History survives a reload or restart. The scripted runner makes no changes, so use it to try the flow. Claude Code and Codex run as you, edit files in the worktree, and use your account. Stopping the coordinator with Ctrl+C also stops running attempts.
 
+Each attempt stops after 60 minutes, or 15 minutes without output. Change these under **Limits for each attempt**, where you can also set a spend limit and automatic retries. Only Claude Code supports a spend limit. The card says which limit was reached, and the worktree is kept. Cost and tokens show as unknown when the runner does not report them.
+
 When an attempt succeeds, Arachne commits its changes to a branch named after the task and lists the changed files. It never pushes by itself. If a new file's name looks like a secret, such as `.env`, it stops and asks first. Choose **Push and open draft PR** to publish the branch. That needs `AGENT_SDLC_GITHUB_TOKEN` with Pull requests write access, and your own Git login for the push.
 
 A card moves to **In review** when its attempt leaves changes to look at, and to **Done** when you approve a verified commit. Marking it done yourself is recorded as your decision.

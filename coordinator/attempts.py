@@ -7,7 +7,13 @@ from threading import Thread, current_thread
 from uuid import uuid4
 
 from coordinator.candidates import collect, publish
-from coordinator.runners import Runner, RunnerEvent, RunRequest, Session
+from coordinator.runners import (
+    Limits,
+    Runner,
+    RunnerEvent,
+    RunRequest,
+    Session,
+)
 from coordinator.slots import run_in_slot
 from coordinator.store import Attempt, BoardTask, SpecRevision, Store, spec_criteria
 from coordinator.worktrees import allocate_worktree, git
@@ -66,7 +72,15 @@ class Attempts:
         self.closing = False
         self.live: dict[Thread, Session | None] = {}
 
-    def start(self, project: str, revision: int, task_id: str, runner_id: str) -> None:
+    def start(
+        self,
+        project: str,
+        revision: int,
+        task_id: str,
+        runner_id: str,
+        *,
+        retry: int = 0,
+    ) -> None:
         runner = self.runners.get(runner_id)
         if runner is None:
             raise ValueError("Choose a listed runner.")
@@ -77,6 +91,12 @@ class Attempts:
         info = runner.describe()
         if not info.available:
             raise ValueError(info.detail)
+        limits = self.store.run_limits(project)
+        if limits.dollars and not info.spend_limit:
+            raise ValueError(
+                f"{info.name} does not support a spend limit. Set it to 0 or choose"
+                " another runner."
+            )
         key = uuid4()
         root = repository.parent / f"{repository.name}-attempts"
         attempt = Attempt(
@@ -88,6 +108,7 @@ class Attempts:
             version=info.version,
             worktree=str(root / str(key)),
             starting_commit=git(repository, "rev-parse", "HEAD"),
+            retry=retry,
         )
         # Saved before anything launches, so a crash from here on can be found.
         task, spec = self.store.create_attempt(project, revision, attempt, os.getpid())
@@ -97,8 +118,14 @@ class Attempts:
             self._fail(project, attempt.id, error)
             self.store.release_slot(attempt.id)
             raise
-        request = RunRequest(attempt.id, worktree, task_brief(task, spec))
-        thread = Thread(target=self._run, args=(project, runner, request), daemon=True)
+        request = RunRequest(
+            attempt.id,
+            worktree,
+            task_brief(task, spec),
+            Limits(limits.minutes, limits.quiet_minutes, limits.dollars),
+        )
+        args = (project, task_id, runner_id, request, retry)
+        thread = Thread(target=self._run, args=args, daemon=True)
         self.live[thread] = None
         thread.start()
 
@@ -137,7 +164,23 @@ class Attempts:
             task, attempt = self._find(project, approved.number, key)
             self.store.save_attempt_result(project, key, collect(task, attempt))
 
-    def _run(self, project: str, runner: Runner, request: RunRequest) -> None:
+    def _retry(self, project: str, task: str, runner: str, retry: int) -> None:
+        """Try a failed task again, up to the limit the builder set."""
+        approved = self.store.get_spec(project).approved
+        if self.closing or approved is None:
+            return
+        if retry < self.store.run_limits(project).retries:
+            with suppress(OSError, ValueError):
+                self.start(project, approved.number, task, runner, retry=retry + 1)
+
+    def _run(
+        self,
+        project: str,
+        task_id: str,
+        runner_id: str,
+        request: RunRequest,
+        retry: int,
+    ) -> None:
         thread = current_thread()
 
         def started(session: Session) -> None:
@@ -145,17 +188,27 @@ class Attempts:
             if self.closing:
                 session.close()
 
+        failed = False
         try:
             for event in run_in_slot(
-                self.store, runner, request, "worker", started=started
+                self.store,
+                self.runners[runner_id],
+                request,
+                "worker",
+                started=started,
             ):
+                failed = event.kind == "failed"
                 if event.kind == "succeeded":
                     self._collect_finished(project, request.attempt)
                 self.store.record_event(project, event)
         except Exception as error:  # noqa: BLE001 - A thread has no caller to tell.
             self._fail(project, request.attempt, error)
+        self.live[thread] = None
+        try:
+            if failed:
+                self._retry(project, task_id, runner_id, retry)
         finally:
-            self.live.pop(thread, None)
+            del self.live[thread]
 
     def _fail(self, project: str, attempt: str, error: Exception) -> None:
         self.store.record_event(

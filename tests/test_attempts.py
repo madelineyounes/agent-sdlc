@@ -14,6 +14,7 @@ from coordinator.store import (
     Check,
     CheckResult,
     Project,
+    RunLimits,
     Store,
 )
 
@@ -122,6 +123,29 @@ class AttemptTests(unittest.TestCase):
         self.assertEqual(self.wait_for("stopped").events[-1][0], "stopped")
         self.assertEqual(self.store.active_slots(), ())
         self.assertEqual(self.task("first").state, "Ready")
+
+    def test_a_failed_attempt_is_retried_only_up_to_the_limit(self):
+        fixture = self.root / "failing.py"
+        fixture.write_text("import sys; print('v1'); sys.exit(len(sys.argv) > 2)")
+        runner = CodexRunner((sys.executable, str(fixture)))
+        self.attempts.runners["failing"] = runner
+        self.store.save_run_limits("p", RunLimits(retries=2))
+        self.attempts.start("p", 1, "first", "failing")
+        for _ in range(200):
+            attempts = self.task("first").attempts
+            if attempts[0].retry == 2 and not self.attempts.live:
+                break
+            time.sleep(0.05)
+        self.assertEqual([attempt.retry for attempt in attempts], [2, 1, 0])
+        self.assertEqual({attempt.status for attempt in attempts}, {"failed"})
+        self.assertTrue(all(Path(attempt.worktree).is_dir() for attempt in attempts))
+        self.assertIsNone(attempts[0].dollars)
+
+    def test_a_spend_limit_needs_a_runner_that_supports_one(self):
+        self.store.save_run_limits("p", RunLimits(dollars=1))
+        with self.assertRaisesRegex(ValueError, "does not support a spend limit"):
+            self.attempts.start("p", 1, "first", "waiting")
+        self.assertEqual(self.task("first").attempts, ())
 
     def test_a_crash_before_launch_leaves_an_attempt_that_is_found(self):
         attempt = Attempt("a", "first", "", "queued")
