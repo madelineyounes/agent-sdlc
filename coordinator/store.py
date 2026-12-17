@@ -221,6 +221,19 @@ CREATE TABLE attempt_results (
     FOREIGN KEY (project_id, attempt_id) REFERENCES attempts (project_id, id)
 )
 """,
+    """
+CREATE TABLE run_limits (
+    project_id TEXT PRIMARY KEY NOT NULL REFERENCES projects (id),
+    minutes REAL NOT NULL,
+    quiet_minutes REAL NOT NULL,
+    dollars REAL NOT NULL,
+    retries INTEGER NOT NULL
+);
+ALTER TABLE attempts ADD COLUMN dollars REAL;
+ALTER TABLE attempts ADD COLUMN input_tokens INTEGER;
+ALTER TABLE attempts ADD COLUMN output_tokens INTEGER;
+ALTER TABLE attempts ADD COLUMN retry INTEGER NOT NULL DEFAULT 0
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -268,6 +281,16 @@ class Decision:
 
 
 @dataclass(frozen=True)
+class RunLimits:
+    """A project's limits for each attempt, and how often a failure is retried."""
+
+    minutes: float = 60
+    quiet_minutes: float = 15
+    dollars: float = 0
+    retries: int = 0
+
+
+@dataclass(frozen=True)
 class AttemptResult:
     """What an attempt left behind: a candidate, no changes, held files, or an error."""
 
@@ -293,6 +316,12 @@ class Attempt:
     # Kind, message, and time of the most recent events, oldest first.
     events: tuple[tuple[str, str, str], ...] = ()
     result: AttemptResult | None = None
+    # Which automatic retry this is. Zero means the builder started it.
+    retry: int = 0
+    # Reported usage. None means the runner did not say.
+    dollars: float | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -1157,8 +1186,8 @@ class Store:
                 raise ValueError(f"This task is already {task.state.lower()}.")
             db.execute(
                 f"""INSERT INTO attempts (project_id, id, task_id, session_id, status,
-                       runner, version, worktree, starting_commit, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
+                       runner, version, worktree, starting_commit, retry, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
                 (
                     project_id,
                     attempt.id,
@@ -1169,6 +1198,7 @@ class Store:
                     attempt.version,
                     attempt.worktree,
                     attempt.starting_commit,
+                    attempt.retry,
                 ),
             )
             db.execute(
@@ -1200,6 +1230,13 @@ class Store:
                        AND status IN ('queued', 'running')""",  # nosec B608: Fixed text.
                 (status, event.native_session, project_id, event.attempt),
             )
+            if event.usage is not None:
+                db.execute(
+                    """UPDATE attempts
+                       SET dollars = ?, input_tokens = ?, output_tokens = ?
+                       WHERE project_id = ? AND id = ?""",
+                    (*asdict(event.usage).values(), project_id, event.attempt),
+                )
 
     @staticmethod
     def _attempts(
@@ -1208,12 +1245,13 @@ class Store:
         """List a task's attempts, newest first, with their recent events."""
         rows = db.execute(
             """SELECT id, task_id, session_id, status, runner, version, worktree,
-                   starting_commit, created_at, finished_at
+                   starting_commit, created_at, finished_at,
+                   retry, dollars, input_tokens, output_tokens
                FROM attempts WHERE project_id = ? AND task_id = ? ORDER BY rowid DESC""",
             (project_id, task_id),
         )
         attempts = []
-        for row in rows:
+        for *row, retry, dollars, read, written in rows:
             events = db.execute(
                 """SELECT kind, message, at FROM attempt_events
                    WHERE project_id = ? AND attempt_id = ?
@@ -1228,7 +1266,8 @@ class Store:
             if result:
                 *names, files, note = result
                 result = AttemptResult(*names, tuple(json.loads(files)), note)
-            attempts.append(Attempt(*row, tuple(events)[::-1], result))
+            usage = (retry, dollars, read, written)
+            attempts.append(Attempt(*row, tuple(events)[::-1], result, *usage))
         return tuple(attempts)
 
     def save_attempt_result(
@@ -1257,6 +1296,22 @@ class Store:
                    VALUES (?, ?, 'pull', ?, 'draft', 0)""",
                 (project_id, task_id, url),
             )
+
+    def save_run_limits(self, project_id: str, limits: RunLimits) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO run_limits VALUES (?, ?, ?, ?, ?)",
+                (project_id, *asdict(limits).values()),
+            )
+
+    def run_limits(self, project_id: str) -> RunLimits:
+        with self._transaction() as db:
+            row = db.execute(
+                """SELECT minutes, quiet_minutes, dollars, retries
+                   FROM run_limits WHERE project_id = ?""",
+                (project_id,),
+            ).fetchone()
+            return RunLimits(*row) if row else RunLimits()
 
     def save_checkout(self, project_id: str, path: str) -> None:
         with self._transaction(write=True) as db:

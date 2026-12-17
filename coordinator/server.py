@@ -26,6 +26,7 @@ from coordinator.store import (
     BoardTask,
     Check,
     Project,
+    RunLimits,
     Source,
     SpecState,
     StaleRevision,
@@ -104,6 +105,26 @@ def _checks(values) -> tuple[Check, ...]:
     if len({check.name.lower() for check in checks}) != len(checks):
         raise ValueError("Give each required check a different name.")
     return checks
+
+
+def _run_limits(body: dict) -> RunLimits:
+    def number(name: str, low: float, high: float) -> float:
+        value = body[name]
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise TypeError("Send each limit as a number.")
+        if not low <= value <= high:
+            raise ValueError(f"Set each limit between {low:g} and {high:g}.")
+        return value
+
+    retries = number("retries", 0, 5)
+    if retries != int(retries):
+        raise ValueError("Set a whole number of retries.")
+    return RunLimits(
+        number("minutes", 1, 1_440),
+        number("quiet_minutes", 1, 1_440),
+        number("dollars", 0, 1_000),
+        int(retries),
+    )
 
 
 class CoordinatorServer(ThreadingHTTPServer):
@@ -228,6 +249,7 @@ def create_server(
             approved = store.get_spec(project).approved
             return {
                 "checkout": store.checkout(project),
+                "limits": asdict(store.run_limits(project)),
                 "criteria": spec_criteria(approved.criteria),
                 "tasks": [asdict(task) for task in tasks],
             }
@@ -262,6 +284,8 @@ def create_server(
                 path = _text(body["path"], limit=1_000)
                 root = checkouts or Path.home()
                 store.save_checkout(project, allowed_checkout(path, root))
+            elif body["action"] == "limits":
+                store.save_run_limits(project, _run_limits(body))
             elif body["action"] == "start":
                 task = _project_id(body["id"])
                 attempts.start(project, revision, task, _text(body["runner"], limit=40))
@@ -277,7 +301,7 @@ def create_server(
                 commit = _text(body["commit"], limit=64)
                 attempts.publish(project, revision, key, commit)
             else:
-                raise ValueError("Choose checkout, start, collect, or publish.")
+                raise ValueError("Choose checkout, limits, start, collect, or publish.")
             return store.board_tasks(project, revision)
 
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:

@@ -48,6 +48,9 @@ function attemptView(attempt, open) {
     `From commit ${attempt.starting_commit.slice(0, 12)}`,
     `Worktree ${attempt.worktree}`,
     attempt.session_id && `Session ${attempt.session_id}`,
+    attempt.retry && `Automatic retry ${attempt.retry}`,
+    attempt.finished_at && `Cost ${attempt.dollars === null ? "unknown" : `$${attempt.dollars.toFixed(attempt.dollars < 1 ? 4 : 2)}`}`,
+    attempt.finished_at && `Tokens ${attempt.input_tokens ?? "unknown"} in, ${attempt.output_tokens ?? "unknown"} out`,
   ].filter(Boolean);
   view.append(...facts.map(fact => element("small", fact)));
   const events = element("ol");
@@ -140,6 +143,7 @@ export function setupTaskBoard(project) {
   const githubEditor = document.querySelector("#task-github-links");
   const githubStatus = document.querySelector("#task-github-status");
   const setup = document.querySelector("#attempt-setup");
+  const limits = document.querySelector("#attempt-limits");
   const runnerChoice = setup.elements.runner;
   let revision;
   let shown;
@@ -407,6 +411,10 @@ export function setupTaskBoard(project) {
       setup.elements.path.value = data.checkout;
     }
     criteria = data.criteria;
+    if (limits.dataset.saved !== JSON.stringify(data.limits)) {
+      limits.dataset.saved = JSON.stringify(data.limits);
+      for (const [name, value] of Object.entries(data.limits)) limits.elements[name].value = value;
+    }
     const previousFilter = filter.value;
     const options = new Map();
     for (const task of tasks) {
@@ -437,6 +445,11 @@ export function setupTaskBoard(project) {
   }
 
   loadRunners();
+  limits.addEventListener("submit", event => {
+    event.preventDefault();
+    const values = [...new FormData(limits)].map(([name, value]) => [name, Number(value)]);
+    act({ action: "limits", ...Object.fromEntries(values) }, "/api/attempts");
+  });
   setup.addEventListener("submit", event => {
     event.preventDefault();
     act({ action: "checkout", path: setup.elements.path.value }, "/api/attempts");

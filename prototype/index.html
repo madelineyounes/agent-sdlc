@@ -183,6 +183,15 @@
             <label for="attempt-runner">Runner</label>
             <select id="attempt-runner" name="runner"></select>
           </form>
+          <form id="attempt-limits" aria-labelledby="attempt-limits-title">
+            <h3 id="attempt-limits-title">Limits for each attempt</h3>
+            <label>Total minutes <input name="minutes" type="number" min="1" max="1440" step="any" required></label>
+            <label>Minutes without output <input name="quiet_minutes" type="number" min="1" max="1440" step="any" required></label>
+            <label>Spend limit in US dollars, or 0 for none <input name="dollars" type="number" min="0" max="1000" step="any" required></label>
+            <label>Automatic retries after a failure <input name="retries" type="number" min="0" max="5" step="1" required></label>
+            <p class="muted">The runner checks its spend between steps, so it can go slightly over. Each retry gets the full limits again.</p>
+            <button class="secondary" type="submit">Save limits</button>
+          </form>
           <section id="task-coverage" aria-labelledby="task-coverage-title" hidden>
             <h3 id="task-coverage-title">Criteria no task covers</h3>
             <ul></ul>

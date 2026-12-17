@@ -7,11 +7,13 @@ import shutil
 import signal
 import subprocess  # nosec B404: The adapter launches the configured local executable.
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from tempfile import TemporaryFile
+from threading import Event, Thread
 from typing import Protocol
 from uuid import UUID, uuid4
 
@@ -80,6 +82,24 @@ def runner_environment(*names: str) -> dict[str, str]:
 
 
 @dataclass(frozen=True)
+class Limits:
+    """When to stop an attempt. Zero dollars means no spend limit."""
+
+    minutes: float = 60
+    quiet_minutes: float = 15
+    dollars: float = 0
+
+
+@dataclass(frozen=True)
+class Usage:
+    """What a runner reported. None means it did not say."""
+
+    dollars: float | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+@dataclass(frozen=True)
 class RunnerInfo:
     name: str
     version: str
@@ -87,6 +107,7 @@ class RunnerInfo:
     resume: bool = False
     stop: bool = False
     detail: str = ""
+    spend_limit: bool = False
 
 
 @dataclass(frozen=True)
@@ -94,6 +115,7 @@ class RunRequest:
     attempt: str
     worktree: Path
     brief: str
+    limits: Limits = Limits()
 
     def directory(self) -> Path:
         directory = self.worktree.resolve(strict=True)
@@ -109,6 +131,7 @@ class RunnerEvent:
     native_session: str | None
     message: str = ""
     version: int = 1
+    usage: Usage | None = None
 
 
 class Session(Protocol):
@@ -160,16 +183,37 @@ class ScriptedRunner:
 class CliSession:
     """Read one CLI process as events. Subclasses translate its JSON lines."""
 
-    def __init__(self, attempt: str, process: subprocess.Popen[str]):
-        self.attempt = attempt
+    def __init__(self, request: RunRequest, process: subprocess.Popen[str]):
+        self.attempt = request.attempt
+        self.limits = request.limits
         self.process = process
+        self.last_output = time.monotonic()
+        self.reason = ""
+        self.usage: Usage | None = None
         self.session: str | None = None
         self.completed = False
         self.failed = False
         self.stopped = False
 
     def _event(self, kind: str, message: str = "") -> RunnerEvent:
-        return RunnerEvent(kind, self.attempt, self.session, message)
+        ended = kind in ("succeeded", "failed", "stopped")
+        usage = self.usage if ended else None
+        return RunnerEvent(kind, self.attempt, self.session, message, usage=usage)
+
+    def _watch(self, finished: Event) -> None:
+        """Stop the process once it runs, or stays quiet, for too long."""
+        limits, started = self.limits, time.monotonic()
+        while not finished.wait(min(1, limits.minutes * 6, limits.quiet_minutes * 6)):
+            now = time.monotonic()
+            if now - started > limits.minutes * 60:
+                self.reason = f"Stopped at the {limits.minutes:g} minute limit."
+            elif now - self.last_output > limits.quiet_minutes * 60:
+                self.reason = (
+                    f"Stopped after {limits.quiet_minutes:g} minutes without output."
+                )
+            if self.reason:
+                self.close()
+                return
 
     def _translate(self, data: dict) -> Iterator[RunnerEvent]:
         raise NotImplementedError
@@ -188,9 +232,13 @@ class CliSession:
         stream = process.stdout
         if stream is None:
             raise RuntimeError("Runner output was not connected.")
+        finished = Event()
+        self.last_output = time.monotonic()
+        Thread(target=self._watch, args=(finished,), daemon=True).start()
         try:
             with stream as output:
                 for line in output:
+                    self.last_output = time.monotonic()
                     try:
                         data = json.loads(line)
                     except ValueError:
@@ -199,24 +247,33 @@ class CliSession:
                         yield from self._translate(data)
             exit_code = process.wait()
             if self.stopped:
-                yield self._event("stopped")
+                yield self._event("stopped", self.reason)
             elif self.completed and not self.failed and self.session and not exit_code:
                 yield self._event("succeeded")
             else:
-                message = "The runner exited without completing the turn."
+                message = (
+                    self.reason or "The runner exited without completing the turn."
+                )
                 yield self._event("failed", message)
         finally:
+            finished.set()
             self._terminate()
 
     def _signal(self, name: str) -> None:
         with suppress(ProcessLookupError, PermissionError):
             if sys.platform == "win32":
-                self.process.terminate()
+                system = os.environ.get("SYSTEMROOT", r"C:\Windows")
+                taskkill = os.path.join(system, "System32", "taskkill.exe")
+                subprocess.run(  # nosec B603: Fixed tool and our own process ID.
+                    [taskkill, "/T", "/F", "/PID", str(self.process.pid)],
+                    capture_output=True,
+                    check=False,
+                )
             else:
                 os.killpg(self.process.pid, getattr(signal, name))
 
     def _terminate(self) -> None:
-        """Stop the runner and, outside Windows, the commands it started."""
+        """Stop the runner and the commands it started."""
         if self.process.poll() is not None:
             return
         self._signal("SIGTERM")
@@ -273,6 +330,27 @@ def _version(command: tuple[str, ...], names: tuple[str, ...]) -> str | None:
     return result.stdout.strip()[:100]
 
 
+def _usage(data: dict) -> Usage:
+    """Read reported usage. Anything missing or malformed stays unknown."""
+
+    def number(value: object, kinds: tuple[type, ...]):
+        known = isinstance(value, kinds) and not isinstance(value, bool)
+        return value if known and value >= 0 else None
+
+    tokens = data.get("usage")
+    tokens = tokens if isinstance(tokens, dict) else {}
+    read = number(tokens.get("input_tokens"), (int,))
+    written = number(tokens.get("output_tokens"), (int,))
+    # Claude Code counts cached input apart from the rest.
+    for name in ("cache_creation_input_tokens", "cache_read_input_tokens"):
+        if read is not None:
+            read += number(tokens.get(name), (int,)) or 0
+    if not read and not written:
+        # A run stopped by its spend limit reports a cost but zero tokens.
+        read = written = None
+    return Usage(number(data.get("total_cost_usd"), (int, float)), read, written)
+
+
 class CodexSession(CliSession):
     def _translate(self, data: dict) -> Iterator[RunnerEvent]:
         kind = data.get("type")
@@ -282,6 +360,7 @@ class CodexSession(CliSession):
             yield self._event("progress", "Codex completed a step.")
         elif kind == "turn.completed":
             self.completed = True
+            self.usage = _usage(data)
         elif kind == "turn.failed":
             self.failed = True
 
@@ -330,12 +409,14 @@ class CodexRunner:
             "workspace-write",
             "-",
         ]
-        return CodexSession(request.attempt, _launch(args, request, self.environment))
+        return CodexSession(request, _launch(args, request, self.environment))
 
 
 class ClaudeCodeSession(CliSession):
-    def __init__(self, attempt: str, process: subprocess.Popen[str], can_stop: bool):
-        super().__init__(attempt, process)
+    def __init__(
+        self, request: RunRequest, process: subprocess.Popen[str], can_stop: bool
+    ):
+        super().__init__(request, process)
         self.can_stop = can_stop
 
     def _translate(self, data: dict) -> Iterator[RunnerEvent]:
@@ -348,6 +429,10 @@ class ClaudeCodeSession(CliSession):
             succeeded = data.get("subtype") == "success" and not data.get("is_error")
             self.completed = succeeded
             self.failed = not succeeded
+            self.usage = _usage(data)
+            if data.get("subtype") == "error_max_budget_usd":
+                self.stopped = True
+                self.reason = f"Stopped at the ${self.limits.dollars:g} spend limit."
 
     def stop(self) -> None:
         if not self.can_stop:
@@ -388,7 +473,9 @@ class ClaudeCodeRunner:
         detail = "CLI detected. A live run requires Claude Code authentication."
         if not verified:
             detail += " Resume and stop are verified only for 2.1 on macOS."
-        return RunnerInfo("Claude Code", version, True, verified, verified, detail)
+        return RunnerInfo(
+            "Claude Code", version, True, verified, verified, detail, spend_limit=True
+        )
 
     def start(
         self, request: RunRequest, resume: str | None = None
@@ -405,6 +492,8 @@ class ClaudeCodeRunner:
             "--permission-mode",
             "acceptEdits",
         ]
+        if request.limits.dollars:
+            args += ["--max-budget-usd", f"{request.limits.dollars:g}"]
         if resume is not None:
             if not info.resume:
                 raise ValueError(
@@ -412,7 +501,7 @@ class ClaudeCodeRunner:
                 )
             args += ["--resume", str(UUID(resume))]
         return ClaudeCodeSession(
-            request.attempt, _launch(args, request, self.environment), info.stop
+            request, _launch(args, request, self.environment), info.stop
         )
 
 

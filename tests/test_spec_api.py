@@ -364,6 +364,25 @@ class SpecTests(unittest.TestCase):
             duplicate = self.draft(criteria="AC-1: One.\nAC-1: Two.", revision=2)
             self.assertEqual(self.request(client, duplicate)[0], 400)
 
+    def test_run_limits_are_validated_and_saved(self):
+        limits = {"minutes": 30, "quiet_minutes": 5, "dollars": 1.5, "retries": 2}
+        body = {"action": "limits", "project": PROJECT["id"], "revision": 1, **limits}
+        with self.client() as client:
+            self.request(client, self.draft())
+            self.request(client, self.approval(1))
+            for invalid in (
+                {"minutes": 0},
+                {"minutes": float("nan")},
+                {"dollars": -1},
+                {"retries": 1.5},
+                {"retries": True},
+                {"quiet_minutes": "5"},
+            ):
+                result = self.request(client, {**body, **invalid}, "/api/attempts")
+                self.assertEqual(result[0], 400, invalid)
+            status, board = self.request(client, body, "/api/attempts")
+            self.assertEqual((status, board["limits"]), (200, limits))
+
     def test_a_changed_check_needs_approval_again(self):
         unit = {"name": "Unit tests", "command": "python -m unittest"}
         review = {"name": "Design review", "command": ""}
