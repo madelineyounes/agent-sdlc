@@ -56,6 +56,17 @@ To publish a new issue, give that token Issues write access to the target reposi
 
 Open a task or enter a new task title, then choose **Enhance**. The coordinator suggests existing tags and prerequisite tasks mentioned in the title. Review the preview and choose **Apply to draft** or **Decline**. Choose **Save task** to persist any applied changes.
 
+Verify a commit from the command line. The project ID is in the workspace URL, and `tasks` lists task IDs. `run` checks out the exact commit, runs the task's approved checks, and saves the results. It also lists the test files that changed since the starting commit, so you can see whether a test was weakened. Record a check without a command with `review`. `approve` refuses a commit with a failed, missing, or unapproved check, and `launch` checks out the approved commit and prints the command that opens it.
+
+```sh
+python -m coordinator.verification --project <project-id> tasks
+python -m coordinator.verification --project <project-id> run <task-id> <commit> --baseline <starting-commit> --worktree-root ../arachne-checks
+python -m coordinator.verification --project <project-id> approve <task-id> <commit> --launch "python app.py"
+python -m coordinator.verification --project <project-id> launch <task-id> --worktree-root ../arachne-prototypes
+```
+
+Check commands run as your user without a shell, so `&&` and pipes do not work. To score the result in Pomona, also `run` the starting commit, then use `export --baseline <starting-commit>`.
+
 Choose **Open board demo** to inspect a linked issue and sample session. Approve the transcript design to move issue #5 to Ready, or edit and approve a proposed issue. Board changes stay in the open demo tab.
 
 The [runner adapter design](docs/runners.md) scopes the planned Cline, Codex, and Claude Code integrations.
