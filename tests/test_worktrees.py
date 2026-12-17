@@ -85,6 +85,8 @@ class WorktreeTests(unittest.TestCase):
                 self.base,
                 "--worktree-root",
                 str(self.pool),
+                "--db",
+                str(self.pool.with_name("slots.sqlite3")),
             ],
             input="Inspect the worktree.",
             text=True,

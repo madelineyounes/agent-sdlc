@@ -15,6 +15,8 @@ from tempfile import TemporaryFile
 from typing import Protocol
 from uuid import UUID, uuid4
 
+from coordinator.slots import run_in_slot
+from coordinator.store import Store
 from coordinator.worktrees import allocate_worktree
 
 # What any command-line tool needs to find its files, network, and locale.
@@ -416,6 +418,15 @@ def main() -> int:
     parser.add_argument(
         "--worktree-root", type=Path, help="Root for allocated worktrees."
     )
+    parser.add_argument(
+        "--role", choices=("lead", "worker", "delegated"), default="worker"
+    )
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=Path("agent-sdlc.sqlite3"),
+        help="Coordinator database that holds the shared execution slots.",
+    )
     options = parser.parse_args()
     if (options.starting_commit is None) != (options.worktree_root is None):
         parser.error("Supply --starting-commit and --worktree-root together.")
@@ -442,8 +453,8 @@ def main() -> int:
             worktree = allocate_worktree(
                 worktree, options.worktree_root, attempt, options.starting_commit
             )
-        session = runner.start(RunRequest(str(attempt), worktree, brief))
-        for event in session.events():
+        request = RunRequest(str(attempt), worktree, brief)
+        for event in run_in_slot(Store(options.db), runner, request, options.role):
             print(json.dumps(asdict(event)), flush=True)
             if event.kind in ("failed", "stopped"):
                 return 1
