@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 from contextlib import closing, contextmanager
-from dataclasses import replace
+from dataclasses import asdict, replace
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Thread
@@ -74,7 +74,7 @@ class SpecTests(unittest.TestCase):
 
     def test_approved_content_and_sources_survive_edit_and_restart(self):
         with self.client() as client:
-            empty = {"latest": None, "approved": None}
+            empty = {"latest": None, "approved": None, "carries": []}
             self.assertEqual(self.request(client), (200, empty))
             status, saved = self.request(client, self.draft())
             self.assertEqual(status, 200)
@@ -252,6 +252,60 @@ class SpecTests(unittest.TestCase):
             rows = {row["title"]: row for row in updated["tasks"]}
             self.assertEqual(rows["Test Setup for pilot"]["prerequisites"], [setup_id])
             self.assertEqual(rows["Test Setup for pilot"]["tags"], ["pilot"])
+
+    def test_approving_a_new_revision_carries_tasks_forward(self):
+        def task(title, **changes):
+            return {
+                "id": str(uuid4()),
+                "create": True,
+                "project": PROJECT["id"],
+                "revision": 1,
+                "title": title,
+                "tags": ["pilot"],
+                "prerequisites": [],
+                "done": False,
+                **changes,
+            }
+
+        with self.client() as client:
+            self.request(client, self.draft())
+            self.request(client, self.approval(1))
+            setup = task("Setup")
+            self.request(client, setup, "/api/tasks")
+            self.request(client, {**setup, "create": False, "done": True}, "/api/tasks")
+            verify = task("Verify", prerequisites=[setup["id"]])
+            status, board = self.request(client, verify, "/api/tasks")
+            self.assertEqual(status, 200)
+
+            draft = self.draft(revision=1, journey="Open the board.")
+            self.assertEqual(
+                self.request(client, draft)[1]["carries"], ["Setup", "Verify"]
+            )
+            self.assertEqual(self.request(client, path="/api/tasks"), (200, board))
+            status, approved = self.request(client, self.approval(2))
+            self.assertEqual((status, approved["carries"]), (200, []))
+            self.assertEqual(self.request(client, path="/api/tasks")[0], 409)
+            tasks = Store(self.db).board_tasks(PROJECT["id"], 2)
+            carried = json.loads(json.dumps([asdict(task) for task in tasks]))
+            expected = [{**row, "needs_review": True} for row in board["tasks"]]
+            self.assertEqual(carried, expected)
+            self.assertEqual({row["created_revision"] for row in carried}, {1})
+            confirm = {
+                "action": "confirm",
+                "project": PROJECT["id"],
+                "revision": 2,
+                "id": setup["id"],
+            }
+            status, confirmed = self.request(client, confirm, "/api/tasks")
+            self.assertEqual(status, 200)
+            waiting = [
+                row["title"] for row in confirmed["tasks"] if row["needs_review"]
+            ]
+            self.assertEqual(waiting, ["Verify"])
+            confirm["revision"] = 1
+            self.assertEqual(self.request(client, confirm, "/api/tasks")[0], 409)
+            edited = {**verify, "create": False, "revision": 2, "done": True}
+            self.assertEqual(self.request(client, edited, "/api/tasks")[0], 200)
 
     def test_publishes_only_the_approved_revision_and_reconciles_after_restart(self):
         route = "/api/task-issue-publication"

@@ -20,6 +20,7 @@ function showSources(list, sources) {
 export async function openSpec(project) {
   const draft = document.querySelector("#spec-draft");
   const approval = document.querySelector("#spec-approval");
+  const carries = document.querySelector("#spec-carries");
   const approved = document.querySelector("#spec-approved");
   const sources = document.querySelector("#spec-sources");
   const status = document.querySelector("#spec-status");
@@ -35,6 +36,12 @@ export async function openSpec(project) {
     showSources(sources.querySelector("ul"), latest?.sources ?? []);
     approval.hidden = !latest?.journey || !latest?.criteria || latest.rationale !== null;
     approval.elements.rationale.value = "";
+    carries.hidden = !state.carries.length;
+    carries.querySelector("ul").replaceChildren(...state.carries.map(title => {
+      const item = document.createElement("li");
+      item.textContent = title;
+      return item;
+    }));
     status.textContent = latest
       ? `Revision ${latest.number} · ${latest.rationale === null ? "Draft" : "Approved"}`
       : "No saved spec yet.";

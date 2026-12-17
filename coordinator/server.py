@@ -209,6 +209,11 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
             return ai_sketch_order(cards)
 
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:
+            if body.get("action") == "confirm":
+                project = _project_id(body["project"])
+                revision = _revision(body["revision"])
+                store.confirm_task(project, revision, _project_id(body["id"]))
+                return store.board_tasks(project, revision)
             create = body["create"]
             if not isinstance(create, bool):
                 raise TypeError("Send the create state as a boolean.")

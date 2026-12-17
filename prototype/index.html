@@ -149,6 +149,10 @@
           <form id="spec-approval" hidden>
             <label for="spec-rationale">Approval rationale</label>
             <textarea id="spec-rationale" name="rationale" rows="2" maxlength="4000" required></textarea>
+            <div id="spec-carries" hidden>
+              <p class="muted">Approval moves these tasks to this revision and marks them for review:</p>
+              <ul></ul>
+            </div>
             <button class="primary" type="submit">Approve saved revision</button>
           </form>
           <details id="spec-approved" hidden>

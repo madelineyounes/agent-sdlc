@@ -211,6 +211,16 @@ export function setupTaskBoard(project) {
           editor.elements.title.focus();
         });
         card.append(button);
+        if (task.needs_review) {
+          const confirm = element("button", "Confirm", "pill");
+          confirm.type = "button";
+          confirm.setAttribute("aria-label", `Confirm ${task.title} for revision ${revision}`);
+          confirm.addEventListener("click", () => confirmTask(task.id));
+          const note = `Created in revision ${task.created_revision}. Review it against revision ${revision}. `;
+          const line = element("small", note);
+          line.append(confirm);
+          card.append(line);
+        }
         if (task.tags.length) card.append(element("small", task.tags.join(", ")));
         for (const link of task.github_links) {
           const number = new URL(link.url).pathname.split("/").at(-1);
@@ -232,6 +242,20 @@ export function setupTaskBoard(project) {
       return lane;
     }));
     renderGraph(graph, tasks, tag);
+  }
+
+  async function confirmTask(id) {
+    error.textContent = "";
+    section.inert = true;
+    const currentRevision = revision;
+    try {
+      const data = await coordinatorRequest(endpoint, { action: "confirm", project, revision, id });
+      if (revision === currentRevision) render(data, false);
+    } catch (failure) {
+      error.textContent = failure.message;
+    } finally {
+      section.inert = false;
+    }
   }
 
   function render(data, resetEditor = true) {
