@@ -25,7 +25,9 @@ From the repository root, pipe a task brief to the scripted runner. The second a
 'List the files in this worktree.' | python -m coordinator.runners scripted .
 ```
 
-For a live run, authenticate the native Codex CLI and replace `scripted` with `codex`. If the executable is outside `PATH`, pass `--codex-executable` with its full path. Both adapters emit JSON lines with the attempt ID, native session ID when available, and event kind. The workspace lists capabilities under **Agent sessions → Runner capabilities**. Codex resume and stop remain unavailable pending live verification.
+For a live run, authenticate the native Codex CLI and replace `scripted` with `codex`. For Claude Code, authenticate `claude` and use `claude` as the runner name. If the executable is outside `PATH`, pass `--codex-executable` with its full path. The adapters emit JSON lines with the attempt ID, native session ID when available, and event kind. The workspace lists capabilities under **Agent sessions → Runner capabilities**. Codex resume and stop remain unavailable pending live verification.
+
+Claude Code runs headless with `--permission-mode acceptEdits`, so it can edit files in the worktree. Other tools need an allow rule in its settings. Resume and stop are offered for Claude Code 2.1 on macOS, where they were checked against the live CLI. Stopping ends the CLI and the commands it started.
 
 To create a worktree for the attempt, pass the source checkout as the second argument and supply a full starting commit ID. Choose a worktree root outside the source checkout.
 
@@ -44,6 +46,7 @@ A runner process receives only the variables on an allowlist, so the coordinator
 | --- | --- |
 | Scripted | Nothing. It starts no process. |
 | Codex | `CODEX_HOME`, `CODEX_API_KEY` |
+| Claude Code | `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL` |
 
 Authenticate Codex with `codex login` or `CODEX_API_KEY`. If a tool needs another variable, add it to its adapter's `environment` and to this table. A new adapter must pass `runner_environment()` to every process it starts.
 

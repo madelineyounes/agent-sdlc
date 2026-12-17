@@ -18,7 +18,7 @@ from coordinator.github_links import (
     github_repository,
     sync_github_link,
 )
-from coordinator.runners import CodexRunner, ScriptedRunner
+from coordinator.runners import ClaudeCodeRunner, CodexRunner, ScriptedRunner
 from coordinator.sketch_layout import ai_sketch_order
 from coordinator.store import (
     BoardTask,
@@ -123,7 +123,7 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 return
             route = urlsplit(self.path)
             if route.path == RUNNERS_ROUTE:
-                runners = (ScriptedRunner(), CodexRunner())
+                runners = (ScriptedRunner(), CodexRunner(), ClaudeCodeRunner())
                 descriptions = [asdict(runner.describe()) for runner in runners]
                 self._json(HTTPStatus.OK, {"runners": descriptions})
                 return
