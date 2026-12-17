@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Roadmap board</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/arachne.css">
+<script src="assets/Nav.js"></script>
+<script src="assets/dc-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.th{--bg:#FDFAF5;--surface:#FFFFFF;--muted:#F6F0E7;--line:#EEE5D8;--line2:#E0D3C2;--faint:#B9A898;--ink:#2B211C;--ink2:#6B5B51;--acc50:#FCE9DF;--acc:#C2441F;--acc900:#8A2C12;--good:#3A8A55;--goodtext:#2E6B3F;--bad:#A1201B;--warn:#F6C445;--airow:#FFF9F2;--good50:#D7F0DC;--dot:#E3D3BF;--on-accent:#FFFDF9;--sidebar:#F6F0E7;--sb:#F6F0E7;--sbact:rgba(43,33,28,.07);--weekend:rgba(243,233,220,.6);--grouprow:rgba(251,246,238,.7);--groupfill:rgba(252,233,223,.5)}
+.th.riso .matt>main.board{background-color:var(--mat-bg)!important;background-image:linear-gradient(var(--mat-l2) 1px,transparent 1px),linear-gradient(90deg,var(--mat-l2) 1px,transparent 1px)!important;background-size:20px 20px!important;box-shadow:none!important;width:100%!important;margin:0 auto!important;outline:0!important}
+.th.riso .matt>main.board::before,.th.riso .matt>main.board::after{display:none}
+.th.riso main.board{color:var(--mat-ink);--bad:var(--mat-ink);--tl-stripe:var(--mat-l2);--line:var(--mat-l1);--line2:var(--mat-l1);--faint:var(--mat-ink2)}
+.th.riso main.board [style*="var(--surface)"],.th.riso main.board [style*="var(--muted)"],.th.riso main.board [style*="var(--acc50)"],.th.riso main.board [style*="var(--good50)"],.th.riso main.board [style*="var(--warn)"],.th.riso main.board table,.th.riso main.board input,.th.riso main.board aside{color:var(--sheet-ink);--ink:var(--sheet-ink);--ink2:var(--sheet-ink2);--acc:var(--sheet-ink);--acc900:var(--sheet-acc900);--line:rgba(var(--ink-rgb),.2);--line2:rgba(var(--ink-rgb),.34);--faint:rgba(var(--ink-rgb),.45);--bad:#B8003F}
+.th.riso main.board [style*="background: var(--acc)"]{--acc:var(--sheet-ink);--on-accent:var(--sheet)}
+
+
+
+/*end*/
+</style>
+</helmet>
+<div class="th paper riso {{matClass}} {{rx}}" style="display: flex; flex-wrap: wrap; align-items: stretch; min-height: 960px; background-color: var(--bg); font-family: 'Source Serif 4', Georgia, serif; color: var(--ink)">
+  <div style="flex: 1 1 248px; background: var(--sidebar); border-right: 1px solid var(--line)">
+    <dc-import name="Nav" active="roadmap" dark="{{dark}}" on-toggle-theme="{{toggleTheme}}" mat="{{matName}}" on-pick-mat="{{pickMat}}" reduce="{{reduce}}" on-toggle-reduce="{{toggleReduce}}" hint-size="100%,960px"></dc-import>
+  </div>
+  <div class="matt" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 28px; background: transparent; border-bottom: 1px solid var(--line)">
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Pantry tracker / Roadmap</span>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px">
+        <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">GitHub synced 22:30 · 3 issues waiting for approval</span>
+        <button type="button" style="height: 30px; padding: 0 12px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Add task</button>
+      </div>
+    </header>
+    <main class="board" style="box-sizing: border-box; width: 100%; max-width: 1240px; padding: 36px 40px; display: flex; flex-direction: column; gap: 20px">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <h1 style="margin: 0; font: 700 2.375rem/1.15 'Fraunces', Georgia, serif; letter-spacing: -0.01em">Roadmap</h1>
+        <p style="margin: 0; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Milestone 1 · Pilot prototype · Scope from spec revision r4 · 12 tasks</p>
+      </div>
+      <nav aria-label="Roadmap views" style="display: flex; gap: 28px; border-bottom: 2px solid var(--line)">
+        <a href="RoadmapTimeline.dc.html" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--ink2); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Timeline</a>
+        <a href="Roadmap.dc.html" aria-current="page" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid var(--acc); color: var(--ink); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Board</a>
+        <a href="RoadmapDeps.dc.html" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--ink2); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Dependencies</a>
+      </nav>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+        <label style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; color: var(--ink2)"><svg width="16" height="16" sc-camel-view-box="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></svg><input type="search" aria-label="Search tasks" placeholder="Search tasks" style="width: 160px; border: 0; background: transparent; outline: none; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; color: var(--ink)"></label>
+        <button type="button" style="height: 32px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Milestone 1</button>
+        <button type="button" style="height: 32px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Tags</button>
+        <button type="button" style="height: 32px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Runner</button>
+        <button type="button" aria-pressed="false" style="height: 32px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Only waiting</button>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; align-items: stretch">
+        <section style="display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--muted); border-radius: 10px">
+          <h2 style="margin: 0; padding: 4px 6px; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2)">Ready · 1</h2>
+          <article style="display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 0 var(--line2)">
+            <span style="font: 500 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Empty states</span>
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--goodtext)">All prerequisites done</span>
+            <span style="display: flex; align-items: center; justify-content: space-between; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)"><span>T-12 · #10 · AC-2</span><span aria-label="No runner yet" style="width: 24px; height: 24px; box-sizing: border-box; border-radius: 10px; border: 1px dashed var(--faint)"></span></span>
+          <button type="button" aria-haspopup="menu" aria-label="Move this task to another column" style="align-self: flex-start; height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 6px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Move to…</button></article>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--muted); border-radius: 10px">
+          <h2 style="margin: 0; padding: 4px 6px; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2)">In progress · 2</h2>
+          <article style="display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 0 var(--line2)">
+            <span style="font: 500 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Item list API</span>
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--run900)">Attempt 13 · MacBook · 18 min</span>
+            <span style="display: flex; align-items: center; justify-content: space-between; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)"><span>T-06 · #12 · AC-2</span><span aria-label="Runner: Omnigent" style="width: 24px; height: 24px; border-radius: 10px; background: var(--muted); color: var(--ink); font: 600 0.8125rem/24px 'Source Serif 4', Georgia, serif; text-align: center">OM</span></span>
+          <button type="button" aria-haspopup="menu" aria-label="Move this task to another column" style="align-self: flex-start; height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 6px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Move to…</button></article>
+          <article style="display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 0 var(--line2)">
+            <span style="font: 500 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Pantry search</span>
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--run900)">Attempt 15 · Cloud · 6 min</span>
+            <span style="display: flex; align-items: center; justify-content: space-between; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)"><span>T-10 · #15 · AC-6</span><span aria-label="Runner: Claude Code" style="width: 24px; height: 24px; border-radius: 10px; background: var(--muted); color: var(--ink); font: 600 0.8125rem/24px 'Source Serif 4', Georgia, serif; text-align: center">CC</span></span>
+          <button type="button" aria-haspopup="menu" aria-label="Move this task to another column" style="align-self: flex-start; height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 6px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Move to…</button></article>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--muted); border-radius: 10px">
+          <h2 style="margin: 0; padding: 4px 6px; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2)">Waiting · 2</h2>
+          <article style="display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 0 var(--line2)">
+            <span style="font: 500 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Expiry date storage</span>
+            <span style="display: inline-flex; align-self: flex-start; align-items: center; height: 22px; padding: 0 8px; background: var(--warn); border-radius: 8px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif">Needs your decision</span>
+            <span style="display: flex; align-items: center; justify-content: space-between; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)"><span>T-08 · #14 · AC-4</span><span aria-label="Runner: Claude Code" style="width: 24px; height: 24px; border-radius: 10px; background: var(--muted); color: var(--ink); font: 600 0.8125rem/24px 'Source Serif 4', Georgia, serif; text-align: center">CC</span></span>
+          <button type="button" aria-haspopup="menu" aria-label="Move this task to another column" style="align-self: flex-start; height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 6px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Move to…</button></article>
+          <article style="display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--surface); border: 1px solid var(--acc); border-radius: 8px; box-shadow: 0 1px 0 var(--line2)">
+            <span style="font: 500 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Expiry reminders</span>
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--bad)">Waits for T-08</span>
+            <span style="display: flex; align-items: center; justify-content: space-between; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)"><span>T-09 · Not published · AC-5</span><span aria-label="No runner yet" style="width: 24px; height: 24px; box-sizing: border-box; border-radius: 10px; border: 1px dashed var(--faint)"></span></span>
+          <button type="button" aria-haspopup="menu" aria-label="Move this task to another column" style="align-self: flex-start; height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 6px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Move to…</button></article>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--muted); border-radius: 10px">
+          <h2 style="margin: 0; padding: 4px 6px; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2)">In review · 1</h2>
+          <article style="display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 1px 0 var(--line2)">
+            <a href="Review.dc.html" style="font: 500 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink); text-decoration: none">Barcode scan</a>
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--goodtext)">6 of 6 required checks passed · a41f9c2</span>
+            <span style="display: flex; align-items: center; justify-content: space-between; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)"><span>T-07 · #13 · AC-3</span><span aria-label="Runner: Claude Code" style="width: 24px; height: 24px; border-radius: 10px; background: var(--muted); color: var(--ink); font: 600 0.8125rem/24px 'Source Serif 4', Georgia, serif; text-align: center">CC</span></span>
+          <button type="button" aria-haspopup="menu" aria-label="Move this task to another column" style="align-self: flex-start; height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 6px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Move to…</button></article>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--muted); border-radius: 10px">
+          <h2 style="margin: 0; padding: 4px 6px; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2)">Done · 6</h2>
+          <article style="display: flex; flex-direction: column; gap: 6px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+            <span style="font: 500 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2); text-decoration: line-through">Item data model</span>
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">T-02 · #9 closed</span>
+          <button type="button" aria-haspopup="menu" aria-label="Move this task to another column" style="align-self: flex-start; height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 6px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Move to…</button></article>
+          <article style="display: flex; flex-direction: column; gap: 6px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+            <span style="font: 500 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2); text-decoration: line-through">Item storage</span>
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">T-04 · #11 closed</span>
+          <button type="button" aria-haspopup="menu" aria-label="Move this task to another column" style="align-self: flex-start; height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 6px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Move to…</button></article>
+          <a href="RoadmapTimeline.dc.html" style="padding: 4px 6px; font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Show 4 more</a>
+        </section>
+      </div>
+
+      <p style="margin: 0; font: 400 0.875rem/1.45 'Source Serif 4', Georgia, serif; color: var(--ink2)"><b style="font-weight: 600">Keyboard:</b> drag cards, or use "Move to…" on any card. A task can’t move to In progress until its prerequisites are approved. <b style="font-weight: 600">Backlog</b> is empty: drafts wait there until a spec revision that includes them is approved.</p>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; align-items: start">
+        <section style="display: flex; flex-direction: column; gap: 16px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">T-09 · Not published to GitHub</span>
+            <h2 style="margin: 0; font: 600 1.375rem/1.25 'Fraunces', Georgia, serif">Expiry reminders</h2>
+          </div>
+          <dl style="margin: 0; display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px 16px; font: 400 0.9375rem/1.45 'Source Serif 4', Georgia, serif">
+            <dt style="color: var(--ink2)">Goal</dt><dd style="margin: 0">Remind the builder before food expires.</dd>
+            <dt style="color: var(--ink2)">Acceptance</dt><dd style="margin: 0">AC-5: A reminder shows 3 days before an item's expiry date.</dd>
+            <dt style="color: var(--ink2)">Proved by</dt><dd style="margin: 0">Unit tests: reminder schedule</dd>
+            <dt style="color: var(--ink2)">Waits for</dt><dd style="margin: 0; color: var(--bad)">T-08, paused on a decision. <a href="NeedsYou.dc.html">Open the decision</a> or <a href="RoadmapDeps.dc.html">see the path</a>.</dd>
+          </dl>
+          <button type="button" style="align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer"><svg width="16" height="16" sc-camel-view-box="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2v3M8 11v3M2 8h3M11 8h3M4 4l1.5 1.5M10.5 10.5 12 12M12 4l-1.5 1.5M5.5 10.5 4 12"></path></svg>Enhance</button>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 16px; padding: 24px; background: var(--surface); border: 1px dashed var(--acc); border-radius: 8px">
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Enhance preview · nothing changes until you apply</span>
+            <h2 style="margin: 0; font: 600 1.375rem/1.25 'Fraunces', Georgia, serif">3 proposed edits</h2>
+          </div>
+          <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font: 400 0.9375rem/1.45 'Source Serif 4', Georgia, serif">
+            <li style="padding: 12px; background: var(--acc50); border-radius: 8px"><b style="font-weight: 600">Add check.</b> Scripted journey: add an item due in 3 days, then see the reminder.</li>
+            <li style="padding: 12px; background: var(--acc50); border-radius: 8px"><b style="font-weight: 600">Add tag.</b> notifications</li>
+            <li style="padding: 12px; background: var(--acc50); border-radius: 8px"><b style="font-weight: 600">Split task.</b> T-09a Reminder schedule (needs T-08) and T-09b Reminder banner (can start now).</li>
+          </ul>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px">
+            <button type="button" style="height: 30px; padding: 0 12px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Apply 3 edits</button>
+            <button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Choose edits</button>
+            <button type="button" style="height: 30px; padding: 0 12px; background: transparent; color: var(--ink2); border: 1px solid transparent; border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Discard</button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;reduce&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false},&quot;mat&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;green&quot;,&quot;black&quot;,&quot;blue&quot;,&quot;cream&quot;],&quot;default&quot;:&quot;green&quot;},&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1100}}">
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const mat = st.mat || this.props.mat || 'green';
+    const dark = mat === 'black';
+    const pick = {}, ring = {}, on = {};
+    ['green','black','blue','cream'].forEach((k) => { pick[k] = () => this.setState({ mat: k }); ring[k] = k === mat ? '2px solid rgb(var(--mis-rgb))' : 'none'; on[k] = k === mat; });
+    const toggleTheme = () => this.setState(dark ? { mat: st.lastLight || 'green' } : { mat: 'black', lastLight: mat });
+    const reduce = !!(st.reduce !== undefined ? st.reduce : this.props.reduce);
+    return { dark, toggleTheme, matClass: 'mat-' + mat, pick, ring, on, matName: mat, pickMat: (k) => this.setState({ mat: k }), reduce, toggleReduce: () => this.setState({ reduce: !reduce }), rx: reduce ? 'rx' : '' };
+  }
+}
+</script>
+
+
+</body></html>

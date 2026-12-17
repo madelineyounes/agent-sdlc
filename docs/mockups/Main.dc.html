@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Overview</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/arachne.css">
+<script src="assets/Nav.js"></script>
+<script src="assets/dc-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.th{--bg:#FDFAF5;--surface:#FFFFFF;--muted:#F6F0E7;--line:#EEE5D8;--line2:#E0D3C2;--faint:#B9A898;--ink:#2B211C;--ink2:#6B5B51;--acc50:#FCE9DF;--acc:#C2441F;--acc900:#8A2C12;--good:#3A8A55;--goodtext:#2E6B3F;--bad:#A1201B;--warn:#F6C445;--airow:#FFF9F2;--good50:#D7F0DC;--dot:#E3D3BF;--on-accent:#FFFDF9;--sidebar:#F6F0E7;--sb:#F6F0E7;--sbact:rgba(43,33,28,.07);--weekend:rgba(243,233,220,.6);--grouprow:rgba(251,246,238,.7);--groupfill:rgba(252,233,223,.5)}
+
+
+
+.t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%;min-width:760px}
+.t th,.t td{border-bottom:1px solid var(--line);padding:12px 16px;text-align:left;vertical-align:middle;font:400 0.9375rem/1.4 'Source Serif 4', Georgia, serif;color:var(--ink)}
+.t thead th{font-weight:500;color:var(--ink2);background:var(--bg)}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+.t tbody tr:hover td,.t tbody tr:hover th{background:var(--acc50)}
+/*end*/
+</style>
+</helmet>
+<div class="th paper riso {{matClass}} {{rx}}" style="display: flex; flex-wrap: wrap; align-items: stretch; min-height: 960px; background-color: var(--bg); font-family: 'Source Serif 4', Georgia, serif; color: var(--ink)">
+  <div style="flex: 1 1 248px; background: var(--sidebar); border-right: 1px solid var(--line)">
+    <dc-import name="Nav" active="home" dark="{{dark}}" on-toggle-theme="{{toggleTheme}}" mat="{{matName}}" on-pick-mat="{{pickMat}}" reduce="{{reduce}}" on-toggle-reduce="{{toggleReduce}}" hint-size="100%,960px"></dc-import>
+  </div>
+  <div class="matt" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 28px; background: transparent; border-bottom: 1px solid var(--line)">
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Projects</span>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <button type="button" style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer"><svg width="16" height="16" sc-camel-view-box="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5 2.5 10 7 15M13 5l4.5 5L13 15M11 3.5 9 16.5"></path></svg>Open in VS Code</button>
+        <button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Attach repository</button>
+        <button type="button" style="height: 30px; padding: 0 12px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">New project</button>
+      </div>
+    </header>
+    <main style="box-sizing: border-box; width: 100%; max-width: 1240px; padding: 36px 40px; display: flex; flex-direction: column; gap: 24px">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <h1 style="margin: 0; font: 700 2.375rem/1.15 'Fraunces', Georgia, serif; letter-spacing: -0.01em">Pantry tracker</h1>
+        <p style="margin: 0; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Last saved 9 December 2026, 22:48 · github.com/maddy/pantry-tracker · Spec revision r4 approved</p>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px">
+        <div style="display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px"><span style="font: 500 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink2)">Tasks done</span><span style="font: 700 1.75rem/1.1 'Fraunces', Georgia, serif; color: var(--ink)">6 of 12</span><span role="img" aria-label="50% of tasks done" style="height: 8px; border-radius: 4px; background: var(--muted); overflow: hidden"><span style="display: block; width: 50%; height: 100%; border-radius: 4px; background: var(--ink)"></span></span><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">1 ready · 2 running · 1 in review · 2 waiting</span></div>
+        <div style="display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px"><span style="font: 500 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink2)">Required checks</span><span style="font: 700 1.75rem/1.1 'Fraunces', Georgia, serif; color: var(--ink)">6 of 6</span><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)"><span class="term" tabindex="0" title="Ready to merge means a commit has passed its checks and waits for you to review it.">Ready to merge</span>: a41f9c2 · <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--good50); color: var(--goodtext); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">Passing</span></span></div>
+        <div style="display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px"><span style="font: 500 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink2)">Time so far</span><span style="font: 700 1.75rem/1.1 'Fraunces', Georgia, serif; color: var(--ink)">1 d 6 h</span><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Estimate: about 1 day left</span></div>
+        <div style="display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px"><span style="font: 500 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink2)">Spend so far</span><span style="font: 700 1.75rem/1.1 'Fraunces', Georgia, serif; color: var(--ink)">$18.40</span><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Of $38–61 estimated · local runs not measured</span></div>
+      </div>
+      <section aria-label="Milestone progress by task state" style="display: flex; flex-direction: column; gap: 8px">
+        <span style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">12 tasks in milestone 1</span>
+        <div style="display: flex; gap: 2px">
+          <div style="flex: 6 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px"><span style="height: 12px; border-radius: 4px; background: var(--ink);"></span><span style="font: 500 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink); white-space: nowrap">Done · 6</span></div><div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px"><span style="height: 12px; border-radius: 4px; background: var(--good);"></span><span style="font: 500 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink); white-space: nowrap">In review · 1</span></div><div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px"><span style="height: 12px; border-radius: 4px; background: var(--surface); border: 2px solid var(--good); box-sizing: border-box;"></span><span style="font: 500 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink); white-space: nowrap">Ready · 1</span></div><div style="flex: 2 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px"><span style="height: 12px; border-radius: 4px; background: var(--run);"></span><span style="font: 500 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink); white-space: nowrap">Running · 2</span></div><div style="flex: 2 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px"><span style="height: 12px; border-radius: 4px; background: repeating-linear-gradient(-45deg, var(--bad) 0 3px, var(--surface) 3px 6px);"></span><span style="font: 500 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink); white-space: nowrap">Waiting · 2</span></div>
+        </div>
+      </section>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px">
+        <section style="background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+          <h2 style="margin: 0; font: 500 1rem/1.25 'Source Serif 4', Georgia, serif">Ready to merge</h2>
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <span style="font: 600 1.375rem/1.25 'Fraunces', Georgia, serif">Commit a41f9c2</span>
+            <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">T-07 Barcode scan · 22:41</span>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px">
+            <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid var(--good); border-radius: 8px; color: var(--goodtext); font: 500 0.875rem/1 'Source Serif 4', Georgia, serif">6 of 6 required checks passed</span>
+          </div>
+          <div style="margin-top: auto; display: flex; flex-wrap: wrap; gap: 8px">
+            <a href="Review.dc.html" style="display: inline-flex; align-items: center; height: 30px; padding: 0 12px; background: var(--acc); color: var(--on-accent); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Review and merge</a>
+            <a href="Review.dc.html" style="display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border: 1px solid var(--acc); color: var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Open prototype</a>
+          </div>
+        </section>
+
+        <section style="background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+          <h2 style="margin: 0; display: flex; align-items: center; gap: 8px; font: 500 1rem/1.25 'Source Serif 4', Georgia, serif">Needs you <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; background: var(--warn); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif">3 to decide</span></h2>
+          <a href="NeedsYou.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: var(--ink)">
+            <span style="font: 500 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Store expiry dates in UTC or local time?</span>
+            <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Blocks T-08 and T-09 · asked 21:10</span>
+          </a>
+          <a href="Review.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: var(--ink)">
+            <span style="font: 500 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Review a41f9c2 before it merges</span>
+            <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">T-07 Barcode scan · ready 22:41</span>
+          </a>
+          <a href="NeedsYou.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: var(--ink)">
+            <span style="font: 500 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Publish 3 issues to GitHub</span>
+            <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">From spec revision r4 · asked 22:30</span>
+          </a>
+          <a href="NeedsYou.dc.html" style="margin-top: auto; font: 500 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Review decisions</a>
+        </section>
+      </div>
+
+      <section style="background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 24px; display: flex; flex-direction: column; gap: 16px">
+        <h2 style="margin: 0; font: 500 1rem/1.25 'Source Serif 4', Georgia, serif">Recent activity</h2>
+        <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column">
+          <li style="display: flex; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif"><span style="flex: 0 0 48px; color: var(--ink2)">22:41</span><span>Attempt 14 on T-07 Barcode scan passed all required checks. a41f9c2 is ready to merge.</span></li>
+          <li style="display: flex; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif"><span style="flex: 0 0 48px; color: var(--ink2)">22:30</span><span>Spec revision r4 approved. It changes 2 planned tasks and 1 active task.</span></li>
+          <li style="display: flex; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif"><span style="flex: 0 0 48px; color: var(--ink2)">21:58</span><span>Issue #12 published. Branch 12-item-list-api linked.</span></li>
+          <li style="display: flex; gap: 16px; padding: 12px 0; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif"><span style="flex: 0 0 48px; color: var(--ink2)">21:10</span><span>Attempt 12 on T-08 paused. Requirements conflict on date storage. T-06 and T-07 kept running.</span></li>
+        </ol>
+      </section>
+    <div class="inkbar" aria-hidden="true" style="position: absolute; right: 20px; bottom: 14px; display: flex; align-items: center; gap: 6px; isolation: isolate"><i></i><i></i><i></i><i></i><svg width="17" height="17" sc-camel-view-box="0 0 18 18" fill="none" stroke="var(--sheet-ink)" stroke-width="1" style="margin-left: 4px"><circle cx="9" cy="9" r="5"></circle><path d="M9 0v18M0 9h18"></path></svg></div></main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;reduce&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false},&quot;mat&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;green&quot;,&quot;black&quot;,&quot;blue&quot;,&quot;cream&quot;],&quot;default&quot;:&quot;green&quot;},&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1200}}">
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const mat = st.mat || this.props.mat || 'green';
+    const dark = mat === 'black';
+    const pick = {}, ring = {}, on = {};
+    ['green','black','blue','cream'].forEach((k) => { pick[k] = () => this.setState({ mat: k }); ring[k] = k === mat ? '2px solid rgb(var(--mis-rgb))' : 'none'; on[k] = k === mat; });
+    const toggleTheme = () => this.setState(dark ? { mat: st.lastLight || 'green' } : { mat: 'black', lastLight: mat });
+    const reduce = !!(st.reduce !== undefined ? st.reduce : this.props.reduce);
+    return { dark, toggleTheme, matClass: 'mat-' + mat, pick, ring, on, matName: mat, pickMat: (k) => this.setState({ mat: k }), reduce, toggleReduce: () => this.setState({ reduce: !reduce }), rx: reduce ? 'rx' : '' };
+  }
+}
+</script>
+
+
+</body></html>

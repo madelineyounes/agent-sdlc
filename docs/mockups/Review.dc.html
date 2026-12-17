@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Ready to merge</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/arachne.css">
+<script src="assets/Nav.js"></script>
+<script src="assets/dc-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.th{--bg:#FDFAF5;--surface:#FFFFFF;--muted:#F6F0E7;--line:#EEE5D8;--line2:#E0D3C2;--faint:#B9A898;--ink:#2B211C;--ink2:#6B5B51;--acc50:#FCE9DF;--acc:#C2441F;--acc900:#8A2C12;--good:#3A8A55;--goodtext:#2E6B3F;--bad:#A1201B;--warn:#F6C445;--airow:#FFF9F2;--good50:#D7F0DC;--dot:#E3D3BF;--on-accent:#FFFDF9;--sidebar:#F6F0E7;--sb:#F6F0E7;--sbact:rgba(43,33,28,.07);--weekend:rgba(243,233,220,.6);--grouprow:rgba(251,246,238,.7);--groupfill:rgba(252,233,223,.5)}
+
+
+
+.t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%;min-width:760px}
+.t th,.t td{border-bottom:1px solid var(--line);padding:12px 16px;text-align:left;vertical-align:middle;font:400 0.9375rem/1.4 'Source Serif 4',Georgia,serif;color:var(--ink)}
+.t thead th{font-weight:500;color:var(--ink2);background:var(--bg)}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+/*end*/
+</style>
+</helmet>
+<div class="th paper riso {{matClass}} {{rx}}" style="display: flex; flex-wrap: wrap; align-items: stretch; min-height: 960px; background-color: var(--bg); font-family: 'Source Serif 4', Georgia, serif; color: var(--ink)">
+  <div style="flex: 1 1 248px; background: var(--sidebar); border-right: 1px solid var(--line)">
+    <dc-import name="Nav" active="build" dark="{{dark}}" on-toggle-theme="{{toggleTheme}}" mat="{{matName}}" on-pick-mat="{{pickMat}}" reduce="{{reduce}}" on-toggle-reduce="{{toggleReduce}}" hint-size="100%,960px"></dc-import>
+  </div>
+  <div class="matt" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 28px; background: transparent; border-bottom: 1px solid var(--line)">
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)"><a href="Roadmap.dc.html">Roadmap</a> / T-07 Barcode scan / a41f9c2 ready to merge</span>
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Attempt #14 · PR #21 closes #13</span>
+    </header>
+    <main style="box-sizing: border-box; width: 100%; max-width: 1240px; padding: 36px 40px; display: flex; flex-direction: column; gap: 24px">
+      <nav aria-label="Build views" style="display: flex; gap: 28px; border-bottom: 2px solid var(--line)">
+        <a href="Build.dc.html" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--ink2); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Live build</a>
+        <a href="BuildCode.dc.html" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--ink2); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Code map</a>
+        <a href="Review.dc.html" aria-current="page" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid var(--acc); color: var(--ink); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Ready to merge · 1</a>
+      </nav>
+
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <h1 style="margin: 0; font: 700 2.375rem/1.15 'Fraunces', Georgia, serif; letter-spacing: -0.01em">Ready to merge: a41f9c2</h1>
+          <p style="margin: 0; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">All 6 required checks passed on this exact commit. A new commit needs its own run.</p>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px">
+          <button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Request changes</button>
+          <button type="button" aria-label="Open commit a41f9c2 in VS Code" style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer"><svg width="16" height="16" sc-camel-view-box="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5 2.5 10 7 15M13 5l4.5 5L13 15M11 3.5 9 16.5"></path></svg>Open in VS Code</button>
+          <button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Open prototype</button>
+          <button type="button" style="height: 30px; padding: 0 12px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Approve and merge</button>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px">
+        <section style="display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+          <h2 style="margin: 0; font: 500 1rem/1.25 'Source Serif 4', Georgia, serif">Agent claims</h2>
+          <p style="margin: 0; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">What the agent says it did. Not proof on its own.</p>
+          <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif">
+            <li>Scan fills the name and size from the barcode.</li>
+            <li>Unknown codes fall back to manual entry.</li>
+            <li>Camera permission denial shows a clear message.</li>
+          </ul>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+          <h2 style="margin: 0; font: 500 1rem/1.25 'Source Serif 4', Georgia, serif">Test results</h2>
+          <span style="font: 600 1.375rem/1.25 'Fraunces', Georgia, serif; color: var(--goodtext)">6 of 6 required passed</span>
+          <p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif">Plus 3 optional checks passed. Run in CI on a41f9c2 at 22:39.</p>
+          <span style="margin-top: auto; align-self: flex-end; display: flex; align-items: center; gap: 8px; transform: rotate(-5deg)"><span class="pr one" aria-hidden="true" style="width: 84px; height: 77px; "><i class="k"></i></span><span style="font: 700 1.25rem/1.05 'Fraunces', Georgia, serif; color: var(--ink)">Checks<br>passed</span></span>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+          <h2 style="margin: 0; font: 500 1rem/1.25 'Source Serif 4', Georgia, serif">Pomona evaluation</h2>
+          <span style="font: 600 1.375rem/1.25 'Fraunces', Georgia, serif">3 advisory scores</span>
+          <p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif">Scope discipline 0.95 · Test discipline 0.82 · Explanation quality 0.80. Scored from the captured trace. These inform you and never decide approval.</p>
+          <a href="SpecEvals.dc.html" style="font: 500 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Open report</a>
+        </section>
+      </div>
+
+      <section style="display: flex; flex-direction: column; gap: 12px">
+        <h2 style="margin: 0; font: 500 1rem/1.25 'Source Serif 4', Georgia, serif">Acceptance checks</h2>
+        <div style="overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+          <sc-raw-table class="t">
+            <sc-raw-thead>
+              <sc-raw-tr><sc-raw-th scope="col" style="width: 30%">Check</sc-raw-th><sc-raw-th scope="col" style="width: 18%">Kind</sc-raw-th><sc-raw-th scope="col" style="width: 14%">Proves</sc-raw-th><sc-raw-th scope="col" style="width: 12%">Gate</sc-raw-th><sc-raw-th scope="col" style="width: 14%">Result</sc-raw-th><sc-raw-th scope="col" style="width: 12%">Time</sc-raw-th></sc-raw-tr>
+            </sc-raw-thead>
+            <sc-raw-tbody>
+              <sc-raw-tr><sc-raw-th scope="row" style="font-weight: 500">Barcode lookup unit tests</sc-raw-th><sc-raw-td>Unit tests</sc-raw-td><sc-raw-td>AC-3</sc-raw-td><sc-raw-td>Required</sc-raw-td><sc-raw-td style="color: var(--goodtext); font-weight: 500">Passed</sc-raw-td><sc-raw-td>14 s</sc-raw-td></sc-raw-tr>
+              <sc-raw-tr><sc-raw-th scope="row" style="font-weight: 500">Scan then save journey</sc-raw-th><sc-raw-td>Scripted journey</sc-raw-td><sc-raw-td>AC-3</sc-raw-td><sc-raw-td>Required</sc-raw-td><sc-raw-td style="color: var(--goodtext); font-weight: 500">Passed</sc-raw-td><sc-raw-td>48 s</sc-raw-td></sc-raw-tr>
+              <sc-raw-tr><sc-raw-th scope="row" style="font-weight: 500">Unknown code fallback</sc-raw-th><sc-raw-td>Scripted journey</sc-raw-td><sc-raw-td>AC-3</sc-raw-td><sc-raw-td>Required</sc-raw-td><sc-raw-td style="color: var(--goodtext); font-weight: 500">Passed</sc-raw-td><sc-raw-td>31 s</sc-raw-td></sc-raw-tr>
+              <sc-raw-tr><sc-raw-th scope="row" style="font-weight: 500">Build and type check</sc-raw-th><sc-raw-td>Build</sc-raw-td><sc-raw-td>All</sc-raw-td><sc-raw-td>Required</sc-raw-td><sc-raw-td style="color: var(--goodtext); font-weight: 500">Passed</sc-raw-td><sc-raw-td>22 s</sc-raw-td></sc-raw-tr>
+              <sc-raw-tr><sc-raw-th scope="row" style="font-weight: 500">Lint</sc-raw-th><sc-raw-td>Repository check</sc-raw-td><sc-raw-td>All</sc-raw-td><sc-raw-td>Required</sc-raw-td><sc-raw-td style="color: var(--goodtext); font-weight: 500">Passed</sc-raw-td><sc-raw-td>6 s</sc-raw-td></sc-raw-tr>
+              <sc-raw-tr><sc-raw-th scope="row" style="font-weight: 500">Scope stays inside T-07</sc-raw-th><sc-raw-td>Review</sc-raw-td><sc-raw-td>Policy</sc-raw-td><sc-raw-td>Required</sc-raw-td><sc-raw-td style="color: var(--goodtext); font-weight: 500">Passed</sc-raw-td><sc-raw-td>3 s</sc-raw-td></sc-raw-tr>
+            </sc-raw-tbody>
+          </sc-raw-table>
+        </div>
+      </section>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px">
+        <section style="display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+          <h2 style="margin: 0; font: 500 1rem/1.25 'Source Serif 4', Georgia, serif">Diff</h2>
+          <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">4 files · +212 −18</span>
+          <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font: 400 0.9375rem/1.4 ui-monospace, Menlo, monospace">
+            <li>src/scan/BarcodeScanner.tsx</li><li>src/scan/lookup.ts</li><li>src/scan/lookup.test.ts</li><li>e2e/scan.spec.ts</li>
+          </ul>
+          <a href="Review.dc.html" style="font: 500 0.9375rem/1.4 'Source Serif 4', Georgia, serif">View full diff</a>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+          <h2 style="margin: 0; font: 500 1rem/1.25 'Source Serif 4', Georgia, serif">Launch the prototype</h2>
+          <code style="display: block; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: 400 0.9375rem/1.6 ui-monospace, Menlo, monospace; white-space: pre-line">git checkout a41f9c2
+npm install
+npm run dev</code>
+          <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Opens at localhost:5173. Logs and build output are saved with attempt #14.</span>
+        </section>
+        <section style="display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+          <h2 style="margin: 0; font: 500 1rem/1.25 'Source Serif 4', Georgia, serif">Earlier attempts on T-07</h2>
+          <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif">
+            <li style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500">a41f9c2 · this one</span><span style="color: var(--goodtext)">6 of 6 required passed</span></li>
+            <li style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 500">b02e8d1 · attempt #11</span><span style="color: var(--bad)">Blocked. Unknown code fallback failed.</span></li>
+          </ol>
+        </section>
+      </div>
+    <div class="inkbar" aria-hidden="true" style="position: absolute; right: 20px; bottom: 14px; display: flex; align-items: center; gap: 6px; isolation: isolate"><i></i><i></i><i></i><i></i><svg width="17" height="17" sc-camel-view-box="0 0 18 18" fill="none" stroke="var(--sheet-ink)" stroke-width="1" style="margin-left: 4px"><circle cx="9" cy="9" r="5"></circle><path d="M9 0v18M0 9h18"></path></svg></div></main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;reduce&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false},&quot;mat&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;green&quot;,&quot;black&quot;,&quot;blue&quot;,&quot;cream&quot;],&quot;default&quot;:&quot;green&quot;},&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1320}}">
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const mat = st.mat || this.props.mat || 'green';
+    const dark = mat === 'black';
+    const pick = {}, ring = {}, on = {};
+    ['green','black','blue','cream'].forEach((k) => { pick[k] = () => this.setState({ mat: k }); ring[k] = k === mat ? '2px solid rgb(var(--mis-rgb))' : 'none'; on[k] = k === mat; });
+    const toggleTheme = () => this.setState(dark ? { mat: st.lastLight || 'green' } : { mat: 'black', lastLight: mat });
+    const reduce = !!(st.reduce !== undefined ? st.reduce : this.props.reduce);
+    return { dark, toggleTheme, matClass: 'mat-' + mat, pick, ring, on, matName: mat, pickMat: (k) => this.setState({ mat: k }), reduce, toggleReduce: () => this.setState({ reduce: !reduce }), rx: reduce ? 'rx' : '' };
+  }
+}
+</script>
+
+
+</body></html>

@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Needs you</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/arachne.css">
+<script src="assets/Nav.js"></script>
+<script src="assets/dc-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.th{--bg:#FDFAF5;--surface:#FFFFFF;--muted:#F6F0E7;--line:#EEE5D8;--line2:#E0D3C2;--faint:#B9A898;--ink:#2B211C;--ink2:#6B5B51;--acc50:#FCE9DF;--acc:#C2441F;--acc900:#8A2C12;--good:#3A8A55;--goodtext:#2E6B3F;--bad:#A1201B;--warn:#F6C445;--airow:#FFF9F2;--good50:#D7F0DC;--dot:#E3D3BF;--on-accent:#FFFDF9;--sidebar:#F6F0E7;--sb:#F6F0E7;--sbact:rgba(43,33,28,.07);--weekend:rgba(243,233,220,.6);--grouprow:rgba(251,246,238,.7);--groupfill:rgba(252,233,223,.5)}
+
+
+
+input[type=radio]{accent-color:var(--acc)}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%;min-width:640px}
+.t th,.t td{border-bottom:1px solid var(--line);padding:10px 14px;text-align:left;vertical-align:top;font:400 0.9375rem/1.45 'Source Serif 4',Georgia,serif;color:var(--ink)}
+.t thead th{font-weight:600;color:var(--ink2);background:var(--muted)}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+/*end*/
+</style>
+</helmet>
+<div class="th paper riso {{matClass}} {{rx}}" style="display: flex; flex-wrap: wrap; align-items: stretch; min-height: 960px; background-color: var(--bg); font-family: 'Source Serif 4', Georgia, serif; color: var(--ink)">
+  <div style="flex: 1 1 248px; background: var(--sidebar); border-right: 1px solid var(--line)">
+    <dc-import name="Nav" active="needs" dark="{{dark}}" on-toggle-theme="{{toggleTheme}}" mat="{{matName}}" on-pick-mat="{{pickMat}}" reduce="{{reduce}}" on-toggle-reduce="{{toggleReduce}}" hint-size="100%,960px"></dc-import>
+  </div>
+  <div class="matt" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 28px; background: transparent; border-bottom: 1px solid var(--line)">
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Pantry tracker / Needs you</span>
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Independent tasks keep running: T-06, T-07, T-10</span>
+    </header>
+    <main style="box-sizing: border-box; width: 100%; max-width: 1240px; padding: 36px 40px; display: flex; flex-direction: column; gap: 24px">
+      <h1 style="margin: 0; font: 700 2.375rem/1.15 'Fraunces', Georgia, serif; letter-spacing: -0.01em">Needs you</h1>
+      <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+        <nav aria-label="Waiting decisions" style="flex: 0 0 236px; display: flex; flex-direction: column; gap: 8px">
+          <a href="#d1" aria-current="true" style="display: flex; flex-direction: column; gap: 4px; padding: 16px; background: var(--surface); border: 1px solid var(--acc); border-radius: 8px; text-decoration: none; color: var(--ink)">
+            <span style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Store expiry dates in UTC or local time?</span>
+            <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Agent question · blocks 2 tasks · 21:10</span>
+          </a>
+          <a href="Review.dc.html" style="display: flex; flex-direction: column; gap: 4px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: var(--ink)">
+            <span style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Review a41f9c2 before it merges</span>
+            <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Approval · T-07 Barcode scan · 22:41</span>
+          </a>
+          <a href="NeedsYou.dc.html" style="display: flex; flex-direction: column; gap: 4px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: var(--ink)">
+            <span style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Publish 3 issues to GitHub</span>
+            <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Approval · from spec r4 · 22:30</span>
+          </a>
+          <a href="Learn.dc.html" style="padding: 8px 4px; font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Decision history · 14 recorded</a>
+          <div style="margin-top: 20px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center"><span class="pr one" aria-hidden="true" style="width: 200px; height: 184px; "><i class="k"></i></span><span style="max-width: 200px; font: 400 0.9375rem/1.45 'Source Serif 4', Georgia, serif; color: var(--ink2)">T-08 is resting while you decide. Take your time.</span></div>
+        </nav>
+
+        <article id="d1" style="flex: 3 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 28px; padding: 32px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <div style="display: flex; flex-wrap: wrap; gap: 8px">
+              <span style="display: inline-flex; align-items: center; height: 24px; padding: 0 10px; background: var(--warn); color: var(--ink); border-radius: 10px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif">Requirements conflict</span>
+              <span style="display: inline-flex; align-items: center; height: 24px; padding: 0 10px; background: var(--acc50); color: var(--acc900); border-radius: 10px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif">Blocks 2 tasks</span>
+              <span style="display: inline-flex; align-items: center; height: 24px; padding: 0 10px; background: var(--muted); color: var(--ink2); border-radius: 10px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif">Waiting 3 hours</span>
+              <a href="#comments" style="display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 10px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; text-decoration: none"><svg width="14" height="14" sc-camel-view-box="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 4.5h13v8.5h-7l-4 3v-3h-2z"></path></svg>3 comments</a>
+            </div>
+            <h2 style="margin: 0; font: 600 1.75rem/1.2 'Fraunces', Georgia, serif">Store expiry dates in UTC or local time?</h2>
+            <p style="margin: 0; font: 400 1rem/1.55 'Source Serif 4', Georgia, serif; color: var(--ink2)">Asked by attempt #12 on T-08 Expiry date storage. Work paused at commit <a href="Review.dc.html">3d91e7a</a>.</p>
+          </div>
+          <nav aria-label="Decision views" style="display: flex; gap: 28px; border-bottom: 2px solid var(--line)"><a href="NeedsYou.dc.html" aria-current="page" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid var(--acc); color: var(--ink); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Context</a><a href="NeedsYouEvidence.dc.html" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--ink2); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Evidence</a></nav>
+
+
+          <section style="display: flex; flex-direction: column; gap: 10px">
+            <h3 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">What you are deciding</h3>
+            <p style="margin: 0; max-width: 68ch; font: 400 1rem/1.6 'Source Serif 4', Georgia, serif; color: var(--ink)">Each pantry item has a "use by" day printed on the pack. The app saves that day when you scan or type an item. Later, the reminder task reads it to warn you 3 days before the item expires.</p>
+            <p style="margin: 0; max-width: 68ch; font: 400 1rem/1.6 'Source Serif 4', Georgia, serif; color: var(--ink)">You gave two rules that clash. The spec says an item expires at the end of the day on the pack, wherever you are. Your research note says to store every time in UTC. If the day is saved as UTC midnight, anyone west of UTC sees the wrong day. You need to pick how this one date is saved.</p>
+            <p style="margin: 0; max-width: 68ch; font: 400 1rem/1.6 'Source Serif 4', Georgia, serif; color: var(--ink)">The choice changes saved data, so it is hard to undo once items exist. That is why the agent stopped and asked. The sections below show where the date flows, a worked example, the options side by side and what is waiting on you.</p>
+          </section>
+
+          <section style="display: flex; flex-direction: column; gap: 10px">
+            <h3 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Background</h3>
+            <dl style="margin: 0; display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px 16px; font: 400 1rem/1.55 'Source Serif 4', Georgia, serif">
+              <dt style="color: var(--ink2)">The task</dt><dd style="margin: 0">T-08 saves an expiry date with each pantry item. T-09 Expiry reminders reads it.</dd>
+              <dt style="color: var(--ink2)">What the spec says</dt><dd style="margin: 0"><a href="Spec.dc.html">AC-4</a>: an item "<mark style="background: var(--acc50); color: inherit; padding: 0 2px; border-radius: 3px; box-shadow: inset 0 -2px 0 rgb(var(--mis-rgb, 194,68,31))">expires at the end of the day shown on the pack</mark>".</dd>
+              <dt style="color: var(--ink2)">What research says</dt><dd style="margin: 0">Your note from the Trail log project: store all times in UTC so sync stays simple. <a href="Research.dc.html">Open in Research</a></dd>
+              <dt style="color: var(--ink2)">What the agent tried</dt><dd style="margin: 0">It saved each date as UTC midnight. A test run with a Los Angeles time zone then showed milk due on 13 December instead of 14 December. <a href="Review.dc.html">See the failing test</a></dd>
+              <dt style="color: var(--ink2)">Why it stopped</dt><dd style="margin: 0">Both rules come from you. Picking one changes stored data, so the agent asked rather than guessed.</dd>
+            </dl>
+            <aside aria-label="Comments" style="display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px"><span style="display: flex; align-items: center; gap: 6px; font: 500 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink2)"><svg width="14" height="14" sc-camel-view-box="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 4.5h13v8.5h-7l-4 3v-3h-2z"></path></svg>2 comments on "the end of the day shown on the pack"</span><ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px"><li style="display: flex; gap: 10px; align-items: flex-start"><span aria-hidden="true" style="flex: 0 0 auto; width: 26px; height: 26px; border-radius: 13px; background: var(--muted); color: var(--ink); font: 600 0.8125rem/26px 'Source Serif 4', Georgia, serif; text-align: center">You</span><div style="display: flex; flex-direction: column; gap: 2px"><span style="font: 600 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink)">You <span style="font-weight: 400; color: var(--ink2)">· 10:02</span></span><span style="font: 400 1rem/1.55 'Source Serif 4', Georgia, serif; color: var(--ink)">Whose day: where I bought it, or where I am now?</span></div></li><li style="display: flex; gap: 10px; align-items: flex-start"><span aria-hidden="true" style="flex: 0 0 auto; width: 26px; height: 26px; border-radius: 13px; display: flex; align-items: center; justify-content: center; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line2); font: 600 0.875rem/26px 'Source Serif 4', Georgia, serif; text-align: center"><svg class="" aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 64 64" style="flex: none"><g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><g><path d="M20.500 15C13 5 7 10 5 19"></path><path d="M19 23C10 14 4 22 3 32"></path><path d="M20 32C11 26 6 34 6 45"></path><path d="M24 41C16 37 13 46 14 58"></path></g><g transform="matrix(-1 0 0 1 64 0)"><path d="M20.500 15C13 5 7 10 5 19"></path><path d="M19 23C10 14 4 22 3 32"></path><path d="M20 32C11 26 6 34 6 45"></path><path d="M24 41C16 37 13 46 14 58"></path></g></g><path d="M32 7C22 7 17.500 15 18.500 25C19.500 36 24 47 32 47C40 47 44.500 36 45.500 25C46.500 15 42 7 32 7Z" fill="currentColor"></path><path d="M32 14C29 20 24 21.500 23.500 27C23.500 35.500 27.500 43 32 43C36.500 43 40.500 35.500 40.500 27C40 21.500 35 20 32 14Z" style="fill: rgb(var(--mis-rgb))"></path></svg></span><div style="display: flex; flex-direction: column; gap: 2px"><span style="font: 600 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink)">Arachne <span style="font-weight: 400; color: var(--ink2)">· 10:02</span></span><span style="font: 400 1rem/1.55 'Source Serif 4', Georgia, serif; color: var(--ink)">Where you are now. "End of the day" means 23:59 in your current time zone. A plain calendar date keeps the day as 14 December, and the end of that day is worked out wherever you open the app.</span></div></li></ol><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px"><label style="flex: 1 1 220px; display: flex"><input type="text" aria-label="Reply in this thread" placeholder="Reply…" style="flex: 1 1 auto; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 10px; background: var(--bg); border: 1px solid var(--line2); border-radius: 8px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; color: var(--ink)"></label><button type="button" style="height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Add to decision record</button><button type="button" style="height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Resolve</button></div></aside>
+          </section>
+
+          <section style="display: flex; flex-direction: column; gap: 12px">
+            <h3 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Where the date goes</h3>
+            <div style="overflow-x: auto">
+              <div style="position: relative; width: 680px; height: 176px">
+                <svg role="img" aria-label="From Scan or type to Item store" width="55" height="8" sc-camel-view-box="0 0 55 8" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 128px; top: 88px; width: 55px; height: 8px; overflow: visible; fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-1" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#6B5B51" stroke="none" style="stroke: none; fill: var(--ink2); fill: context-stroke"></path></marker></defs><path d="M 0 4 L 51 4" marker-end="url(#dc-arrow-head-filled-1)"></path></svg>
+                <svg role="img" aria-label="From Item store to Reminder schedule" width="55" height="8" sc-camel-view-box="0 0 55 8" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 312px; top: 88px; width: 55px; height: 8px; overflow: visible; fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-2" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#6B5B51" stroke="none" style="stroke: none; fill: var(--ink2); fill: context-stroke"></path></marker></defs><path d="M 0 4 L 51 4" marker-end="url(#dc-arrow-head-filled-2)"></path></svg>
+                <svg role="img" aria-label="From Reminder schedule to Banner" width="55" height="8" sc-camel-view-box="0 0 55 8" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 496px; top: 88px; width: 55px; height: 8px; overflow: visible; fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-3" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#6B5B51" stroke="none" style="stroke: none; fill: var(--ink2); fill: context-stroke"></path></marker></defs><path d="M 0 4 L 51 4" marker-end="url(#dc-arrow-head-filled-3)"></path></svg>
+                <div style="position: absolute; left: 0px; top: 64px; width: 128px; height: 56px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; font: 600 0.9375rem/20px 'Source Serif 4', Georgia, serif">Scan or type</div>
+                <div style="position: absolute; left: 184px; top: 64px; width: 128px; height: 56px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--acc50); border: 1px dashed var(--acc); border-radius: 8px; font: 600 0.9375rem/20px 'Source Serif 4', Georgia, serif">Item store</div>
+                <div style="position: absolute; left: 368px; top: 64px; width: 128px; height: 56px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; font: 600 0.9375rem/20px 'Source Serif 4', Georgia, serif">Reminder schedule</div>
+                <div style="position: absolute; left: 552px; top: 64px; width: 128px; height: 56px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; font: 600 0.9375rem/20px 'Source Serif 4', Georgia, serif">Banner</div>
+                <div style="position: absolute; left: 164px; top: 28px; width: 168px; text-align: center; font: 600 14px/16px 'Source Serif 4', Georgia, serif; color: var(--acc)">You decide the format here</div>
+                <div style="position: absolute; left: 0px; top: 132px; width: 128px; text-align: center; font: 400 14px/16px 'Source Serif 4', Georgia, serif; color: var(--ink2)">Day read from the pack</div>
+                <div style="position: absolute; left: 184px; top: 132px; width: 128px; text-align: center; font: 400 14px/16px 'Source Serif 4', Georgia, serif; color: var(--ink2)">Saved with the item</div>
+                <div style="position: absolute; left: 368px; top: 132px; width: 128px; text-align: center; font: 400 14px/16px 'Source Serif 4', Georgia, serif; color: var(--ink2)">Picks the day to remind</div>
+                <div style="position: absolute; left: 552px; top: 132px; width: 128px; text-align: center; font: 400 14px/16px 'Source Serif 4', Georgia, serif; color: var(--ink2)">Shows 3 days before</div>
+              </div>
+            </div>
+          </section>
+
+          <section style="display: flex; flex-direction: column; gap: 12px">
+            <h3 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Example: milk marked 14 December</h3>
+            <div style="overflow-x: auto; border: 1px solid var(--line); border-radius: 8px">
+              <sc-raw-table class="t">
+                <sc-raw-thead>
+                  <sc-raw-tr><sc-raw-th scope="col" style="width: 40%">How the date is saved</sc-raw-th><sc-raw-th scope="col" style="width: 30%">Shown in Sydney</sc-raw-th><sc-raw-th scope="col" style="width: 30%">Shown in Los Angeles</sc-raw-th></sc-raw-tr>
+                </sc-raw-thead>
+                <sc-raw-tbody>
+                  <sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Calendar date, no time zone</sc-raw-th><sc-raw-td style="color: var(--goodtext); font-weight: 600">14 December</sc-raw-td><sc-raw-td style="color: var(--goodtext); font-weight: 600">14 December</sc-raw-td></sc-raw-tr>
+                  <sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">UTC timestamp at midnight</sc-raw-th><sc-raw-td style="color: var(--goodtext); font-weight: 600">14 December</sc-raw-td><sc-raw-td style="color: var(--bad); font-weight: 600">13 December · wrong day</sc-raw-td></sc-raw-tr>
+                  <sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Local timestamp with zone</sc-raw-th><sc-raw-td style="color: var(--goodtext); font-weight: 600">14 December</sc-raw-td><sc-raw-td style="color: var(--goodtext); font-weight: 600">14 December</sc-raw-td></sc-raw-tr>
+                </sc-raw-tbody>
+              </sc-raw-table>
+            </div>
+          </section>
+
+          <section style="display: flex; flex-direction: column; gap: 12px">
+            <h3 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Options compared</h3>
+            <div style="overflow-x: auto; border: 1px solid var(--line); border-radius: 8px">
+              <sc-raw-table class="t">
+                <sc-raw-thead>
+                  <sc-raw-tr><sc-raw-th scope="col" style="width: 28%">Option</sc-raw-th><sc-raw-th scope="col" style="width: 16%">Meets AC-4</sc-raw-th><sc-raw-th scope="col" style="width: 18%">Sync</sc-raw-th><sc-raw-th scope="col" style="width: 16%">Extra work</sc-raw-th><sc-raw-th scope="col" style="width: 22%">Main risk</sc-raw-th></sc-raw-tr>
+                </sc-raw-thead>
+                <sc-raw-tbody>
+                  <sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Calendar date, no time zone</sc-raw-th><sc-raw-td>Yes</sc-raw-td><sc-raw-td>Simple. Sent as text, like 2026-12-14.</sc-raw-td><sc-raw-td>Small</sc-raw-td><sc-raw-td>Needs care if reminders ever need an exact hour.</sc-raw-td></sc-raw-tr>
+                  <sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">UTC timestamp at midnight</sc-raw-th><sc-raw-td style="color: var(--bad)">No</sc-raw-td><sc-raw-td>Simplest</sc-raw-td><sc-raw-td>None</sc-raw-td><sc-raw-td>Wrong day for anyone west of UTC.</sc-raw-td></sc-raw-tr>
+                  <sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Local timestamp with zone</sc-raw-th><sc-raw-td>Yes</sc-raw-td><sc-raw-td>Harder. Every device must agree on zones.</sc-raw-td><sc-raw-td>Large</sc-raw-td><sc-raw-td>More code and tests for a small app.</sc-raw-td></sc-raw-tr>
+                </sc-raw-tbody>
+              </sc-raw-table>
+            </div>
+            <aside aria-label="Comments" style="display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px"><span style="display: flex; align-items: center; gap: 6px; font: 500 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink2)"><svg width="14" height="14" sc-camel-view-box="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 4.5h13v8.5h-7l-4 3v-3h-2z"></path></svg>1 comment on "Local timestamp with zone"</span><ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px"><li style="display: flex; gap: 10px; align-items: flex-start"><span aria-hidden="true" style="flex: 0 0 auto; width: 26px; height: 26px; border-radius: 13px; background: var(--muted); color: var(--ink); font: 600 0.8125rem/26px 'Source Serif 4', Georgia, serif; text-align: center">You</span><div style="display: flex; flex-direction: column; gap: 2px"><span style="font: 600 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink)">You <span style="font-weight: 400; color: var(--ink2)">· 10:05</span></span><span style="font: 400 1rem/1.55 'Source Serif 4', Georgia, serif; color: var(--ink)">Why is the local timestamp option "large" work?</span></div></li><li style="display: flex; gap: 10px; align-items: flex-start"><span aria-hidden="true" style="flex: 0 0 auto; width: 26px; height: 26px; border-radius: 13px; display: flex; align-items: center; justify-content: center; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line2); font: 600 0.875rem/26px 'Source Serif 4', Georgia, serif; text-align: center"><svg class="" aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 64 64" style="flex: none"><g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><g><path d="M20.500 15C13 5 7 10 5 19"></path><path d="M19 23C10 14 4 22 3 32"></path><path d="M20 32C11 26 6 34 6 45"></path><path d="M24 41C16 37 13 46 14 58"></path></g><g transform="matrix(-1 0 0 1 64 0)"><path d="M20.500 15C13 5 7 10 5 19"></path><path d="M19 23C10 14 4 22 3 32"></path><path d="M20 32C11 26 6 34 6 45"></path><path d="M24 41C16 37 13 46 14 58"></path></g></g><path d="M32 7C22 7 17.500 15 18.500 25C19.500 36 24 47 32 47C40 47 44.500 36 45.500 25C46.500 15 42 7 32 7Z" fill="currentColor"></path><path d="M32 14C29 20 24 21.500 23.500 27C23.500 35.500 27.500 43 32 43C36.500 43 40.500 35.500 40.500 27C40 21.500 35 20 32 14Z" style="fill: rgb(var(--mis-rgb))"></path></svg></span><div style="display: flex; flex-direction: column; gap: 2px"><span style="font: 600 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink)">Arachne <span style="font-weight: 400; color: var(--ink2)">· 10:05</span></span><span style="font: 400 1rem/1.55 'Source Serif 4', Georgia, serif; color: var(--ink)">Every device must save and convert time zones, and each test then needs a set of zones to run in. That is about a day of work for little gain in a single-user app.</span></div></li></ol><div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px"><label style="flex: 1 1 220px; display: flex"><input type="text" aria-label="Reply in this thread" placeholder="Reply…" style="flex: 1 1 auto; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 10px; background: var(--bg); border: 1px solid var(--line2); border-radius: 8px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; color: var(--ink)"></label><button type="button" style="height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Add to decision record</button><button type="button" style="height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Resolve</button></div></aside>
+          </section>
+
+          <section style="display: flex; flex-direction: column; gap: 12px">
+            <h3 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">What waits on this</h3>
+            <div style="overflow-x: auto">
+              <div style="position: relative; width: 680px; height: 232px">
+                <div style="position: absolute; left: 0px; top: 120px; width: 680px; height: 96px; background: var(--muted); border-radius: 10px"></div>
+                <svg role="img" aria-label="From Your decision to T-08 Expiry date storage" width="75" height="8" sc-camel-view-box="0 0 75 8" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 176px; top: 48px; width: 75px; height: 8px; overflow: visible; fill: none; stroke: var(--bad); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-4" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#A1201B" stroke="none" style="stroke: none; fill: var(--bad); fill: context-stroke"></path></marker></defs><path d="M 0 4 L 71 4" marker-end="url(#dc-arrow-head-filled-4)"></path></svg>
+                <svg role="img" aria-label="From T-08 Expiry date storage to T-09 Expiry reminders" width="75" height="8" sc-camel-view-box="0 0 75 8" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 428px; top: 48px; width: 75px; height: 8px; overflow: visible; fill: none; stroke: var(--bad); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 6 6"><defs><marker id="dc-arrow-head-filled-5" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#A1201B" stroke="none" style="stroke: none; fill: var(--bad); fill: context-stroke"></path></marker></defs><path d="M 0 4 L 71 4" marker-end="url(#dc-arrow-head-filled-5)"></path></svg>
+                <div style="position: absolute; left: 0px; top: 24px; width: 176px; height: 56px; box-sizing: border-box; padding: 8px 12px; display: flex; align-items: center; background: var(--warn); color: var(--ink); border-radius: 8px; font: 400 0.875rem/20px 'Source Serif 4', Georgia, serif"><span><b style="font-weight: 600">Your decision</b><br>Date format</span></div>
+                <div style="position: absolute; left: 252px; top: 24px; width: 176px; height: 56px; box-sizing: border-box; padding: 8px 12px; display: flex; align-items: center; background: var(--surface); border: 2px dashed var(--bad); border-radius: 8px; font: 400 0.875rem/20px 'Source Serif 4', Georgia, serif"><span><b style="font-weight: 600">T-08</b> · paused<br>Expiry date storage</span></div>
+                <div style="position: absolute; left: 504px; top: 24px; width: 176px; height: 56px; box-sizing: border-box; padding: 8px 12px; display: flex; align-items: center; background: var(--surface); border: 2px dashed var(--faint); border-radius: 8px; font: 400 0.875rem/20px 'Source Serif 4', Georgia, serif"><span><b style="font-weight: 600">T-09</b> · waiting<br>Expiry reminders</span></div>
+                <div style="position: absolute; left: 16px; top: 152px; width: 176px; height: 48px; box-sizing: border-box; padding: 8px 12px; display: flex; align-items: center; background: var(--run50); border: 1px solid var(--run); border-radius: 8px; font: 400 0.875rem/18px 'Source Serif 4', Georgia, serif"><span><b style="font-weight: 600">T-06</b> · Item list API</span></div>
+                <div style="position: absolute; left: 252px; top: 152px; width: 176px; height: 48px; box-sizing: border-box; padding: 8px 12px; display: flex; align-items: center; background: var(--good50); border: 1px solid var(--good); border-radius: 8px; font: 400 0.875rem/18px 'Source Serif 4', Georgia, serif; color: var(--ink)"><span><b style="font-weight: 600">T-07</b> · Barcode scan</span></div>
+                <div style="position: absolute; left: 488px; top: 152px; width: 176px; height: 48px; box-sizing: border-box; padding: 8px 12px; display: flex; align-items: center; background: var(--run50); border: 1px solid var(--run); border-radius: 8px; font: 400 0.875rem/18px 'Source Serif 4', Georgia, serif"><span><b style="font-weight: 600">T-10</b> · Pantry search</span></div>
+                <div style="position: absolute; left: 16px; top: 128px; width: 240px; font: 600 14px/16px 'Source Serif 4', Georgia, serif; color: var(--ink2)">Not affected · still running</div>
+              </div>
+            </div>
+          </section>
+
+          <h3 style="margin: 8px 0 0; padding-top: 20px; border-top: 1px solid var(--line2); font: 600 1.5rem/1.3 'Fraunces', Georgia, serif">Your decision</h3>
+
+
+          <section style="display: flex; flex-direction: column; gap: 8px; padding: 18px 20px; background: var(--good50); border-radius: 10px">
+            <h3 style="margin: 0; font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--goodtext)">Agent's recommendation<button type="button" style="float: right; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer"><svg width="14" height="14" sc-camel-view-box="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 4.5h13v8.5h-7l-4 3v-3h-2z"></path></svg>Comment</button></h3>
+            <p style="margin: 0; font: 400 1rem/1.55 'Source Serif 4', Georgia, serif">Save the expiry as a calendar date with no time zone. Keep UTC for every other timestamp, like "added at". This meets AC-4 and keeps your sync rule for everything else.</p><a href="NeedsYouEvidence.dc.html" style="align-self: flex-start; font: 600 1rem/1.4 'Source Serif 4', Georgia, serif">See the evidence behind this</a><a href="NeedsYouEvidence.dc.html#code" style="align-self: flex-start; font: 600 1rem/1.4 'Source Serif 4', Georgia, serif">View the 5 code files this changes</a>
+          </section>
+
+          <fieldset style="margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px">
+            <legend style="margin-bottom: 8px; padding: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Your answer</legend>
+            <label style="display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif; cursor: pointer"><input type="radio" name="d1" style="margin: 4px 0 0"><span><b style="font-weight: 600">Calendar date, no time zone</b>. The agent recommends this. Small change.</span></label>
+            <label style="display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif; cursor: pointer"><input type="radio" name="d1" style="margin: 4px 0 0"><span><b style="font-weight: 600">UTC timestamp at midnight</b>. This would also change AC-4.</span></label>
+            <label style="display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 8px; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif; cursor: pointer"><input type="radio" name="d1" style="margin: 4px 0 0"><span><b style="font-weight: 600">Local timestamp with zone</b>. Adds about a day of work.</span></label>
+          </fieldset>
+
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <label for="why" style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Why did you choose this? (required, saved to the decision record)</label>
+            <textarea id="why" rows="3" placeholder="In your own words. Learn will quote this later." style="box-sizing: border-box; width: 100%; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; font: 400 1rem/1.45 'Source Serif 4', Georgia, serif; color: var(--ink); resize: vertical"></textarea>
+          </div>
+
+          <section id="comments" aria-label="Discuss with Arachne" style="display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; background: var(--muted); border-radius: 10px">
+            <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px">
+              <h3 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Discuss with Arachne</h3>
+              <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Work stays paused while you talk it through</span>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px">
+              <button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 15px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Explain time zones simply</button>
+              <button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 15px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">What would you choose, and why?</button>
+              <button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 15px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Show me the failing test</button>
+              <button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 15px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">What if I change my mind later?</button>
+            </div>
+            <label for="ask-arachne" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Ask Arachne about this decision</label>
+            <textarea id="ask-arachne" rows="2" placeholder="Ask a question, push back, or ask for more evidence…" style="box-sizing: border-box; width: 100%; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; font: 400 1rem/1.45 'Source Serif 4', Georgia, serif; color: var(--ink); resize: vertical"></textarea>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px">
+              <label style="display: flex; align-items: center; gap: 8px; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)"><input type="checkbox" checked="" style="width: 16px; height: 16px; margin: 0; accent-color: var(--acc)">Post the answer as a comment on this page</label>
+              <button type="button" style="height: 30px; padding: 0 14px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Ask</button>
+            </div>
+          </section>
+
+          <div style="position: sticky; bottom: 0; z-index: 3; margin: 0 -32px -32px; padding: 14px 32px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; box-shadow: 0 -6px 14px rgba(0,0,0,.06)">
+            <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)" id="gate-note">Choose an answer and give your reason to continue</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px">
+              <button type="button" style="height: 32px; padding: 0 14px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Ask for more evidence</button>
+              <button type="button" id="record" disabled="" aria-describedby="gate-note" style="height: 32px; padding: 0 14px; background: transparent; color: var(--ink2); border: 1px dashed var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif">Record and resume</button>
+            </div>
+          </div>
+        </article>
+      </div>
+      <div role="status" style="position: sticky; bottom: 92px; z-index: 4; align-self: flex-start; display: flex; align-items: center; gap: 14px; padding: 10px 14px; background: var(--ink); color: var(--surface); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.2); font: 400 1rem/1.4 'Source Serif 4', Georgia, serif">Comment resolved.<button type="button" style="height: 30px; padding: 0 12px; background: transparent; color: var(--surface); border: 1px solid currentColor; border-radius: 6px; font: 600 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Undo</button></div>
+    <div class="inkbar" aria-hidden="true" style="position: absolute; right: 20px; bottom: 14px; display: flex; align-items: center; gap: 6px; isolation: isolate"><i></i><i></i><i></i><i></i><svg width="17" height="17" sc-camel-view-box="0 0 18 18" fill="none" stroke="var(--sheet-ink)" stroke-width="1" style="margin-left: 4px"><circle cx="9" cy="9" r="5"></circle><path d="M9 0v18M0 9h18"></path></svg></div></main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;reduce&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false},&quot;mat&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;green&quot;,&quot;black&quot;,&quot;blue&quot;,&quot;cream&quot;],&quot;default&quot;:&quot;green&quot;},&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:3600}}">
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const mat = st.mat || this.props.mat || 'green';
+    const dark = mat === 'black';
+    const pick = {}, ring = {}, on = {};
+    ['green','black','blue','cream'].forEach((k) => { pick[k] = () => this.setState({ mat: k }); ring[k] = k === mat ? '2px solid rgb(var(--mis-rgb))' : 'none'; on[k] = k === mat; });
+    const toggleTheme = () => this.setState(dark ? { mat: st.lastLight || 'green' } : { mat: 'black', lastLight: mat });
+    const reduce = !!(st.reduce !== undefined ? st.reduce : this.props.reduce);
+    return { dark, toggleTheme, matClass: 'mat-' + mat, pick, ring, on, matName: mat, pickMat: (k) => this.setState({ mat: k }), reduce, toggleReduce: () => this.setState({ reduce: !reduce }), rx: reduce ? 'rx' : '' };
+  }
+}
+</script>
+
+
+</body></html>

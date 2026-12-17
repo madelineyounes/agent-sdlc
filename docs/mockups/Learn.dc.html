@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Learn</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/arachne.css">
+<script src="assets/Nav.js"></script>
+<script src="assets/dc-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.th{--bg:#FDFAF5;--surface:#FFFFFF;--muted:#F6F0E7;--line:#EEE5D8;--line2:#E0D3C2;--faint:#B9A898;--ink:#2B211C;--ink2:#6B5B51;--acc50:#FCE9DF;--acc:#C2441F;--acc900:#8A2C12;--good:#3A8A55;--goodtext:#2E6B3F;--bad:#A1201B;--warn:#F6C445;--airow:#FFF9F2;--good50:#D7F0DC;--dot:#E3D3BF;--on-accent:#FFFDF9;--sidebar:#F6F0E7;--sb:#F6F0E7;--sbact:rgba(43,33,28,.07);--weekend:rgba(243,233,220,.6);--grouprow:rgba(251,246,238,.7);--groupfill:rgba(252,233,223,.5)}
+
+
+
+/*end*/
+</style>
+</helmet>
+<div class="th paper riso {{matClass}} {{rx}}" style="display: flex; flex-wrap: wrap; align-items: stretch; min-height: 960px; background-color: var(--bg); font-family: 'Source Serif 4', Georgia, serif; color: var(--ink)">
+  <div style="flex: 1 1 248px; background: var(--sidebar); border-right: 1px solid var(--line)">
+    <dc-import name="Nav" active="learn" dark="{{dark}}" on-toggle-theme="{{toggleTheme}}" mat="{{matName}}" on-pick-mat="{{pickMat}}" reduce="{{reduce}}" on-toggle-reduce="{{toggleReduce}}" hint-size="100%,960px"></dc-import>
+  </div>
+  <div class="matt" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 28px; background: transparent; border-bottom: 1px solid var(--line)">
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Pantry tracker / Learn</span>
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Explanations link to your decisions, specs, code and sources</span>
+    </header>
+    <main style="box-sizing: border-box; width: 100%; max-width: 1240px; padding: 36px 40px; display: flex; flex-direction: column; gap: 24px">
+      <div style="display: flex; align-items: center; gap: 16px"><span class="pr one" aria-hidden="true" style="width: 104px; height: 95px; margin: -20px 0 -12px -8px"><i class="k"></i></span><h1 style="margin: 0; font: 700 2.375rem/1.15 'Fraunces', Georgia, serif; letter-spacing: -0.01em">Learn</h1></div>
+      <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+        <nav aria-label="Topics" style="flex: 0 0 250px; display: flex; flex-direction: column; gap: 16px">
+          <form role="search" style="display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--surface); border: 1px solid var(--line2); border-radius: 10px">
+            <label for="learn-ask" style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">Ask about anything</label>
+            <textarea id="learn-ask" rows="2" placeholder="For example: how does Arachne pick which agent runs a task?" style="box-sizing: border-box; width: 100%; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line2); border-radius: 8px; font: 400 0.9375rem/1.45 'Source Serif 4', Georgia, serif; color: var(--ink); resize: vertical"></textarea>
+            <button type="button" style="align-self: flex-start; height: 30px; padding: 0 12px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Explain it</button>
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Answers use this project's decisions, specs, code and sources.</span>
+          </form>
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <h2 style="margin: 0; padding: 0 4px; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2)">Choices in this project</h2>
+            <a href="#t1" aria-current="true" style="padding: 12px; background: var(--surface); border: 1px solid var(--acc); border-radius: 8px; color: var(--ink); text-decoration: none; font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Why barcode lookup uses Open Food Facts</a>
+            <a href="Learn.dc.html" style="padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Why the board uses one local store</a>
+            <a href="NeedsYou.dc.html" style="padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif">How expiry dates are stored <span style="color: var(--ink2)">· waiting for your decision</span></a>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <h2 style="margin: 0; padding: 0 4px; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2)">Concepts</h2>
+            <a href="Learn.dc.html" style="padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif">What a worktree is</a>
+            <a href="Learn.dc.html" style="padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif">How a route is picked</a>
+            <a href="Learn.dc.html" style="padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Why a new commit needs new checks</a>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <h2 style="margin: 0; padding: 0 4px; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink2)">Your questions</h2>
+            <a href="Learn.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none"><span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif">How does Arachne pick which agent runs?</span><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Asked yesterday · 2 follow-ups</span></a>
+            <a href="Learn.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none"><span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif">What makes a commit "ready to merge"?</span><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Asked 8 December</span></a>
+          </div>
+        </nav>
+
+        <article id="t1" style="flex: 3 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 28px; padding: 32px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <span style="display: inline-flex; align-self: flex-start; align-items: center; height: 24px; padding: 0 10px; background: var(--good50); color: var(--goodtext); border-radius: 10px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif">Built in a41f9c2</span>
+            <h2 style="margin: 0; font: 600 1.75rem/1.2 'Fraunces', Georgia, serif">Why barcode lookup uses Open Food Facts</h2>
+          </div>
+
+          <section style="display: flex; flex-direction: column; gap: 6px; padding: 18px 20px; background: var(--acc50); border-radius: 10px">
+            <h3 style="margin: 0; font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--acc900)">Short answer</h3>
+            <p style="margin: 0; font: 400 1rem/1.6 'Source Serif 4', Georgia, serif">A barcode is just a number. To turn it into "Milk, 2 L", the app asks a product database. Open Food Facts is free, needs no key, and knows most Australian groceries.</p>
+          </section>
+
+          <section style="display: flex; flex-direction: column; gap: 12px">
+            <h3 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">How it works here</h3>
+            <div style="overflow-x: auto">
+              <div style="position: relative; width: 680px; height: 196px">
+                <svg role="img" aria-label="From Camera to zxing decode" width="55" height="8" sc-camel-view-box="0 0 55 8" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 128px; top: 112px; width: 55px; height: 8px; overflow: visible; fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-1" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#6B5B51" stroke="none" style="stroke: none; fill: var(--ink2); fill: context-stroke"></path></marker></defs><path d="M 0 4 L 51 4" marker-end="url(#dc-arrow-head-filled-1)"></path></svg>
+                <svg role="img" aria-label="From zxing decode to lookup.ts" width="55" height="8" sc-camel-view-box="0 0 55 8" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 312px; top: 112px; width: 55px; height: 8px; overflow: visible; fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-2" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#6B5B51" stroke="none" style="stroke: none; fill: var(--ink2); fill: context-stroke"></path></marker></defs><path d="M 0 4 L 51 4" marker-end="url(#dc-arrow-head-filled-2)"></path></svg>
+                <svg role="img" aria-label="From lookup.ts to Item form" width="55" height="8" sc-camel-view-box="0 0 55 8" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 496px; top: 112px; width: 55px; height: 8px; overflow: visible; fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-3" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#6B5B51" stroke="none" style="stroke: none; fill: var(--ink2); fill: context-stroke"></path></marker></defs><path d="M 0 4 L 51 4" marker-end="url(#dc-arrow-head-filled-3)"></path></svg>
+                <svg role="img" aria-label="From lookup.ts up to Open Food Facts API, the request" width="8" height="47" sc-camel-view-box="0 0 8 47" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 407px; top: 41px; width: 8px; height: 47px; overflow: visible; fill: none; stroke: var(--acc); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-4" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#C2441F" stroke="none" style="stroke: none; fill: var(--acc); fill: context-stroke"></path></marker></defs><path d="M 4 47 L 4 4" marker-end="url(#dc-arrow-head-filled-4)"></path></svg>
+                <svg role="img" aria-label="From Open Food Facts API back to lookup.ts, the product details" width="8" height="47" sc-camel-view-box="0 0 8 47" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 449px; top: 40px; width: 8px; height: 47px; overflow: visible; fill: none; stroke: var(--acc); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-5" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#C2441F" stroke="none" style="stroke: none; fill: var(--acc); fill: context-stroke"></path></marker></defs><path d="M 4 0 L 4 43" marker-end="url(#dc-arrow-head-filled-5)"></path></svg>
+                <div style="position: absolute; left: 368px; top: 0px; width: 128px; height: 40px; box-sizing: border-box; padding: 6px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--acc50); border: 1px dashed var(--acc); border-radius: 8px; font: 600 0.875rem/18px 'Source Serif 4', Georgia, serif">Open Food Facts</div>
+                <div style="position: absolute; left: 0px; top: 88px; width: 128px; height: 56px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; font: 600 0.9375rem/20px 'Source Serif 4', Georgia, serif">Camera</div>
+                <div style="position: absolute; left: 184px; top: 88px; width: 128px; height: 56px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; font: 600 0.9375rem/20px 'Source Serif 4', Georgia, serif">zxing decode</div>
+                <div style="position: absolute; left: 368px; top: 88px; width: 128px; height: 56px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; font: 600 0.9375rem/20px 'Source Serif 4', Georgia, serif">lookup.ts</div>
+                <div style="position: absolute; left: 552px; top: 88px; width: 128px; height: 56px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; font: 600 0.9375rem/20px 'Source Serif 4', Georgia, serif">Item form</div>
+                <div style="position: absolute; left: 0px; top: 156px; width: 128px; text-align: center; font: 400 14px/16px 'Source Serif 4', Georgia, serif; color: var(--ink2)">Reads the code</div>
+                <div style="position: absolute; left: 184px; top: 156px; width: 128px; text-align: center; font: 400 14px/16px 'Source Serif 4', Georgia, serif; color: var(--ink2)">Turns it into digits</div>
+                <div style="position: absolute; left: 368px; top: 156px; width: 128px; text-align: center; font: 400 14px/16px 'Source Serif 4', Georgia, serif; color: var(--ink2)">Asks, then caches</div>
+                <div style="position: absolute; left: 552px; top: 156px; width: 128px; text-align: center; font: 400 14px/16px 'Source Serif 4', Georgia, serif; color: var(--ink2)">Fills name and size</div>
+              </div>
+            </div>
+          </section>
+
+          <section style="display: flex; flex-direction: column; gap: 12px">
+            <h3 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Why this choice</h3>
+            <div style="display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 1px solid var(--line); border-radius: 8px">
+              <span style="display: inline-flex; align-self: flex-start; align-items: center; height: 22px; padding: 0 8px; background: var(--muted); color: var(--ink); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif">From your decision record · D-12, 8 December</span>
+              <p style="margin: 0; font: 400 1rem/1.6 'Source Serif 4', Georgia, serif">You picked it because it is free, needs no API key, and covers Australian groceries well. You ruled out paid lookup services for a personal project.</p>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 2px dashed var(--faint); border-radius: 8px">
+              <span style="display: inline-flex; align-self: flex-start; align-items: center; height: 22px; padding: 0 8px; background: var(--surface); border: 1px dashed var(--ink2); color: var(--ink2); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif">Inferred · no decision explains this</span>
+              <p style="margin: 0; font: 400 1rem/1.6 'Source Serif 4', Georgia, serif">The code caches each result, so the same barcode is only looked up once. This is probably to stay fast and polite to a free service.</p>
+              <button type="button" style="align-self: flex-start; height: 32px; padding: 0 14px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Confirm and record it</button>
+            </div>
+          </section>
+
+          <section style="display: flex; flex-direction: column; gap: 12px">
+            <h3 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Linked evidence</h3>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px">
+              <a href="Learn.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none"><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Decision</span><b style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">D-12 Barcode data source</b></a>
+              <a href="Spec.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none"><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Spec</span><b style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">r4 · AC-3 Scan fills name and size</b></a>
+              <a href="Review.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none"><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Commit a41f9c2</span><b style="font: 600 0.9375rem/1.4 ui-monospace, Menlo, monospace">src/scan/lookup.ts</b></a>
+              <a href="Research.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none"><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Research</span><b style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Open Food Facts API</b></a>
+              <a href="Research.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none"><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Research</span><b style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">zxing-js/library</b></a>
+              <a href="Review.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none"><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Check · passed</span><b style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Barcode lookup unit tests</b></a>
+            </div>
+          </section>
+
+          <div style="margin-top: -12px"><button type="button" style="display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer"><svg width="16" height="16" sc-camel-view-box="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5 2.5 10 7 15M13 5l4.5 5L13 15M11 3.5 9 16.5"></path></svg>Open src/scan/lookup.ts in VS Code</button></div>
+          <section aria-label="Follow-up questions" style="display: flex; flex-direction: column; gap: 14px; padding-top: 18px; border-top: 1px solid var(--line)">
+            <h3 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Follow-up questions</h3>
+            <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px">
+              <li style="display: flex; gap: 10px; align-items: flex-start"><span aria-hidden="true" style="flex: 0 0 auto; width: 28px; height: 28px; border-radius: 14px; background: var(--muted); color: var(--ink); font: 600 0.8125rem/28px 'Source Serif 4', Georgia, serif; text-align: center">You</span><span style="padding-top: 4px; font: 500 1rem/1.5 'Source Serif 4', Georgia, serif; color: var(--ink)">What happens if the lookup is offline?</span></li>
+              <li style="display: flex; gap: 10px; align-items: flex-start"><span aria-hidden="true" style="flex: 0 0 auto; width: 28px; height: 28px; border-radius: 14px; display: flex; align-items: center; justify-content: center; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line2); font: 600 0.875rem/28px 'Source Serif 4', Georgia, serif; text-align: center"><svg class="" aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 64 64" style="flex: none"><g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><g><path d="M20.500 15C13 5 7 10 5 19"></path><path d="M19 23C10 14 4 22 3 32"></path><path d="M20 32C11 26 6 34 6 45"></path><path d="M24 41C16 37 13 46 14 58"></path></g><g transform="matrix(-1 0 0 1 64 0)"><path d="M20.500 15C13 5 7 10 5 19"></path><path d="M19 23C10 14 4 22 3 32"></path><path d="M20 32C11 26 6 34 6 45"></path><path d="M24 41C16 37 13 46 14 58"></path></g></g><path d="M32 7C22 7 17.500 15 18.500 25C19.500 36 24 47 32 47C40 47 44.500 36 45.500 25C46.500 15 42 7 32 7Z" fill="currentColor"></path><path d="M32 14C29 20 24 21.500 23.500 27C23.500 35.500 27.500 43 32 43C36.500 43 40.500 35.500 40.500 27C40 21.500 35 20 32 14Z" style="fill: rgb(var(--mis-rgb))"></path></svg></span><div style="flex: 1 1 auto; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px">
+                <p style="margin: 0; font: 400 1rem/1.6 'Source Serif 4', Georgia, serif; color: var(--ink)">If this barcode was scanned before, the saved result is used, so it works offline. If it is new, the scan falls back to typing the item in, which the "Unknown code fallback" check proves before every merge.</p>
+                <span style="display: flex; flex-wrap: wrap; gap: 6px"><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; background: var(--muted); color: var(--ink2); border-radius: 11px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif">src/scan/lookup.ts</span><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; background: var(--muted); color: var(--ink2); border-radius: 11px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif">Check · Unknown code fallback</span><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; background: var(--muted); color: var(--ink2); border-radius: 11px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif">Spec r4 · AC-3</span></span>
+                <span style="display: flex; flex-wrap: wrap; gap: 6px"><button type="button" style="height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Save as a topic</button><button type="button" style="height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Add to decision record</button><button type="button" style="height: 28px; padding: 0 10px; background: transparent; color: var(--ink2); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">That doesn't answer it</button></span>
+              </div></li>
+            </ol>
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <span style="font: 500 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Suggested follow-ups</span>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px"><button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 15px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Could we switch to a paid service later?</button><button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 15px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Where is the cache stored?</button><button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 15px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Explain it like I'm new to APIs</button></div>
+            </div>
+            <form style="display: flex; flex-wrap: wrap; gap: 8px">
+              <label for="ask" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Ask a follow-up</label>
+              <input id="ask" type="text" placeholder="Ask a follow-up, or ask about something else…" style="flex: 1 1 320px; min-width: 0; height: 38px; box-sizing: border-box; padding: 0 12px; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; font: 400 1rem/1 'Source Serif 4', Georgia, serif; color: var(--ink)">
+              <button type="button" style="height: 38px; padding: 0 16px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Ask</button>
+            </form>
+          </section>
+        </article>
+      </div>
+    <div class="inkbar" aria-hidden="true" style="position: absolute; right: 20px; bottom: 14px; display: flex; align-items: center; gap: 6px; isolation: isolate"><i></i><i></i><i></i><i></i><svg width="17" height="17" sc-camel-view-box="0 0 18 18" fill="none" stroke="var(--sheet-ink)" stroke-width="1" style="margin-left: 4px"><circle cx="9" cy="9" r="5"></circle><path d="M9 0v18M0 9h18"></path></svg></div></main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;reduce&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false},&quot;mat&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;green&quot;,&quot;black&quot;,&quot;blue&quot;,&quot;cream&quot;],&quot;default&quot;:&quot;green&quot;},&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1800}}">
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const mat = st.mat || this.props.mat || 'green';
+    const dark = mat === 'black';
+    const pick = {}, ring = {}, on = {};
+    ['green','black','blue','cream'].forEach((k) => { pick[k] = () => this.setState({ mat: k }); ring[k] = k === mat ? '2px solid rgb(var(--mis-rgb))' : 'none'; on[k] = k === mat; });
+    const toggleTheme = () => this.setState(dark ? { mat: st.lastLight || 'green' } : { mat: 'black', lastLight: mat });
+    const reduce = !!(st.reduce !== undefined ? st.reduce : this.props.reduce);
+    return { dark, toggleTheme, matClass: 'mat-' + mat, pick, ring, on, matName: mat, pickMat: (k) => this.setState({ mat: k }), reduce, toggleReduce: () => this.setState({ reduce: !reduce }), rx: reduce ? 'rx' : '' };
+  }
+}
+</script>
+
+
+</body></html>

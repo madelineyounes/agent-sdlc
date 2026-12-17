@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Roadmap dependencies</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/arachne.css">
+<script src="assets/Nav.js"></script>
+<script src="assets/dc-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.th{--bg:#FDFAF5;--surface:#FFFFFF;--muted:#F6F0E7;--line:#EEE5D8;--line2:#E0D3C2;--faint:#B9A898;--ink:#2B211C;--ink2:#6B5B51;--acc50:#FCE9DF;--acc:#C2441F;--acc900:#8A2C12;--good:#3A8A55;--goodtext:#2E6B3F;--bad:#A1201B;--warn:#F6C445;--airow:#FFF9F2;--good50:#D7F0DC;--dot:#E3D3BF;--on-accent:#FFFDF9;--sidebar:#F6F0E7;--sb:#F6F0E7;--sbact:rgba(43,33,28,.07);--weekend:rgba(243,233,220,.6);--grouprow:rgba(251,246,238,.7);--groupfill:rgba(252,233,223,.5)}
+.th.riso .matt>main.board{background-color:var(--mat-bg)!important;background-image:linear-gradient(var(--mat-l2) 1px,transparent 1px),linear-gradient(90deg,var(--mat-l2) 1px,transparent 1px)!important;background-size:20px 20px!important;box-shadow:none!important;width:100%!important;margin:0 auto!important;outline:0!important}
+.th.riso .matt>main.board::before,.th.riso .matt>main.board::after{display:none}
+.th.riso main.board{color:var(--mat-ink);--bad:var(--mat-ink);--tl-stripe:var(--mat-l2);--line:var(--mat-l1);--line2:var(--mat-l1);--faint:var(--mat-ink2)}
+.th.riso main.board [style*="var(--surface)"],.th.riso main.board [style*="var(--muted)"],.th.riso main.board [style*="var(--acc50)"],.th.riso main.board [style*="var(--good50)"],.th.riso main.board [style*="var(--warn)"],.th.riso main.board table,.th.riso main.board input,.th.riso main.board aside{color:var(--sheet-ink);--ink:var(--sheet-ink);--ink2:var(--sheet-ink2);--acc:var(--sheet-ink);--acc900:var(--sheet-acc900);--line:rgba(var(--ink-rgb),.2);--line2:rgba(var(--ink-rgb),.34);--faint:rgba(var(--ink-rgb),.45);--bad:#B8003F}
+.th.riso main.board [style*="background: var(--acc)"]{--acc:var(--sheet-ink);--on-accent:var(--sheet)}
+
+
+
+/*end*/
+</style>
+</helmet>
+<div class="th paper riso {{matClass}} {{rx}}" style="display: flex; flex-wrap: wrap; align-items: stretch; min-height: 960px; background-color: var(--bg); font-family: 'Source Serif 4', Georgia, serif; color: var(--ink)">
+  <div style="flex: 1 1 248px; background: var(--sidebar); border-right: 1px solid var(--line)">
+    <dc-import name="Nav" active="roadmap" dark="{{dark}}" on-toggle-theme="{{toggleTheme}}" mat="{{matName}}" on-pick-mat="{{pickMat}}" reduce="{{reduce}}" on-toggle-reduce="{{toggleReduce}}" hint-size="100%,960px"></dc-import>
+  </div>
+  <div class="matt" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 28px; background: transparent; border-bottom: 1px solid var(--line)">
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Pantry tracker / Roadmap</span>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px">
+        <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">GitHub synced 22:30 · 3 issues waiting for approval</span>
+        <button type="button" style="height: 30px; padding: 0 12px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Add task</button>
+      </div>
+    </header>
+    <main class="board" style="box-sizing: border-box; width: 100%; max-width: 1240px; padding: 36px 40px; display: flex; flex-direction: column; gap: 20px">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <h1 style="margin: 0; font: 700 2.375rem/1.15 'Fraunces', Georgia, serif; letter-spacing: -0.01em">Roadmap</h1>
+        <p style="margin: 0; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Milestone 1 · Arrows point from a prerequisite to the task that needs it. A task starts only when its prerequisites are approved.</p>
+      </div>
+      <nav aria-label="Roadmap views" style="display: flex; gap: 28px; border-bottom: 2px solid var(--line)">
+        <a href="RoadmapTimeline.dc.html" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--ink2); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Timeline</a>
+        <a href="Roadmap.dc.html" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--ink2); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Board</a>
+        <a href="RoadmapDeps.dc.html" aria-current="page" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid var(--acc); color: var(--ink); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Dependencies</a>
+      </nav>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+        <section style="flex: 3 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 4px 0; background: transparent; border: 0; border-radius: 8px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+            <h2 style="margin: 0; font: 600 1.125rem/1.25 'Fraunces', Georgia, serif">Open work and its prerequisites</h2>
+            <div style="display: flex; flex-wrap: wrap; gap: 12px; font: 400 0.875rem/1 'Source Serif 4', Georgia, serif; color: var(--ink2)">
+              <span style="display: flex; align-items: center; gap: 6px"><span style="width: 14px; height: 10px; border-radius: 3px; background: var(--muted); border: 1px solid var(--line2)"></span>Done</span>
+              <span style="display: flex; align-items: center; gap: 6px"><span style="width: 14px; height: 10px; border-radius: 3px; background: var(--run50); border: 1px solid var(--run)"></span>In progress</span>
+              <span style="display: flex; align-items: center; gap: 6px"><span style="width: 14px; height: 10px; border-radius: 3px; background: var(--good50); border: 1px solid var(--good)"></span>In review</span>
+              <span style="display: flex; align-items: center; gap: 6px"><span style="width: 14px; height: 10px; border-radius: 3px; border: 2px dashed var(--bad)"></span>Waiting</span>
+              <span style="display: flex; align-items: center; gap: 6px"><span style="width: 14px; height: 10px; border-radius: 3px; border: 2px solid var(--good); background: var(--surface)"></span>Ready</span>
+            </div>
+          </div>
+          <div style="overflow-x: auto">
+            <div style="position: relative; width: 712px; height: 400px"><svg width="712" height="400" style="position: absolute; left: 0; top: 0"><g role="img" aria-label="From T-02 Item data model to T-06 Item list API"><path d="M200 116 H232 V44 H256" style="fill: none; stroke: var(--faint); stroke-width: 2"></path><path d="M264 44 l-9 -5 v10 z" style="fill: var(--faint); stroke: none"></path></g><g role="img" aria-label="From T-02 Item data model to T-10 Pantry search"><path d="M200 116 H232 V116 H256" style="fill: none; stroke: var(--faint); stroke-width: 2"></path><path d="M264 116 l-9 -5 v10 z" style="fill: var(--faint); stroke: none"></path></g><g role="img" aria-label="From T-02 Item data model to T-07 Barcode scan"><path d="M200 116 H232 V188 H256" style="fill: none; stroke: var(--faint); stroke-width: 2"></path><path d="M264 188 l-9 -5 v10 z" style="fill: var(--faint); stroke: none"></path></g><g role="img" aria-label="From T-04 Item storage to T-08 Expiry date storage"><path d="M200 320 H232 V284 H256" style="fill: none; stroke: var(--faint); stroke-width: 2"></path><path d="M264 284 l-9 -5 v10 z" style="fill: var(--faint); stroke: none"></path></g><g role="img" aria-label="From T-04 Item storage to T-12 Empty states"><path d="M200 320 H232 V356 H256" style="fill: none; stroke: var(--faint); stroke-width: 2"></path><path d="M264 356 l-9 -5 v10 z" style="fill: var(--faint); stroke: none"></path></g><g role="img" aria-label="From T-07 Barcode scan to a41f9c2, ready to merge"><path d="M448 188 H504" style="fill: none; stroke: var(--faint); stroke-width: 2"></path><path d="M512 188 l-9 -5 v10 z" style="fill: var(--faint); stroke: none"></path></g><g role="img" aria-label="From T-08 Expiry date storage to T-09 Expiry reminders, waiting"><path d="M448 284 H504" style="fill: none; stroke: var(--bad); stroke-width: 2; stroke-dasharray: 6 6"></path><path d="M512 284 l-9 -5 v10 z" style="fill: var(--bad); stroke: none"></path></g></svg>
+<div style="position: absolute; left: 16px; top: 88px; width: 184px; height: 56px; box-sizing: border-box; padding: 6px 12px; display: flex; align-items: center; background: var(--muted); border: 1px solid var(--line2); border-radius: 8px; font: 400 0.875rem/20px 'Source Serif 4', Georgia, serif"><span><b style="font-weight: 600">T-02</b> · Done<br>Item data model</span></div>
+<div style="position: absolute; left: 16px; top: 292px; width: 184px; height: 56px; box-sizing: border-box; padding: 6px 12px; display: flex; align-items: center; background: var(--muted); border: 1px solid var(--line2); border-radius: 8px; font: 400 0.875rem/20px 'Source Serif 4', Georgia, serif"><span><b style="font-weight: 600">T-04</b> · Done<br>Item storage</span></div>
+<div style="position: absolute; left: 264px; top: 16px; width: 184px; height: 56px; box-sizing: border-box; padding: 6px 12px; display: flex; align-items: center; background: var(--run50); border: 1px solid var(--run); border-radius: 8px; font: 400 0.875rem/20px 'Source Serif 4', Georgia, serif"><span><b style="font-weight: 600">T-06</b> · In progress<br>Item list API</span></div>
+<div style="position: absolute; left: 264px; top: 88px; width: 184px; height: 56px; box-sizing: border-box; padding: 6px 12px; display: flex; align-items: center; background: var(--run50); border: 1px solid var(--run); border-radius: 8px; font: 400 0.875rem/20px 'Source Serif 4', Georgia, serif"><span><b style="font-weight: 600">T-10</b> · In progress<br>Pantry search</span></div>
+<div style="position: absolute; left: 264px; top: 160px; width: 184px; height: 56px; box-sizing: border-box; padding: 6px 12px; display: flex; align-items: center; background: var(--good50); border: 1px solid var(--good); border-radius: 8px; font: 400 0.875rem/20px 'Source Serif 4', Georgia, serif"><span><b style="font-weight: 600">T-07</b> · In review<br>Barcode scan</span></div>
+<div style="position: absolute; left: 264px; top: 256px; width: 184px; height: 56px; box-sizing: border-box; padding: 6px 12px; display: flex; align-items: center; background: var(--surface); border: 2px dashed var(--bad); border-radius: 8px; font: 400 0.875rem/20px 'Source Serif 4', Georgia, serif"><span><b style="font-weight: 600">T-08</b> · Paused<br>Expiry date storage</span></div>
+<div style="position: absolute; left: 264px; top: 328px; width: 184px; height: 56px; box-sizing: border-box; padding: 6px 12px; display: flex; align-items: center; background: var(--surface); border: 2px solid var(--good); border-radius: 8px; font: 400 0.875rem/20px 'Source Serif 4', Georgia, serif"><span><b style="font-weight: 600">T-12</b> · Ready<br>Empty states</span></div>
+<div style="position: absolute; left: 512px; top: 160px; width: 184px; height: 56px; box-sizing: border-box; padding: 6px 12px; display: flex; align-items: center; background: var(--surface); border: 1px solid var(--good); border-radius: 8px; font: 400 0.875rem/20px 'Source Serif 4', Georgia, serif"><span><b style="font-weight: 600">Ready to merge</b><br>a41f9c2 · 6 of 6 passed</span></div>
+<div style="position: absolute; left: 512px; top: 256px; width: 184px; height: 56px; box-sizing: border-box; padding: 6px 12px; display: flex; align-items: center; background: var(--surface); border: 3px solid var(--ink); border-radius: 8px; font: 400 0.875rem/20px 'Source Serif 4', Georgia, serif"><span><b style="font-weight: 600">T-09</b> · Waiting<br>Expiry reminders</span></div>
+</div>
+          </div>
+          <details style="background: var(--surface); border: 1px solid var(--line2); border-radius: 8px"><summary style="display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; font: 600 0.9375rem/1 'Source Serif 4', Georgia, serif; color: var(--ink)">View as a list</summary><ul style="margin: 0; padding: 4px 14px 12px 32px; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif; color: var(--ink)"><li style="padding: 4px 0"><b style="font-weight: 600">T-02 Item data model (done)</b> → T-06 Item list API, T-10 Pantry search, T-07 Barcode scan</li><li style="padding: 4px 0"><b style="font-weight: 600">T-04 Item storage (done)</b> → T-08 Expiry date storage, T-12 Empty states (ready)</li><li style="padding: 4px 0"><b style="font-weight: 600">T-07 Barcode scan</b> → a41f9c2, ready to merge</li><li style="padding: 4px 0"><b style="font-weight: 600">T-08 Expiry date storage (paused)</b> → T-09 Expiry reminders, waiting</li></ul></details>
+        </section>
+
+        <aside aria-label="Blocking path for T-09" style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Selected · T-09</span>
+            <h2 style="margin: 0; font: 600 1.25rem/1.25 'Fraunces', Georgia, serif">Why it can't start</h2>
+          </div>
+          <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font: 400 0.9375rem/1.45 'Source Serif 4', Georgia, serif">
+            <li style="padding: 12px; border: 1px solid var(--line); border-radius: 8px"><b style="font-weight: 600">T-09 Expiry reminders</b><br><span style="color: var(--ink2)">Needs a stored expiry date to schedule from.</span></li>
+            <li style="padding: 12px; border: 2px dashed var(--bad); border-radius: 8px"><b style="font-weight: 600">T-08 Expiry date storage</b><br><span style="color: var(--ink2)">Paused at commit 3d91e7a.</span></li>
+            <li style="padding: 12px; background: var(--acc50); border-radius: 8px"><b style="font-weight: 600">Your decision</b><br><a href="NeedsYou.dc.html">Store expiry dates in UTC or local time?</a></li>
+          </ol>
+          <dl style="margin: 0; display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 12px; padding-top: 12px; border-top: 1px solid var(--line); font: 400 0.9375rem/1.45 'Source Serif 4', Georgia, serif">
+            <dt style="color: var(--ink2)">Unblocks</dt><dd style="margin: 0">T&#8209;08 now. T&#8209;09 starts once T&#8209;08 is approved.</dd>
+            <dt style="color: var(--ink2)">Not affected</dt><dd style="margin: 0">T-06, T-07, T-10</dd>
+            <dt style="color: var(--ink2)">Milestone</dt><dd style="margin: 0">Can't finish without T&#8209;08 and T&#8209;09</dd>
+          </dl>
+        </aside>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;reduce&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false},&quot;mat&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;green&quot;,&quot;black&quot;,&quot;blue&quot;,&quot;cream&quot;],&quot;default&quot;:&quot;green&quot;},&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1040}}">
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const mat = st.mat || this.props.mat || 'green';
+    const dark = mat === 'black';
+    const pick = {}, ring = {}, on = {};
+    ['green','black','blue','cream'].forEach((k) => { pick[k] = () => this.setState({ mat: k }); ring[k] = k === mat ? '2px solid rgb(var(--mis-rgb))' : 'none'; on[k] = k === mat; });
+    const toggleTheme = () => this.setState(dark ? { mat: st.lastLight || 'green' } : { mat: 'black', lastLight: mat });
+    const reduce = !!(st.reduce !== undefined ? st.reduce : this.props.reduce);
+    return { dark, toggleTheme, matClass: 'mat-' + mat, pick, ring, on, matName: mat, pickMat: (k) => this.setState({ mat: k }), reduce, toggleReduce: () => this.setState({ reduce: !reduce }), rx: reduce ? 'rx' : '' };
+  }
+}
+</script>
+
+
+</body></html>

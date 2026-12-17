@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Specs</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/arachne.css">
+<script src="assets/Nav.js"></script>
+<script src="assets/dc-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.th{--bg:#FDFAF5;--surface:#FFFFFF;--muted:#F6F0E7;--line:#EEE5D8;--line2:#E0D3C2;--faint:#B9A898;--ink:#2B211C;--ink2:#6B5B51;--acc50:#FCE9DF;--acc:#C2441F;--acc900:#8A2C12;--good:#3A8A55;--goodtext:#2E6B3F;--bad:#A1201B;--warn:#F6C445;--airow:#FFF9F2;--good50:#D7F0DC;--dot:#E3D3BF;--on-accent:#FFFDF9;--sidebar:#F6F0E7;--sb:#F6F0E7;--sbact:rgba(43,33,28,.07);--weekend:rgba(243,233,220,.6);--grouprow:rgba(251,246,238,.7);--groupfill:rgba(252,233,223,.5)}
+
+
+
+/*end*/
+</style>
+</helmet>
+<div class="th paper riso {{matClass}} {{rx}}" style="display: flex; flex-wrap: wrap; align-items: stretch; min-height: 960px; background-color: var(--bg); font-family: 'Source Serif 4', Georgia, serif; color: var(--ink)">
+  <div style="flex: 1 1 248px; background: var(--sidebar); border-right: 1px solid var(--line)">
+    <dc-import name="Nav" active="design" dark="{{dark}}" on-toggle-theme="{{toggleTheme}}" mat="{{matName}}" on-pick-mat="{{pickMat}}" reduce="{{reduce}}" on-toggle-reduce="{{toggleReduce}}" hint-size="100%,960px"></dc-import>
+  </div>
+  <div class="matt" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 28px; background: transparent; border-bottom: 1px solid var(--line)">
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Pantry tracker / Specs</span>
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Revision r5 · draft · edited 00:41</span>
+    </header>
+    <main style="box-sizing: border-box; width: 100%; max-width: 1240px; padding: 36px 40px; display: flex; flex-direction: column; gap: 20px">
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; flex-wrap: wrap; gap: 8px">
+            <span style="display: inline-flex; align-items: center; height: 24px; padding: 0 10px; background: var(--warn); border-radius: 10px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif">r5 draft</span>
+            <span style="display: inline-flex; align-items: center; height: 24px; padding: 0 10px; background: var(--muted); color: var(--ink2); border-radius: 10px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif">Based on r4, approved 9 December</span>
+          </div>
+          <h1 style="margin: 0; font: 700 2.375rem/1.15 'Fraunces', Georgia, serif; letter-spacing: -0.01em">Pantry tracker spec</h1>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 460px">
+          <button type="button" style="height: 32px; padding: 0 14px; background: transparent; color: var(--ink2); border: 1px solid transparent; border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Compare with r4</button>
+          <button type="button" style="height: 32px; padding: 0 14px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Request edits</button>
+          <button type="button" disabled="" aria-describedby="r5-gate" style="height: 32px; padding: 0 14px; background: transparent; color: var(--ink2); border: 1px dashed var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif">Approve r5</button>
+          <p id="r5-gate" style="flex: 1 0 100%; margin: 0; text-align: right; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Approval opens after you <a href="NeedsYou.dc.html">answer the expiry date question</a>.</p>
+        </div>
+      </div>
+      <nav aria-label="Spec views" style="display: flex; gap: 28px; border-bottom: 2px solid var(--line)">
+        <a href="Spec.dc.html" aria-current="page" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid var(--acc); color: var(--ink); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Spec</a>
+        <a href="SpecEvals.dc.html" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--ink2); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Evals</a>
+        <a href="SpecUI.dc.html" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--ink2); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">UI</a>
+      </nav>
+      <nav aria-label="Spec sections" style="display: flex; flex-wrap: wrap; gap: 8px">
+        <a href="#problem" style="display: inline-flex; align-items: center; height: 30px; padding: 0 12px; background: var(--surface); border: 1px solid var(--line2); border-radius: 15px; color: var(--ink); font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Problem</a>
+        <a href="#flow" style="display: inline-flex; align-items: center; height: 30px; padding: 0 12px; background: var(--surface); border: 1px solid var(--line2); border-radius: 15px; color: var(--ink); font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">User flow</a>
+        <a href="#ac" style="display: inline-flex; align-items: center; height: 30px; padding: 0 12px; background: var(--surface); border: 1px solid var(--line2); border-radius: 15px; color: var(--ink); font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Acceptance criteria · 1 added, 1 waiting</a>
+        <a href="#open" style="display: inline-flex; align-items: center; height: 30px; padding: 0 12px; background: var(--surface); border: 1px solid var(--line2); border-radius: 15px; color: var(--ink); font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Open decisions</a>
+        <a href="#docs" style="display: inline-flex; align-items: center; height: 30px; padding: 0 12px; background: var(--surface); border: 1px solid var(--line2); border-radius: 15px; color: var(--ink); font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Documents</a>
+      </nav>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+        <article style="flex: 1 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 28px; padding: 32px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+          <section id="problem" style="display: flex; flex-direction: column; gap: 8px">
+            <h2 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Problem</h2>
+            <p style="margin: 0; font: 400 1rem/1.6 'Source Serif 4', Georgia, serif">Food in my pantry expires before I notice. I want a quick way to log what I buy, and a nudge before it goes off.</p>
+          </section>
+
+          <section id="flow" style="display: flex; flex-direction: column; gap: 12px">
+            <h2 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">User flow: add an item</h2>
+            <div style="overflow-x: auto">
+              <div style="position: relative; width: 680px; height: 208px">
+                <svg role="img" aria-label="From Scan barcode to Found?" width="55" height="8" sc-camel-view-box="0 0 55 8" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 128px; top: 48px; width: 55px; height: 8px; overflow: visible; fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-1" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#6B5B51" stroke="none" style="stroke: none; fill: var(--ink2); fill: context-stroke"></path></marker></defs><path d="M 0 4 L 51 4" marker-end="url(#dc-arrow-head-filled-1)"></path></svg>
+                <svg role="img" aria-label="From Found? to Confirm details, if found" width="55" height="8" sc-camel-view-box="0 0 55 8" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 312px; top: 48px; width: 55px; height: 8px; overflow: visible; fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-2" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#6B5B51" stroke="none" style="stroke: none; fill: var(--ink2); fill: context-stroke"></path></marker></defs><path d="M 0 4 L 51 4" marker-end="url(#dc-arrow-head-filled-2)"></path></svg>
+                <svg role="img" aria-label="From Found? to Type it in, if not found" width="8" height="47" sc-camel-view-box="0 0 8 47" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 244px; top: 88px; width: 8px; height: 47px; overflow: visible; fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-3" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#6B5B51" stroke="none" style="stroke: none; fill: var(--ink2); fill: context-stroke"></path></marker></defs><path d="M 4 0 L 4 43" marker-end="url(#dc-arrow-head-filled-3)"></path></svg>
+                <svg aria-hidden="true" width="120" height="8" sc-camel-view-box="0 0 120 8" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 312px; top: 160px; width: 120px; height: 8px; overflow: visible; fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><path d="M 0 4 L 120 4"></path></svg>
+                <svg role="img" aria-label="From Type it in to Confirm details" width="8" height="83" sc-camel-view-box="0 0 8 83" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 428px; top: 81px; width: 8px; height: 83px; overflow: visible; fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-4" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#6B5B51" stroke="none" style="stroke: none; fill: var(--ink2); fill: context-stroke"></path></marker></defs><path d="M 4 83 L 4 4" marker-end="url(#dc-arrow-head-filled-4)"></path></svg>
+                <svg role="img" aria-label="From Confirm details to Pantry list" width="55" height="8" sc-camel-view-box="0 0 55 8" sc-camel-preserve-aspect-ratio="none" style="position: absolute; left: 496px; top: 48px; width: 55px; height: 8px; overflow: visible; fill: none; stroke: var(--ink2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round"><defs><marker id="dc-arrow-head-filled-5" orient="auto" sc-camel-marker-width="5" sc-camel-marker-height="5" sc-camel-ref-x="2" sc-camel-ref-y="2" overflow="visible"><path d="M0 0 L4 2 L0 4 Z" fill="#6B5B51" stroke="none" style="stroke: none; fill: var(--ink2); fill: context-stroke"></path></marker></defs><path d="M 0 4 L 51 4" marker-end="url(#dc-arrow-head-filled-5)"></path></svg>
+                <div style="position: absolute; left: 0px; top: 24px; width: 128px; height: 56px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; font: 600 0.9375rem/20px 'Source Serif 4', Georgia, serif">Scan barcode</div>
+                <div style="position: absolute; left: 184px; top: 16px; width: 128px; height: 72px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--warn); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); font: 600 0.9375rem/20px 'Source Serif 4', Georgia, serif">Found?</div>
+                <div style="position: absolute; left: 368px; top: 24px; width: 128px; height: 56px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; font: 600 0.9375rem/20px 'Source Serif 4', Georgia, serif">Confirm details</div>
+                <div style="position: absolute; left: 552px; top: 24px; width: 128px; height: 56px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--acc50); border: 1px solid var(--acc); border-radius: 8px; font: 600 0.9375rem/20px 'Source Serif 4', Georgia, serif">Pantry list</div>
+                <div style="position: absolute; left: 184px; top: 136px; width: 128px; height: 56px; box-sizing: border-box; padding: 8px; display: flex; align-items: center; justify-content: center; text-align: center; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; font: 600 0.9375rem/20px 'Source Serif 4', Georgia, serif">Type it in</div>
+                <div style="position: absolute; left: 318px; top: 24px; width: 44px; text-align: center; font: 400 14px/16px 'Source Serif 4', Georgia, serif; color: var(--ink2)">found</div>
+                <div style="position: absolute; left: 260px; top: 104px; width: 72px; text-align: left; font: 400 14px/16px 'Source Serif 4', Georgia, serif; color: var(--ink2)">not found</div>
+              </div>
+            </div>
+          </section>
+
+          <section id="ac" style="display: flex; flex-direction: column; gap: 12px">
+            <h2 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Acceptance criteria</h2>
+            <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif">
+              <li style="display: flex; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px"><b style="flex: 0 0 44px; font-weight: 600; color: var(--ink2)">AC-1</b><span>I can add an item in under 10 seconds.</span></li>
+              <li style="display: flex; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px"><b style="flex: 0 0 44px; font-weight: 600; color: var(--ink2)">AC-2</b><span>The list shows every item, soonest expiry first.</span></li>
+              <li style="display: flex; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px"><b style="flex: 0 0 44px; font-weight: 600; color: var(--ink2)">AC-3</b><span>Scanning a barcode fills in the name and size.</span></li>
+              <li style="display: flex; gap: 12px; padding: 12px; background: var(--acc50); border: 1px solid var(--acc); border-radius: 8px"><b style="flex: 0 0 44px; font-weight: 600; color: var(--acc900)">AC-4</b><span style="display: flex; flex-direction: column; gap: 6px"><span style="display: inline-flex; align-self: flex-start; align-items: center; height: 22px; padding: 0 8px; background: var(--surface); border-radius: 11px; color: var(--acc900); font: 600 0.875rem/1 'Source Serif 4', Georgia, serif">Waiting for your decision</span><span style="font-weight: 500">An item expires at the end of the day shown on the pack.</span><span style="font-size: 0.9375rem; color: var(--ink2)">The storage rule depends on <a href="NeedsYou.dc.html">Store expiry dates in UTC or local time?</a> It stays as written in r4 until you answer. Arachne won’t fill it in for you.</span></span></li>
+              <li style="display: flex; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px"><b style="flex: 0 0 44px; font-weight: 600; color: var(--ink2)">AC-5</b><span>A reminder shows 3 days before an item expires.</span></li>
+              <li style="display: flex; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px"><b style="flex: 0 0 44px; font-weight: 600; color: var(--ink2)">AC-6</b><span>I can search the pantry by name.</span></li>
+              <li style="display: flex; gap: 12px; padding: 12px; background: var(--good50); border: 2px solid var(--good); border-radius: 8px"><b style="flex: 0 0 44px; font-weight: 600; color: var(--goodtext)">AC-7</b><span style="display: flex; flex-direction: column; gap: 6px"><span style="display: inline-flex; align-self: flex-start; align-items: center; height: 22px; padding: 0 8px; background: var(--surface); border-radius: 11px; color: var(--goodtext); font: 600 0.875rem/1 'Source Serif 4', Georgia, serif">Added in r5</span><span style="font-weight: 500">I can dismiss a reminder, and it stays dismissed for that item.</span></span></li>
+            </ol>
+            <div style="display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--muted); border-radius: 8px">
+              <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 500 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)"><svg width="14" height="14" sc-camel-view-box="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h3v13H4zM8.5 3.5h3v13h-3zM13 4.2l2.8-.7 2.4 12.4-2.8.7z"></path></svg>Library block · Check template · linked to the original<a href="Library.dc.html" style="margin-left: auto; font: 500 0.875rem/1.4 'Source Serif 4', Georgia, serif">Open in Library</a></span>
+              <b style="font: 600 1rem/1.4 'Source Serif 4', Georgia, serif">Scripted journey</b>
+              <p style="margin: 0; font: 400 1rem/1.55 'Source Serif 4', Georgia, serif">Click through a user flow and check what the screen shows at each step. Proves AC-1 and AC-3.</p>
+            </div>
+            <div style="position: relative; display: flex; align-items: center; gap: 6px; min-height: 32px; margin-left: -30px">
+              <span aria-hidden="true" style="display: flex; gap: 2px; color: var(--ink2)"><svg width="14" height="14" sc-camel-view-box="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"></path></svg><svg width="12" height="14" sc-camel-view-box="0 0 12 16" fill="currentColor" stroke="none"><circle cx="4" cy="4" r="1.3"></circle><circle cx="8" cy="4" r="1.3"></circle><circle cx="4" cy="8" r="1.3"></circle><circle cx="8" cy="8" r="1.3"></circle><circle cx="4" cy="12" r="1.3"></circle><circle cx="8" cy="12" r="1.3"></circle></svg></span>
+              <span style="font: 400 1rem/1.5 'Source Serif 4', Georgia, serif; color: var(--ink)">/library <span aria-hidden="true" style="display: inline-block; width: 1px; height: 1.1em; margin-left: 1px; vertical-align: -0.2em; background: var(--ink)"></span></span>
+            </div>
+            <div role="dialog" aria-modal="false" aria-label="Insert from Library" style="margin-top: -6px; width: 340px; box-sizing: border-box; padding: 6px; display: flex; flex-direction: column; gap: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 1px 2px rgba(43,33,28,.06), 0 10px 28px rgba(43,33,28,.12)"><label style="display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--line)"><svg width="15" height="15" sc-camel-view-box="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" style="color: var(--ink2)"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></svg><input type="text" aria-label="Search the library" placeholder="Search the library…" style="flex: 1 1 auto; min-width: 0; border: 0; background: transparent; outline: none; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)"></label><span style="padding: 4px 8px 0; font: 500 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">From your Library</span><ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px"><li><button type="button" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 8px; background: var(--sbact); border: 0; border-radius: 6px; color: var(--ink); text-align: left; cursor: pointer"><span aria-hidden="true" style="flex: 0 0 auto; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--acc50); color: var(--ink)"><svg width="15" height="15" sc-camel-view-box="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3.5h3v13H4zM8.5 3.5h3v13h-3zM13 4.2l2.8-.7 2.4 12.4-2.8.7z"></path></svg></span><span style="display: flex; flex-direction: column"><span style="font: 500 0.9375rem/1.3 'Source Serif 4', Georgia, serif">Open Food Facts API</span><span style="font: 400 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink2)">API · used in Pantry tracker</span></span></button></li><li><button type="button" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 8px; background: transparent; border: 0; border-radius: 6px; color: var(--ink); text-align: left; cursor: pointer"><span aria-hidden="true" style="flex: 0 0 auto; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--good50); color: var(--ink)"><svg width="15" height="15" sc-camel-view-box="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3.5h3v13H4zM8.5 3.5h3v13h-3zM13 4.2l2.8-.7 2.4 12.4-2.8.7z"></path></svg></span><span style="display: flex; flex-direction: column"><span style="font: 500 0.9375rem/1.3 'Source Serif 4', Georgia, serif">Scripted journey</span><span style="font: 400 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink2)">Check template · used in 3 projects</span></span></button></li><li><button type="button" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 8px; background: transparent; border: 0; border-radius: 6px; color: var(--ink); text-align: left; cursor: pointer"><span aria-hidden="true" style="flex: 0 0 auto; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--muted); color: var(--ink)"><svg width="15" height="15" sc-camel-view-box="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3.5h3v13H4zM8.5 3.5h3v13h-3zM13 4.2l2.8-.7 2.4 12.4-2.8.7z"></path></svg></span><span style="display: flex; flex-direction: column"><span style="font: 500 0.9375rem/1.3 'Source Serif 4', Georgia, serif">Radix UI Primitives</span><span style="font: 400 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink2)">UI library · proposed, not saved yet</span></span></button></li><li><button type="button" style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 8px; background: transparent; border: 0; border-radius: 6px; color: var(--ink); text-align: left; cursor: pointer"><span aria-hidden="true" style="flex: 0 0 auto; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--muted); color: var(--ink)"><svg width="15" height="15" sc-camel-view-box="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3.5h3v13H4zM8.5 3.5h3v13h-3zM13 4.2l2.8-.7 2.4 12.4-2.8.7z"></path></svg></span><span style="display: flex; flex-direction: column"><span style="font: 500 0.9375rem/1.3 'Source Serif 4', Georgia, serif">Dates without time zones</span><span style="font: 400 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink2)">Pattern · used in Trail log</span></span></button></li></ul><span style="padding: 6px 8px; border-top: 1px solid var(--line); font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Enter to insert · Esc to close · Library blocks stay linked to the original</span></div>
+          </section>
+
+          <section id="open" style="display: flex; flex-direction: column; gap: 10px">
+            <h2 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Open decisions</h2>
+            <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif">
+              <li>Expiry date format. <a href="NeedsYou.dc.html">Waiting for you</a></li>
+              <li>Share the list with a housemate? Parked for milestone 2.</li>
+              <li>Reminder time of day: morning or evening? Not asked yet.</li>
+            </ul>
+          </section>
+
+          <section id="docs" style="display: flex; flex-direction: column; gap: 10px">
+            <h2 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Supporting documents</h2>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px">
+              <a href="Research.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none"><b style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Research · Storing dates</b><span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">3 references</span></a>
+              <a href="Brainstorm.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none"><b style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Brainstorm board</b><span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">4 notes used</span></a>
+              <a href="Learn.dc.html" style="display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none"><b style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Decision history</b><span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">14 decisions</span></a>
+            </div>
+          </section>
+        </article>
+
+        <aside aria-label="Impact of r5" style="flex: 0 0 280px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+          <section aria-label="Build estimate" style="display: flex; flex-direction: column; gap: 12px; padding: 20px; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px">
+            <span style="font: 500 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Build estimate for r5</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 18px">
+              <span style="display: flex; flex-direction: column; gap: 2px"><b style="font: 700 1.625rem/1.1 'Fraunces', Georgia, serif; color: var(--ink)">$38–61</b><span style="font: 400 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink2)">estimated spend</span></span>
+              <span style="display: flex; flex-direction: column; gap: 2px"><b style="font: 700 1.625rem/1.1 'Fraunces', Georgia, serif; color: var(--ink)">3–4 days</b><span style="font: 400 0.875rem/1.3 'Source Serif 4', Georgia, serif; color: var(--ink2)">18–24 agent hours</span></span>
+            </div>
+            <span style="font: 400 0.875rem/1.45 'Source Serif 4', Georgia, serif; color: var(--ink2)">Medium confidence. Based on 21 past attempts. $18.40 measured so far.</span>
+            <sc-raw-table style="width: 100%; border-collapse: separate; border-spacing: 0">
+              <sc-raw-thead><sc-raw-tr><sc-raw-th scope="col" style="width: 50%; padding: 0 0 6px; border-bottom: 1px solid var(--line2); text-align: left; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Part</sc-raw-th><sc-raw-th scope="col" style="width: 22%; padding: 0 0 6px; border-bottom: 1px solid var(--line2); text-align: right; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Time</sc-raw-th><sc-raw-th scope="col" style="width: 28%; padding: 0 0 6px; border-bottom: 1px solid var(--line2); text-align: right; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Cost</sc-raw-th></sc-raw-tr></sc-raw-thead>
+              <sc-raw-tbody>
+                <sc-raw-tr><sc-raw-th scope="row" style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: left; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Foundation · done</sc-raw-th><sc-raw-td style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: right; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">6 h</sc-raw-td><sc-raw-td style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: right; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">$9.80 spent</sc-raw-td></sc-raw-tr>
+                <sc-raw-tr><sc-raw-th scope="row" style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: left; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">Adding items</sc-raw-th><sc-raw-td style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: right; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">5–7 h</sc-raw-td><sc-raw-td style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: right; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">$12–20</sc-raw-td></sc-raw-tr>
+                <sc-raw-tr><sc-raw-th scope="row" style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: left; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">Expiry and reminders</sc-raw-th><sc-raw-td style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: right; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">4–6 h</sc-raw-td><sc-raw-td style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: right; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">$8–16</sc-raw-td></sc-raw-tr>
+                <sc-raw-tr><sc-raw-th scope="row" style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: left; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">Search and list</sc-raw-th><sc-raw-td style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: right; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">2–3 h</sc-raw-td><sc-raw-td style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: right; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">$5–9</sc-raw-td></sc-raw-tr>
+                <sc-raw-tr><sc-raw-th scope="row" style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: left; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">Checks and review</sc-raw-th><sc-raw-td style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: right; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">1–2 h</sc-raw-td><sc-raw-td style="padding: 8px 0; border-bottom: 1px solid var(--line); text-align: right; font: 600 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink)">$3–6</sc-raw-td></sc-raw-tr>
+              </sc-raw-tbody>
+            </sc-raw-table>
+            <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font: 400 0.875rem/1.45 'Source Serif 4', Georgia, serif; color: var(--ink)">
+              <li>Local runs report no cost, so they are not in the spend. Their time is included.</li>
+              <li>Your expiry date answer can change this. The calendar date and UTC options add nothing. "Local timestamp with zone" adds about $4 and 1 day.</li>
+            </ul>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 4px">
+              <button type="button" style="height: 30px; padding: 0 12px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Set a budget</button>
+              <label style="display: flex; align-items: center; gap: 6px; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)"><input type="checkbox" checked="" style="width: 15px; height: 15px; margin: 0; accent-color: var(--acc)">Pause and ask at 80%</label>
+            </div>
+          </section>
+          <section style="display: flex; flex-direction: column; gap: 14px; padding: 20px; background: var(--surface); border: 1px dashed var(--acc); border-radius: 8px">
+            <div style="display: flex; flex-direction: column; gap: 4px">
+              <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Before you approve</span>
+              <h2 style="margin: 0; font: 600 1.25rem/1.25 'Fraunces', Georgia, serif">r5 changes 2 tasks and adds 1</h2>
+            </div>
+            <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font: 400 0.9375rem/1.45 'Source Serif 4', Georgia, serif">
+              <li style="display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 8px"><b style="font-weight: 600">T-08 Expiry date storage</b><span style="color: var(--bad)">Active, paused</span><span style="color: var(--ink2)">AC-4 is waiting for you. Resumes from 3d91e7a with your answer.</span></li>
+              <li style="display: flex; flex-direction: column; gap: 2px; padding: 12px; border: 1px solid var(--line); border-radius: 8px"><b style="font-weight: 600">T-09 Expiry reminders</b><span style="color: var(--ink2)">Planned · gains a check for AC-7.</span></li>
+              <li style="display: flex; flex-direction: column; gap: 2px; padding: 12px; background: var(--good50); border-radius: 8px"><b style="font-weight: 600">New: T-13 Dismiss a reminder</b><span style="color: var(--goodtext)">Proposed from AC-7 · needs T&#8209;09</span></li>
+            </ul>
+            <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">9 other tasks are not affected.</span>
+            <a href="RoadmapDeps.dc.html" style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Preview on the roadmap</a>
+          </section>
+          <section style="display: flex; flex-direction: column; gap: 10px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+            <h2 style="margin: 0; font: 600 1rem/1.3 'Fraunces', Georgia, serif">Revisions</h2>
+            <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif">
+              <li style="display: flex; justify-content: space-between; gap: 8px"><b style="font-weight: 600">r5 · draft</b><span style="color: var(--ink2)">Today 00:41</span></li>
+              <li style="display: flex; justify-content: space-between; gap: 8px"><span>r4 · approved</span><span style="color: var(--ink2)">9 December</span></li>
+              <li style="display: flex; justify-content: space-between; gap: 8px"><span>r3 · approved</span><span style="color: var(--ink2)">8 December</span></li>
+              <li style="display: flex; justify-content: space-between; gap: 8px"><span>r2 · replaced</span><span style="color: var(--ink2)">7 December</span></li>
+            </ol>
+          </section>
+        </aside>
+      </div>
+    <div class="inkbar" aria-hidden="true" style="position: absolute; right: 20px; bottom: 14px; display: flex; align-items: center; gap: 6px; isolation: isolate"><i></i><i></i><i></i><i></i><svg width="17" height="17" sc-camel-view-box="0 0 18 18" fill="none" stroke="var(--sheet-ink)" stroke-width="1" style="margin-left: 4px"><circle cx="9" cy="9" r="5"></circle><path d="M9 0v18M0 9h18"></path></svg></div></main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;reduce&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false},&quot;mat&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;green&quot;,&quot;black&quot;,&quot;blue&quot;,&quot;cream&quot;],&quot;default&quot;:&quot;green&quot;},&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:2640}}">
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const mat = st.mat || this.props.mat || 'green';
+    const dark = mat === 'black';
+    const pick = {}, ring = {}, on = {};
+    ['green','black','blue','cream'].forEach((k) => { pick[k] = () => this.setState({ mat: k }); ring[k] = k === mat ? '2px solid rgb(var(--mis-rgb))' : 'none'; on[k] = k === mat; });
+    const toggleTheme = () => this.setState(dark ? { mat: st.lastLight || 'green' } : { mat: 'black', lastLight: mat });
+    const reduce = !!(st.reduce !== undefined ? st.reduce : this.props.reduce);
+    return { dark, toggleTheme, matClass: 'mat-' + mat, pick, ring, on, matName: mat, pickMat: (k) => this.setState({ mat: k }), reduce, toggleReduce: () => this.setState({ reduce: !reduce }), rx: reduce ? 'rx' : '' };
+  }
+}
+</script>
+
+
+</body></html>
