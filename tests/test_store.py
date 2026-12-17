@@ -1,9 +1,11 @@
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
-from coordinator.store import Attempt, Decision, Project, Store, Task
+from coordinator.store import MIGRATIONS, Attempt, Decision, Project, Store, Task
 
 
 class StoreTests(unittest.TestCase):
@@ -72,3 +74,40 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.store.load_project(self.project.id).tasks, ())
         other_tasks = self.store.load_project(other.id).tasks
         self.assertEqual(other_tasks, (Task("foreign-task", "Other project", False),))
+
+    def version(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute("PRAGMA user_version").fetchone()[0]
+
+    def test_an_unversioned_database_is_adopted_and_upgraded_once(self):
+        self.path = self.path.with_name("unversioned.sqlite3")
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript(MIGRATIONS[0])
+            db.execute("INSERT INTO projects VALUES ('browser-project', 'Notes', '')")
+            db.execute(
+                "INSERT INTO tasks VALUES ('browser-project', 'task', 'Build', 0)"
+            )
+            db.commit()
+        self.assertEqual(self.version(), 0)
+        added = "ALTER TABLE projects ADD COLUMN added TEXT"
+        with patch("coordinator.store.MIGRATIONS", (*MIGRATIONS, added)):
+            for _ in range(2):
+                store = Store(self.path)
+                self.assertEqual(self.version(), len(MIGRATIONS) + 1)
+                tasks = store.load_project(self.project.id).tasks
+                self.assertEqual(tasks, (Task("task", "Build", False),))
+        with self.assertRaisesRegex(ValueError, "Update Arachne"):
+            Store(self.path)
+
+    def test_a_failed_migration_leaves_the_database_unchanged(self):
+        broken = "ALTER TABLE projects ADD COLUMN added TEXT; SELECT missing"
+        with (
+            patch("coordinator.store.MIGRATIONS", (*MIGRATIONS, broken)),
+            self.assertRaises(sqlite3.OperationalError),
+        ):
+            Store(self.path)
+        self.assertEqual(self.version(), len(MIGRATIONS))
+        self.assertEqual(Store(self.path).load_project(self.project.id).tasks, ())
+        with closing(sqlite3.connect(self.path)) as db:
+            columns = [row[1] for row in db.execute("PRAGMA table_info(projects)")]
+        self.assertNotIn("added", columns)
