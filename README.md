@@ -58,7 +58,9 @@ Open a task or enter a new task title, then choose **Enhance**. The coordinator 
 
 To run a task, enter the full path of a local Git checkout under **Run tasks**. It must be inside your home folder. For another place, start the server with `--checkouts` and that folder. Then choose a runner, and select **Start** on a ready card. Arachne saves the attempt, creates a worktree in a folder beside the checkout, and shows progress on the card. History survives a reload or restart. The scripted runner makes no changes, so use it to try the flow. Claude Code and Codex run as you, edit files in the worktree, and use your account. Stopping the coordinator with Ctrl+C also stops running attempts.
 
-A card moves to **In review** when its attempt succeeds, and to **Done** when you approve a verified commit. Marking it done yourself is recorded as your decision.
+When an attempt succeeds, Arachne commits its changes to a branch named after the task and lists the changed files. It never pushes by itself. If a new file's name looks like a secret, such as `.env`, it stops and asks first. Choose **Push and open draft PR** to publish the branch. That needs `AGENT_SDLC_GITHUB_TOKEN` with Pull requests write access, and your own Git login for the push.
+
+A card moves to **In review** when its attempt leaves changes to look at, and to **Done** when you approve a verified commit. Marking it done yourself is recorded as your decision.
 
 Verify a commit from the command line. The project ID is in the workspace URL, and `tasks` lists task IDs. `run` checks out the exact commit, runs the task's approved checks, and saves the results. It also lists the test files that changed since the starting commit, so you can see whether a test was weakened. Record a check without a command with `review`. `approve` refuses a commit with a failed, missing, or unapproved check, and `launch` checks out the approved commit and prints the command that opens it.
 

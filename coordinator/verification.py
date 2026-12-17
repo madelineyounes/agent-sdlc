@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from coordinator.runners import runner_environment
 from coordinator.store import BoardTask, CheckResult, Store
-from coordinator.worktrees import allocate_worktree, git
+from coordinator.worktrees import allocate_worktree, changed_files, git
 
 CHECK_TIMEOUT = 900
 OUTPUT_LIMIT = 20_000
@@ -57,14 +57,10 @@ def _run_check(command: str, worktree: Path) -> tuple[bool, str]:
 
 def changed_tests(repository: Path, baseline: str, commit: str) -> tuple[str, ...]:
     """List test files that differ, so a weakened test is visible before approval."""
-    words = {"A": "added", "D": "deleted"}
-    options = ("--name-status", "--no-renames", "-z", "--end-of-options")
-    fields = git(repository, "diff", *options, baseline, commit, "--").split("\0")
-    pairs = zip(fields[::2], fields[1::2], strict=False)
     return tuple(
-        f"{words.get(status, 'changed')} {path}"
-        for status, path in pairs
-        if TEST_FILE.search(path)
+        change
+        for change in changed_files(repository, baseline, commit)
+        if TEST_FILE.search(change.partition(" ")[2])
     )
 
 

@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import Thread, current_thread
 from uuid import uuid4
 
+from coordinator.candidates import collect, publish
 from coordinator.runners import Runner, RunnerEvent, RunRequest, Session
 from coordinator.slots import run_in_slot
 from coordinator.store import Attempt, BoardTask, SpecRevision, Store, spec_criteria
@@ -101,6 +102,41 @@ class Attempts:
         self.live[thread] = None
         thread.start()
 
+    def _find(self, project: str, revision: int, key: str) -> tuple[BoardTask, Attempt]:
+        for task in self.store.board_tasks(project, revision):
+            for attempt in task.attempts:
+                if attempt.id == key:
+                    return task, attempt
+        raise ValueError("Choose an attempt from this board.")
+
+    def collect(
+        self, project: str, revision: int, key: str, allowed: tuple[str, ...] = ()
+    ) -> None:
+        """Turn a finished attempt's work into a commit and branch."""
+        task, attempt = self._find(project, revision, key)
+        if attempt.status != "succeeded":
+            raise ValueError("Only an attempt that succeeded has work to collect.")
+        if attempt.result and attempt.result.outcome in ("candidate", "no changes"):
+            return
+        result = collect(task, attempt, allowed)
+        self.store.save_attempt_result(project, key, result)
+
+    def publish(self, project: str, revision: int, key: str, commit: str) -> None:
+        """Push the commit the builder approved and open its draft pull request."""
+        task, attempt = self._find(project, revision, key)
+        result = attempt.result
+        if result is None or result.outcome != "candidate" or result.commit != commit:
+            raise ValueError("Reload the board. This attempt has no such candidate.")
+        url = publish(Path(self.store.checkout(project)), task, result)
+        self.store.save_pull_link(project, task.id, url)
+
+    def _collect_finished(self, project: str, key: str) -> None:
+        # The builder may have approved a newer revision while this attempt ran.
+        approved = self.store.get_spec(project).approved
+        if approved is not None:
+            task, attempt = self._find(project, approved.number, key)
+            self.store.save_attempt_result(project, key, collect(task, attempt))
+
     def _run(self, project: str, runner: Runner, request: RunRequest) -> None:
         thread = current_thread()
 
@@ -113,6 +149,8 @@ class Attempts:
             for event in run_in_slot(
                 self.store, runner, request, "worker", started=started
             ):
+                if event.kind == "succeeded":
+                    self._collect_finished(project, request.attempt)
                 self.store.record_event(project, event)
         except Exception as error:  # noqa: BLE001 - A thread has no caller to tell.
             self._fail(project, request.attempt, error)

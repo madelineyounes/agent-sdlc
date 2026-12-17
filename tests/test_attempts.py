@@ -9,6 +9,7 @@ from coordinator.attempts import Attempts, allowed_checkout, find_checkout
 from coordinator.runners import CodexRunner, ScriptedRunner
 from coordinator.store import (
     Attempt,
+    AttemptResult,
     BoardTask,
     Check,
     CheckResult,
@@ -90,7 +91,8 @@ class AttemptTests(unittest.TestCase):
         self.assertTrue(attempt.finished_at)
         kinds = [kind for kind, _, _ in attempt.events]
         self.assertEqual(kinds, ["started", "progress", "succeeded"])
-        self.assertEqual(self.task("first").state, "In review")
+        self.assertEqual(attempt.result, AttemptResult("no changes"))
+        self.assertEqual(self.task("first").state, "Ready")
         self.assertEqual(self.task("second").state, "Waiting")
 
     def test_a_checkout_must_be_inside_the_allowed_folder(self):
