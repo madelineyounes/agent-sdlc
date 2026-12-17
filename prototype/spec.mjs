@@ -37,9 +37,9 @@ export async function openSpec(project) {
     approval.hidden = !latest?.journey || !latest?.criteria || latest.rationale !== null;
     approval.elements.rationale.value = "";
     carries.hidden = !state.carries.length;
-    carries.querySelector("ul").replaceChildren(...state.carries.map(title => {
+    carries.querySelector("ul").replaceChildren(...state.carries.map(([title, changed]) => {
       const item = document.createElement("li");
-      item.textContent = title;
+      item.textContent = changed ? `${title} (needs your review because its criteria changed)` : title;
       return item;
     }));
     status.textContent = latest

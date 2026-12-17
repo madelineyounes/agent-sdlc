@@ -10,7 +10,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from coordinator.server import create_server
-from coordinator.store import Store
+from coordinator.store import Store, spec_criteria
 
 PROJECT = {
     "id": "a6eec855-d52d-4359-a2b0-6b0871b0bbe2",
@@ -24,6 +24,8 @@ SOURCE = {
     "claim": "Saved projects need a stable URL.",
     "origin": "ai",
 }
+
+DETAILS = {"goal": "", "criteria": [], "checks": []}
 
 
 class SpecTests(unittest.TestCase):
@@ -102,6 +104,12 @@ class SpecTests(unittest.TestCase):
         ):
             self.assertGreater(server.server_port, 0)
 
+    def test_a_very_long_criterion_is_read_quickly(self):
+        # A pattern that backtracks takes minutes on these lines.
+        spaces, digits = " " * 200_000, "9" * 200_000
+        text = f"AC-1: a{spaces}b{spaces}\nAC-{digits}"
+        self.assertEqual(spec_criteria(text), {"AC-1": f"a{spaces}b"})
+
     def test_stale_or_incomplete_revisions_cannot_be_approved(self):
         with self.client() as client:
             self.assertEqual(self.request(client, self.draft(criteria=""))[0], 200)
@@ -146,6 +154,7 @@ class SpecTests(unittest.TestCase):
                 "title": "Local plan",
                 "tags": [],
                 "prerequisites": [],
+                **DETAILS,
                 "done": False,
             }
             self.assertEqual(self.request(client, task, "/api/tasks")[0], 200)
@@ -188,6 +197,7 @@ class SpecTests(unittest.TestCase):
                 "title": title,
                 "tags": [],
                 "prerequisites": [],
+                **DETAILS,
                 "done": False,
                 **changes,
             }
@@ -263,6 +273,7 @@ class SpecTests(unittest.TestCase):
                 "title": title,
                 "tags": ["pilot"],
                 "prerequisites": [],
+                **DETAILS,
                 "done": False,
                 **changes,
             }
@@ -273,13 +284,14 @@ class SpecTests(unittest.TestCase):
             setup = task("Setup")
             self.request(client, setup, "/api/tasks")
             self.request(client, {**setup, "create": False, "done": True}, "/api/tasks")
-            verify = task("Verify", prerequisites=[setup["id"]])
+            verify = task("Verify", prerequisites=[setup["id"]], criteria=["AC-1"])
             status, board = self.request(client, verify, "/api/tasks")
             self.assertEqual(status, 200)
 
-            draft = self.draft(revision=1, journey="Open the board.")
+            draft = self.draft(revision=1, criteria="AC-1: It opens quickly.")
             self.assertEqual(
-                self.request(client, draft)[1]["carries"], ["Setup", "Verify"]
+                self.request(client, draft)[1]["carries"],
+                [["Setup", False], ["Verify", True]],
             )
             self.assertEqual(self.request(client, path="/api/tasks"), (200, board))
             status, approved = self.request(client, self.approval(2))
@@ -287,25 +299,112 @@ class SpecTests(unittest.TestCase):
             self.assertEqual(self.request(client, path="/api/tasks")[0], 409)
             tasks = Store(self.db).board_tasks(PROJECT["id"], 2)
             carried = json.loads(json.dumps([asdict(task) for task in tasks]))
-            expected = [{**row, "needs_review": True} for row in board["tasks"]]
+            expected = [
+                {**row, "needs_review": row["title"] == "Verify"}
+                for row in board["tasks"]
+            ]
             self.assertEqual(carried, expected)
             self.assertEqual({row["created_revision"] for row in carried}, {1})
             confirm = {
                 "action": "confirm",
                 "project": PROJECT["id"],
                 "revision": 2,
-                "id": setup["id"],
+                "id": verify["id"],
             }
             status, confirmed = self.request(client, confirm, "/api/tasks")
             self.assertEqual(status, 200)
-            waiting = [
-                row["title"] for row in confirmed["tasks"] if row["needs_review"]
-            ]
-            self.assertEqual(waiting, ["Verify"])
+            self.assertFalse(any(row["needs_review"] for row in confirmed["tasks"]))
             confirm["revision"] = 1
             self.assertEqual(self.request(client, confirm, "/api/tasks")[0], 409)
             edited = {**verify, "create": False, "revision": 2, "done": True}
             self.assertEqual(self.request(client, edited, "/api/tasks")[0], 200)
+
+    def test_criteria_keep_their_numbers_and_flag_only_the_tasks_they_change(self):
+        def task(title, *criteria):
+            return {
+                "id": str(uuid4()),
+                "create": True,
+                "project": PROJECT["id"],
+                "revision": 1,
+                "title": title,
+                "tags": [],
+                "prerequisites": [],
+                "done": False,
+                "goal": "Reopen saved work.",
+                "criteria": list(criteria),
+                "checks": [],
+            }
+
+        first = "## Must\n- [ ] It opens.\n2. Notes save.\n\nIt syncs."
+        numbered = (
+            "## Must\n- [ ] AC-1: It opens.\n2. AC-2: Notes save.\n\nAC-3: It syncs."
+        )
+        with self.client() as client:
+            state = self.request(client, self.draft(criteria=first))[1]
+            self.assertEqual(state["latest"]["criteria"], numbered)
+            repeated = self.request(client, self.draft(criteria=first, revision=1))[1]
+            self.assertEqual(repeated, state)
+            self.request(client, self.approval(1))
+            invented = task("Invented", "AC-9")
+            self.assertEqual(self.request(client, invented, "/api/tasks")[0], 400)
+            for row in (task("Open", "AC-1"), task("Save", "AC-2"), task("Plan")):
+                self.assertEqual(self.request(client, row, "/api/tasks")[0], 200)
+
+            # AC-1 is reworded, AC-2 moves, AC-3 goes, and its number is not reused.
+            second = "AC-2: Notes save.\nIt prints.\nAC-1: It opens quickly."
+            state = self.request(client, self.draft(criteria=second, revision=1))[1]
+            expected = "AC-2: Notes save.\nAC-4: It prints.\nAC-1: It opens quickly."
+            self.assertEqual(state["latest"]["criteria"], expected)
+            carries = [["Open", True], ["Plan", False], ["Save", False]]
+            self.assertEqual(state["carries"], carries)
+            self.request(client, self.approval(2))
+            tasks = Store(self.db).board_tasks(PROJECT["id"], 2)
+            self.assertEqual([[t.title, t.needs_review] for t in tasks], carries)
+            self.assertEqual(tasks[0].criteria, ("AC-1",))
+            duplicate = self.draft(criteria="AC-1: One.\nAC-1: Two.", revision=2)
+            self.assertEqual(self.request(client, duplicate)[0], 400)
+
+    def test_a_changed_check_needs_approval_again(self):
+        unit = {"name": "Unit tests", "command": "python -m unittest"}
+        review = {"name": "Design review", "command": ""}
+        task = {
+            "id": str(uuid4()),
+            "create": True,
+            "project": PROJECT["id"],
+            "revision": 1,
+            "title": "Open",
+            "tags": [],
+            "prerequisites": [],
+            "done": False,
+            "goal": "",
+            "criteria": [],
+            "checks": [{**unit, "approved": True}, review],
+        }
+
+        def approved(result):
+            self.assertEqual(result[0], 200, result[1])
+            return [check["approved"] for check in result[1]["tasks"][0]["checks"]]
+
+        with self.client() as client:
+            self.request(client, self.draft())
+            self.request(client, self.approval(1))
+            for checks in ([unit] * 2, [{"name": "", "command": "true"}]):
+                invalid = {**task, "checks": checks}
+                self.assertEqual(self.request(client, invalid, "/api/tasks")[0], 400)
+            saved = self.request(client, task, "/api/tasks")
+            self.assertEqual(approved(saved), [False, False])
+            approval = {**task, "action": "approve-checks"}
+            stale = {**approval, "checks": [unit]}
+            self.assertEqual(self.request(client, stale, "/api/tasks")[0], 409)
+            result = self.request(client, approval, "/api/tasks")
+            self.assertEqual(approved(result), [True, True])
+            changed = {
+                **task,
+                "create": False,
+                "checks": [{**unit, "command": "true"}, review],
+            }
+            result = self.request(client, changed, "/api/tasks")
+            self.assertEqual(approved(result), [False, True])
 
     def test_publishes_only_the_approved_revision_and_reconciles_after_restart(self):
         route = "/api/task-issue-publication"
@@ -317,6 +416,7 @@ class SpecTests(unittest.TestCase):
             "title": "Local title",
             "tags": [],
             "prerequisites": [],
+            **DETAILS,
             "done": False,
         }
         context = {"project": PROJECT["id"], "revision": 1, "task": task["id"]}

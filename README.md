@@ -42,7 +42,12 @@ Use **Sketch canvas** to add notes, boxes, ellipses, and connectors. Sketch chan
 
 Add a topic to group and filter project sources. Record the claim or decision each source supports, and mark whether it came from the builder or an AI suggestion. The saved spec links each cited claim to its source.
 
-After approval, add tasks and prerequisites in **Task board**. The board and graph update together when you save a task or mark it done. The approval form for a later revision lists the tasks it will carry forward. They keep their status, links, and issue drafts, and stay marked for review until you choose **Confirm**.
+After approval, add tasks and prerequisites in **Task board**. Give each task a goal, select the acceptance criteria it meets, and list its required checks. A check has a command, or only a name when a person reviews it. Choose **Approve checks** on the card before anything can run or count them. The board and graph update together when you save a task or mark it done, and the board lists criteria that no task covers.
+
+Saving a spec numbers each acceptance criterion, such as `AC-3`. Keep the number when you reword a criterion so its tasks stay linked. The approval form for a later revision lists the tasks it will carry forward. They keep their status, links, and issue drafts. A task whose criteria changed stays marked for review until you choose **Confirm**.
+
+If your spec was approved before criteria had numbers, save and approve it again to link them to tasks.
+
 Add or reuse tags in the task editor, then choose **Filter by tag** to narrow the board. The graph highlights matches and keeps their dependencies visible.
 
 Open a saved task to attach a GitHub issue or pull request. Choose **Sync GitHub links** to refresh their status on the card. The task keeps its local board status. For a private repository, start the coordinator with a read token in `AGENT_SDLC_GITHUB_TOKEN`.

@@ -115,6 +115,11 @@ ALTER TABLE spec_tasks ADD COLUMN created_revision INTEGER NOT NULL DEFAULT 0;
 UPDATE spec_tasks SET created_revision = revision;
 ALTER TABLE spec_tasks ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0
 """,
+    """
+ALTER TABLE spec_tasks ADD COLUMN goal TEXT NOT NULL DEFAULT '';
+ALTER TABLE spec_tasks ADD COLUMN criteria TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE spec_tasks ADD COLUMN checks TEXT NOT NULL DEFAULT '[]'
+""",
 )
 
 BLOCKERS = """
@@ -195,8 +200,18 @@ class SpecRevision:
 class SpecState:
     latest: SpecRevision | None
     approved: SpecRevision | None
-    # Titles of the tasks that approving the latest draft would carry forward.
-    carries: tuple[str, ...] = ()
+    # Tasks that approving the latest draft would carry forward, by title, and
+    # whether each one would need review.
+    carries: tuple[tuple[str, bool], ...] = ()
+
+
+@dataclass(frozen=True)
+class Check:
+    """A required check. Without a command, a person reviews it."""
+
+    name: str
+    command: str = ""
+    approved: bool = False
 
 
 @dataclass(frozen=True)
@@ -211,6 +226,9 @@ class BoardTask:
     issue_draft: IssueDraft | None = None
     created_revision: int = 0
     needs_review: bool = False
+    goal: str = ""
+    criteria: tuple[str, ...] = ()
+    checks: tuple[Check, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -232,6 +250,55 @@ class TaskEnhancement:
 
 def _title_phrase(value: str) -> str:
     return " " + " ".join(re.findall(r"\w+", value.lower())) + " "
+
+
+# What comes before a criterion: a list mark and an optional ID. Matching only this
+# part keeps the time short however long the line is.
+CRITERION = re.compile(
+    r"(\s*(?:(?:[-*+]|\d{1,9}[.)])\s+)?(?:\[[ xX]\]\s+)?)(?:AC-(\d{1,9})\b:?)?"
+)
+
+
+def _criteria(text: str) -> list[tuple[str, int | None, str]]:
+    """Split each criterion into its mark, number, and text. Headings are skipped."""
+    lines = [line for line in text.splitlines() if line.strip()]
+    return [
+        (match[1], int(match[2]) if match[2] else None, line[match.end() :].strip())
+        for line in lines
+        if line.lstrip()[0] != "#" and (match := CRITERION.match(line))
+    ]
+
+
+def spec_criteria(text: str) -> dict[str, str]:
+    """Map each numbered criterion's ID to its text."""
+    return {f"AC-{number}": line for _, number, line in _criteria(text) if number}
+
+
+def _number_criteria(text: str, history: list[str]) -> str:
+    """Give each new criterion an ID that no earlier revision used."""
+    numbers = [number for _, number, _ in _criteria(text) if number]
+    if len(set(numbers)) != len(numbers):
+        raise ValueError("Use each criterion number once.")
+    past = [row for revision in history for row in _criteria(revision)]
+    highest = max([*numbers, *(number for _, number, _ in past if number)], default=0)
+    # Unnumbered text that repeats a criterion in the latest revision keeps its ID.
+    latest = _criteria(history[0]) if history else []
+    known = {line: number for _, number, line in latest if number}
+    lines = []
+    for source in text.splitlines():
+        rows = _criteria(source)
+        if rows:
+            mark, number, line = rows[0]
+            if not line:
+                raise ValueError("Describe each acceptance criterion.")
+            if number is None:
+                number = known.get(line)
+                if number is None or number in numbers:
+                    highest = number = highest + 1
+                numbers.append(number)
+            source = f"{mark}AC-{number}: {line}"
+        lines.append(source)
+    return "\n".join(lines)
 
 
 class StaleRevision(ValueError):
@@ -308,17 +375,34 @@ class Store:
             if latest is None:
                 latest = revision
                 if rationale is None:
-                    tasks = db.execute(
-                        """SELECT title FROM spec_tasks JOIN tasks
-                           ON tasks.project_id = spec_tasks.project_id
-                               AND tasks.id = spec_tasks.task_id
-                           WHERE spec_tasks.project_id = ? ORDER BY title, tasks.id""",
-                        (project_id,),
-                    )
-                    carries = tuple(title for (title,) in tasks)
+                    rows = Store._carried_tasks(db, project_id, criteria)
+                    carries = tuple((title, changed) for _, title, changed in rows)
             if rationale is not None:
                 return SpecState(latest, revision, carries)
         return SpecState(latest, None, carries)
+
+    @staticmethod
+    def _carried_tasks(
+        db: sqlite3.Connection, project_id: str, criteria: str
+    ) -> list[tuple[str, str, bool]]:
+        """List each task and whether these criteria change one that it links to."""
+        rows = db.execute(
+            """SELECT tasks.id, title, spec_tasks.criteria, spec_revisions.criteria
+               FROM spec_tasks
+               JOIN tasks ON tasks.project_id = spec_tasks.project_id
+                   AND tasks.id = spec_tasks.task_id
+               JOIN spec_revisions ON number = revision
+                   AND spec_revisions.project_id = spec_tasks.project_id
+               WHERE spec_tasks.project_id = ? ORDER BY title, tasks.id""",
+            (project_id,),
+        )
+        new = spec_criteria(criteria)
+        result = []
+        for task_id, title, linked, previous in rows:
+            old = spec_criteria(previous)
+            changed = any(old.get(key) != new.get(key) for key in json.loads(linked))
+            result.append((task_id, title, changed))
+        return result
 
     def save_spec(
         self,
@@ -334,6 +418,12 @@ class Store:
             number = latest.number if latest else None
             if number != expected:
                 raise StaleRevision("The spec changed. Reload it before saving.")
+            history = db.execute(
+                """SELECT criteria FROM spec_revisions
+                   WHERE project_id = ? ORDER BY number DESC""",
+                (project.id,),
+            )
+            criteria = _number_criteria(criteria, [text for (text,) in history])
             draft = (journey, criteria, sources)
             if latest and (latest.journey, latest.criteria, latest.sources) == draft:
                 return current
@@ -374,10 +464,11 @@ class Store:
                 (project_id, f"spec:{number}", rationale),
             )
             # Every revision, so tasks stranded by earlier approvals come back too.
-            db.execute(
-                """UPDATE spec_tasks SET revision = ?, needs_review = 1
-                   WHERE project_id = ?""",
-                (number, project_id),
+            carried = self._carried_tasks(db, project_id, current.latest.criteria)
+            db.executemany(
+                """UPDATE spec_tasks SET revision = ?, needs_review = needs_review OR ?
+                   WHERE project_id = ? AND task_id = ?""",
+                ((number, changed, project_id, key) for key, _, changed in carried),
             )
             return self._get_spec(db, project_id)
 
@@ -392,6 +483,36 @@ class Store:
             )
             if result.rowcount == 0:
                 raise ValueError("Choose a task from this spec revision.")
+
+    def approve_checks(
+        self, project_id: str, revision: int, task_id: str, checks: tuple[Check, ...]
+    ) -> None:
+        """Approve the checks the builder saw, unless they have changed since."""
+        with self._transaction(write=True) as db:
+            self._require_approved_spec(db, project_id, revision)
+            saved = self._required_checks(db, project_id, task_id)
+            if [(c.name, c.command) for c in saved] != [
+                (c.name, c.command) for c in checks
+            ]:
+                raise StaleRevision("The checks changed. Reload them before approving.")
+            approved = [{**asdict(check), "approved": True} for check in saved]
+            db.execute(
+                """UPDATE spec_tasks SET checks = ?
+                   WHERE project_id = ? AND task_id = ?""",
+                (json.dumps(approved), project_id, task_id),
+            )
+
+    @staticmethod
+    def _required_checks(
+        db: sqlite3.Connection, project_id: str, task_id: str
+    ) -> tuple[Check, ...]:
+        row = db.execute(
+            "SELECT checks FROM spec_tasks WHERE project_id = ? AND task_id = ?",
+            (project_id, task_id),
+        ).fetchone()
+        if row is None:
+            raise ValueError("Choose a task from the approved spec.")
+        return tuple(Check(**check) for check in json.loads(row[0]))
 
     def board_tasks(self, project_id: str, revision: int) -> tuple[BoardTask, ...]:
         with self._transaction() as db:
@@ -647,6 +768,27 @@ class Store:
             for key in task.prerequisites:
                 if self._would_create_cycle(db, project_id, task.id, key):
                     raise ValueError(self._cycle_message(task.title, titles[key]))
+            approved = self._get_spec(db, project_id).approved
+            if not set(spec_criteria(approved.criteria)).issuperset(task.criteria):
+                raise ValueError("Choose acceptance criteria from this spec revision.")
+            # Saving a task never approves a check. An unchanged one stays approved.
+            approved_checks = {
+                (check.name, check.command)
+                for check in (
+                    () if create else self._required_checks(db, project_id, task.id)
+                )
+                if check.approved
+            }
+            checks = [
+                {**asdict(c), "approved": (c.name, c.command) in approved_checks}
+                for c in task.checks
+            ]
+            details = (
+                json.dumps(task.tags),
+                task.goal,
+                json.dumps(task.criteria),
+                json.dumps(checks),
+            )
             if create:
                 db.execute(
                     "INSERT INTO tasks VALUES (?, ?, ?, 0)",
@@ -654,17 +796,18 @@ class Store:
                 )
                 db.execute(
                     """INSERT INTO spec_tasks
-                       (project_id, task_id, revision, created_revision, tags)
-                       VALUES (?, ?, ?, ?, ?)""",
-                    (project_id, task.id, revision, revision, json.dumps(task.tags)),
+                       (project_id, task_id, revision, created_revision,
+                        tags, goal, criteria, checks)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (project_id, task.id, revision, revision, *details),
                 )
             elif task.id not in task_ids:
                 raise ValueError("Choose a task from this spec revision.")
             else:
                 db.execute(
-                    """UPDATE spec_tasks SET tags = ?
+                    """UPDATE spec_tasks SET tags = ?, goal = ?, criteria = ?, checks = ?
                        WHERE project_id = ? AND task_id = ?""",
-                    (json.dumps(task.tags), project_id, task.id),
+                    (*details, project_id, task.id),
                 )
             db.execute(
                 "DELETE FROM task_dependencies WHERE project_id = ? AND task_id = ?",
@@ -693,7 +836,8 @@ class Store:
         self, db: sqlite3.Connection, project_id: str, revision: int
     ) -> tuple[BoardTask, ...]:
         rows = db.execute(
-            """SELECT tasks.id, title, tags, done, created_revision, needs_review
+            """SELECT tasks.id, title, tags, done, created_revision, needs_review,
+                   goal, criteria, checks
                FROM spec_tasks JOIN tasks ON tasks.project_id = spec_tasks.project_id
                    AND tasks.id = spec_tasks.task_id
                WHERE spec_tasks.project_id = ? AND revision = ?
@@ -701,7 +845,8 @@ class Store:
             (project_id, revision),
         )
         results = []
-        for key, title, tags, done, created, review in rows:
+        for row in rows:
+            key, title, tags, done, created, review, goal, criteria, checks = row
             edges = db.execute(
                 """SELECT prerequisite_id FROM task_dependencies
                    WHERE project_id = ? AND task_id = ? ORDER BY prerequisite_id""",
@@ -719,6 +864,9 @@ class Store:
                     self._issue_draft(db, project_id, key),
                     created,
                     bool(review),
+                    goal,
+                    tuple(json.loads(criteria)),
+                    tuple(Check(**check) for check in json.loads(checks)),
                 )
             )
         return tuple(results)
