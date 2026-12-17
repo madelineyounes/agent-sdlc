@@ -27,6 +27,13 @@ function element(tag, text, className) {
   return item;
 }
 
+function resultText({ outcome, branch, commit, note }) {
+  if (outcome === "candidate") return `Candidate ${commit.slice(0, 12)} on branch ${branch}`;
+  if (outcome === "no changes") return "The runner made no changes.";
+  if (outcome === "held") return "Not committed. These files look like secrets:";
+  return `Could not commit the work: ${note}`;
+}
+
 function attemptView(attempt, open) {
   const view = element("details", null, "attempt");
   view.dataset.attempt = attempt.id;
@@ -293,6 +300,30 @@ export function setupTaskBoard(project) {
         for (const attempt of task.attempts) {
           card.append(attemptView(attempt, opened.has(attempt.id)));
         }
+        const latest = task.attempts[0];
+        if (latest?.status === "succeeded") {
+          const result = latest.result;
+          const key = { attempt: latest.id };
+          if (result) card.append(element("small", resultText(result)));
+          if (result?.files.length) {
+            const files = element("ul", null, "attempt");
+            files.append(...result.files.map(name => element("li", name)));
+            card.append(files);
+          }
+          if (result?.outcome === "held") {
+            card.append(actionLine("Remove them from the worktree and check again, or include them. ",
+              "Include these files", `Commit the listed files for ${task.title}`,
+              { action: "collect", ...key, files: result.files }, "/api/attempts"));
+          }
+          if (!result || ["held", "error"].includes(result.outcome)) {
+            card.append(actionLine("", "Check again", `Check the work for ${task.title} again`,
+              { action: "collect", ...key, files: [] }, "/api/attempts"));
+          } else if (result.outcome === "candidate" && !task.done) {
+            card.append(actionLine("", "Push and open draft PR",
+              `Push ${result.branch} to GitHub and open a draft pull request`,
+              { action: "publish", ...key, commit: result.commit }, "/api/attempts"));
+          }
+        }
         if (["Ready", "In review"].includes(task.state) && !task.needs_review) {
           const start = element("button", task.attempts.length ? "Start again" : "Start", "secondary");
           start.type = "button";
@@ -358,11 +389,11 @@ export function setupTaskBoard(project) {
     }
   }
 
-  function actionLine(note, label, description, body) {
+  function actionLine(note, label, description, body, route = endpoint) {
     const button = element("button", label, "pill");
     button.type = "button";
     button.setAttribute("aria-label", description);
-    button.addEventListener("click", () => act(body));
+    button.addEventListener("click", () => act(body, route));
     const line = element("small", note);
     line.append(button);
     return line;

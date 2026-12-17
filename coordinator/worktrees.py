@@ -9,6 +9,8 @@ from uuid import UUID
 def git(repository: Path, *args: str) -> str:
     result = subprocess.run(  # nosec B603, B607: Git from PATH runs without a shell.
         ["git", "-c", f"core.hooksPath={os.devnull}", "-C", str(repository), *args],
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -18,6 +20,15 @@ def git(repository: Path, *args: str) -> str:
     if result.returncode:
         raise ValueError(result.stderr.strip() or "Git worktree command failed.")
     return result.stdout.strip()
+
+
+def changed_files(repository: Path, baseline: str, commit: str) -> tuple[str, ...]:
+    """List what changed between two commits, such as "added app.py"."""
+    words = {"A": "added", "D": "deleted"}
+    options = ("--name-status", "--no-renames", "-z", "--end-of-options")
+    fields = git(repository, "diff", *options, baseline, commit, "--").split("\0")
+    pairs = zip(fields[::2], fields[1::2], strict=False)
+    return tuple(f"{words.get(status, 'changed')} {path}" for status, path in pairs)
 
 
 def allocate_worktree(

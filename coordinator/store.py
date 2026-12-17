@@ -208,6 +208,19 @@ CREATE TABLE checkouts (
 ALTER TABLE tasks ADD COLUMN done_by TEXT NOT NULL DEFAULT '';
 UPDATE tasks SET done_by = 'builder' WHERE done = 1
 """,
+    """
+CREATE TABLE attempt_results (
+    project_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    commit_id TEXT NOT NULL,
+    files TEXT NOT NULL,
+    note TEXT NOT NULL,
+    PRIMARY KEY (project_id, attempt_id),
+    FOREIGN KEY (project_id, attempt_id) REFERENCES attempts (project_id, id)
+)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -255,6 +268,17 @@ class Decision:
 
 
 @dataclass(frozen=True)
+class AttemptResult:
+    """What an attempt left behind: a candidate, no changes, held files, or an error."""
+
+    outcome: str
+    branch: str = ""
+    commit: str = ""
+    files: tuple[str, ...] = ()
+    note: str = ""
+
+
+@dataclass(frozen=True)
 class Attempt:
     id: str
     task_id: str
@@ -268,6 +292,7 @@ class Attempt:
     finished_at: str = ""
     # Kind, message, and time of the most recent events, oldest first.
     events: tuple[tuple[str, str, str], ...] = ()
+    result: AttemptResult | None = None
 
 
 @dataclass(frozen=True)
@@ -446,7 +471,8 @@ def _task_state(
         return "Done"
     if status in ("queued", "running"):
         return "In progress"
-    if status == "succeeded":
+    result = attempts[0].result if attempts else None
+    if status == "succeeded" and not (result and result.outcome == "no changes"):
         return "In review"
     return "Waiting" if blockers else "Ready"
 
@@ -1194,8 +1220,43 @@ class Store:
                    ORDER BY position DESC LIMIT ?""",
                 (project_id, row[0], RECENT_EVENTS),
             )
-            attempts.append(Attempt(*row, tuple(events)[::-1]))
+            result = db.execute(
+                """SELECT outcome, branch, commit_id, files, note FROM attempt_results
+                   WHERE project_id = ? AND attempt_id = ?""",
+                (project_id, row[0]),
+            ).fetchone()
+            if result:
+                *names, files, note = result
+                result = AttemptResult(*names, tuple(json.loads(files)), note)
+            attempts.append(Attempt(*row, tuple(events)[::-1], result))
         return tuple(attempts)
+
+    def save_attempt_result(
+        self, project_id: str, attempt: str, result: AttemptResult
+    ) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                """INSERT OR REPLACE INTO attempt_results
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    project_id,
+                    attempt,
+                    result.outcome,
+                    result.branch,
+                    result.commit,
+                    json.dumps(result.files),
+                    result.note,
+                ),
+            )
+
+    def save_pull_link(self, project_id: str, task_id: str, url: str) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                """INSERT OR REPLACE INTO github_task_links
+                       (project_id, task_id, kind, url, status, stale)
+                   VALUES (?, ?, 'pull', ?, 'draft', 0)""",
+                (project_id, task_id, url),
+            )
 
     def save_checkout(self, project_id: str, path: str) -> None:
         with self._transaction(write=True) as db:
