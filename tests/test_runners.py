@@ -2,15 +2,27 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from coordinator.runners import CodexRunner, RunRequest, ScriptedRunner
+from coordinator.runners import (
+    CodexRunner,
+    RunRequest,
+    ScriptedRunner,
+    runner_environment,
+)
 
 SESSION_ID = "b1953cca-a75c-4bbb-b2d7-617633864639"
 CODEX_FIXTURE = """\
 import json
+import os
 import sys
 from pathlib import Path
 
+if {"OPENAI_API_KEY", "AGENT_SDLC_GITHUB_TOKEN", "UNLISTED_TOKEN"} & set(os.environ):
+    sys.exit(4)
+if "CODEX_HOME" in os.environ:
+    found = f"{Path.home()}\\n{os.environ['CODEX_HOME']}"
+    Path(os.environ["CODEX_HOME"], "found.txt").write_text(found, encoding="utf-8")
 if sys.argv[1:] == ["--version"]:
     print("codex fixture 1")
     sys.exit(0)
@@ -55,6 +67,20 @@ class RunnerTests(unittest.TestCase):
                     self.assertEqual(event.attempt, self.request.attempt)
                     self.assertEqual(event.native_session, native_session)
                     self.assertNotIn("private contents", event.message)
+
+    def test_a_runner_sees_its_own_login_but_no_coordinator_credentials(self):
+        names = ("OPENAI_API_KEY", "AGENT_SDLC_GITHUB_TOKEN", "UNLISTED_TOKEN")
+        coordinator = dict.fromkeys((*names, "CODEX_API_KEY"), "test-placeholder")
+        login = self.request.worktree.parent / "codex login"
+        login.mkdir()
+        with patch.dict("os.environ", {**coordinator, "CODEX_HOME": str(login)}):
+            self.assertNotIn("CODEX_API_KEY", runner_environment())
+            self.assertIn("CODEX_API_KEY", runner_environment(*CodexRunner.environment))
+            self.assertTrue(self.codex.describe().available)
+            events = list(self.codex.start(self.request).events())
+        self.assertEqual(events[-1].kind, "succeeded")
+        found = (login / "found.txt").read_text(encoding="utf-8")
+        self.assertEqual(found.splitlines(), [str(Path.home()), str(login)])
 
     def test_scripted_stop_and_same_worktree_resume(self):
         info = self.scripted.describe()

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess  # nosec B404: The adapter launches the configured local executable.
 import sys
@@ -14,6 +15,65 @@ from typing import Protocol
 from uuid import UUID, uuid4
 
 from coordinator.worktrees import allocate_worktree
+
+# What any command-line tool needs to find its files, network, and locale.
+BASE_ENVIRONMENT = frozenset(
+    (
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "TERM",
+        "TZ",
+        "LANG",
+        "LANGUAGE",
+        "TMPDIR",
+        "TMP",
+        "TEMP",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_STATE_HOME",
+        "XDG_RUNTIME_DIR",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "NODE_EXTRA_CA_CERTS",
+        "SYSTEMROOT",
+        "SYSTEMDRIVE",
+        "WINDIR",
+        "COMSPEC",
+        "PATHEXT",
+        "OS",
+        "NUMBER_OF_PROCESSORS",
+        "PROCESSOR_ARCHITECTURE",
+        "USERNAME",
+        "USERPROFILE",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMDATA",
+        "ALLUSERSPROFILE",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "COMMONPROGRAMFILES",
+    )
+)
+
+
+def runner_environment(*names: str) -> dict[str, str]:
+    """Copy only basic variables and the ones an adapter names for its CLI."""
+    allowed = BASE_ENVIRONMENT.union(names)
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name.upper() in allowed or name.startswith("LC_")
+    }
 
 
 @dataclass(frozen=True)
@@ -150,6 +210,8 @@ class CodexSession:
 
 
 class CodexRunner:
+    environment = ("CODEX_HOME", "CODEX_API_KEY")
+
     def __init__(self, command: tuple[str, ...] | None = None):
         executable = shutil.which("codex.exe" if sys.platform == "win32" else "codex")
         self.command = (
@@ -164,6 +226,7 @@ class CodexRunner:
         try:
             result = subprocess.run(  # nosec B603: An argv-only version probe.
                 [*self.command, "--version"],
+                env=runner_environment(*self.environment),
                 capture_output=True,
                 text=True,
                 timeout=3,
@@ -202,6 +265,7 @@ class CodexRunner:
             process = subprocess.Popen(  # nosec B603: No shell; brief goes through stdin.
                 args,
                 cwd=directory,
+                env=runner_environment(*self.environment),
                 stdin=prompt,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,

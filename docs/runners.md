@@ -36,6 +36,17 @@ $commit = git rev-parse HEAD
 
 The attempt ID names the new directory under the worktree root. Git leaves that checkout detached at the recorded commit so parallel attempts can edit independently. The checkout stays available for inspection after the runner exits.
 
+## What a runner can read from the environment
+
+A runner process receives only the variables on an allowlist, so the coordinator's `OPENAI_API_KEY` and `AGENT_SDLC_*` values stay out of it. Every runner gets the basics in `BASE_ENVIRONMENT`: the search path, home and temporary directories, locale, proxy, certificate, and standard Windows variables. Each adapter adds its own.
+
+| Adapter | Also passes through |
+| --- | --- |
+| Scripted | Nothing. It starts no process. |
+| Codex | `CODEX_HOME`, `CODEX_API_KEY` |
+
+Authenticate Codex with `codex login` or `CODEX_API_KEY`. If a tool needs another variable, add it to its adapter's `environment` and to this table. A new adapter must pass `runner_environment()` to every process it starts.
+
 ## Add another runner
 
 Implement the contract over the runner's documented API or CLI. Register one adapter name, supply fixtures for its native event format, and run the same conformance tests for launch, terminal status, and every advertised control. Arachne uses the same board, scheduling, and handoff logic for all adapters.
