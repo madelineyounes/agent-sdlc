@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from coordinator.runners import (
+    QUESTION_FILE,
     ClaudeCodeRunner,
     CodexRunner,
     Limits,
@@ -17,6 +18,7 @@ from coordinator.runners import (
     Usage,
     _usage,
     runner_environment,
+    take_question,
 )
 from coordinator.slots import process_alive
 
@@ -263,3 +265,37 @@ class RunnerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Stopping"):
                 session.stop()
         self.assertEqual(list(session.events())[-1].kind, "failed")
+
+
+class QuestionTests(unittest.TestCase):
+    def test_only_a_well_formed_question_file_is_accepted(self):
+        good = {"question": "Which?", "recommendation": "A", "options": ["A", "B"]}
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / QUESTION_FILE
+            self.assertIsNone(take_question(root))
+            for bad in (
+                [],
+                {**good, "options": []},
+                {**good, "options": "A"},
+                {**good, "options": ["A"] * 5},
+                {**good, "question": " "},
+                {**good, "question": "x" * 2_001},
+                {**good, "evidence": [1]},
+                {**good, "recommendation": "x" * 70_000},
+                {"question": "Which?"},
+            ):
+                path.write_text(json.dumps(bad), encoding="utf-8")
+                with self.subTest(str(bad)[:60]), self.assertRaises(ValueError):
+                    take_question(root)
+            path.write_text(json.dumps(good), encoding="utf-8")
+            self.assertEqual(take_question(root).options, ("A", "B"))
+            self.assertFalse(path.exists())
+
+    @unittest.skipIf(sys.platform == "win32", "Symlinks need extra rights on Windows.")
+    def test_a_linked_question_file_is_refused(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / QUESTION_FILE).symlink_to(root / "missing.json")
+            with self.assertRaises(ValueError):
+                take_question(root)

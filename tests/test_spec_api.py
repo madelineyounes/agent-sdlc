@@ -383,6 +383,16 @@ class SpecTests(unittest.TestCase):
             status, board = self.request(client, body, "/api/attempts")
             self.assertEqual((status, board["limits"]), (200, limits))
 
+    def test_an_answer_needs_a_choice_and_a_reason(self):
+        ids = {"project": PROJECT["id"], "revision": 1, "attempt": str(uuid4())}
+        body = {"action": "answer", **ids, "answer": "Blue", "reason": "It fits."}
+        with self.client() as client:
+            self.request(client, self.draft())
+            self.request(client, self.approval(1))
+            for invalid in ({"answer": " "}, {"reason": ""}, {"answer": 1}, {}):
+                result = self.request(client, {**body, **invalid}, "/api/attempts")
+                self.assertEqual(result[0], 400, invalid)
+
     def test_a_changed_check_needs_approval_again(self):
         unit = {"name": "Unit tests", "command": "python -m unittest"}
         review = {"name": "Design review", "command": ""}

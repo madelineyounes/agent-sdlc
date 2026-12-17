@@ -64,6 +64,8 @@ Each attempt stops after 60 minutes, or 15 minutes without output. Change these 
 
 When an attempt succeeds, Arachne commits its changes to a branch named after the task and lists the changed files. It never pushes by itself. If a new file's name looks like a secret, such as `.env`, it stops and asks first. Choose **Push and open draft PR** to publish the branch. That needs `AGENT_SDLC_GITHUB_TOKEN` with Pull requests write access, and your own Git login for the push.
 
+If an agent needs a decision, it ends its turn and its question appears under **Needs you** with a recommendation, the options, and the tasks that are waiting. Other tasks can keep running. Choose an answer and give a reason. Arachne saves both, then continues in the same worktree. If work does not restart, choose **Continue** on the card.
+
 A card moves to **In review** when its attempt leaves changes to look at, and to **Done** when you approve a verified commit. Marking it done yourself is recorded as your decision.
 
 Verify a commit from the command line. The project ID is in the workspace URL, and `tasks` lists task IDs. `run` checks out the exact commit, runs the task's approved checks, and saves the results. It also lists the test files that changed since the starting commit, so you can see whether a test was weakened. Record a check without a command with `review`. `approve` refuses a commit with a failed, missing, or unapproved check, and `launch` checks out the approved commit and prints the command that opens it.

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { approveDesign, approveProposal, createBoard } from "../prototype/board.mjs";
-import { formatChecks, parseChecks } from "../prototype/task-board.mjs";
+import { formatChecks, parseChecks, waitingOn } from "../prototype/task-board.mjs";
 
 test("approving the design releases its waiting issue and worker", () => {
   const board = createBoard();
@@ -35,4 +35,10 @@ test("required checks keep commands that contain colons", () => {
   assert.deepEqual(checks[1], { name: "Docs", command: "curl http://localhost: 80" });
   assert.deepEqual(checks[2], { name: "Design review", command: "" });
   assert.equal(formatChecks(checks), text);
+});
+
+test("a question lists every unfinished task that waits on it", () => {
+  const task = (id, prerequisites, done = false) => ({ id, prerequisites, done });
+  const tasks = [task("c", ["b"]), task("a", []), task("b", ["a"]), task("d", []), task("e", ["a"], true)];
+  assert.deepEqual(waitingOn(tasks, "a").map(({ id }) => id), ["c", "b"]);
 });

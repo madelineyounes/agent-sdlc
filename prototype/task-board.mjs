@@ -40,7 +40,8 @@ function attemptView(attempt, open) {
   view.open = open;
   const latest = attempt.events.at(-1)?.[1];
   const progress = latest ? `: ${latest}` : "";
-  view.append(element("summary", `${attempt.runner} ${attempt.status}${progress}`));
+  const status = attempt.status === "needs_input" ? "asked a question" : attempt.status;
+  view.append(element("summary", `${attempt.runner} ${status}${progress}`));
   const facts = [
     `Version ${attempt.version || "unknown"}`,
     `Started ${new Date(attempt.created_at).toLocaleString()}`,
@@ -52,12 +53,36 @@ function attemptView(attempt, open) {
     attempt.finished_at && `Cost ${attempt.dollars === null ? "unknown" : `$${attempt.dollars.toFixed(attempt.dollars < 1 ? 4 : 2)}`}`,
     attempt.finished_at && `Tokens ${attempt.input_tokens ?? "unknown"} in, ${attempt.output_tokens ?? "unknown"} out`,
   ].filter(Boolean);
+  if (attempt.decision?.answer) {
+    const { question, answer, reason } = attempt.decision;
+    facts.push(`Asked: ${question.question}`, `You answered: ${answer}`, `Reason: ${reason}`);
+  }
   view.append(...facts.map(fact => element("small", fact)));
   const events = element("ol");
   events.append(...attempt.events.map(([kind, message, at]) => element("li",
     `${new Date(at).toLocaleTimeString()} ${kind}${message ? `: ${message}` : ""}`)));
   view.append(events);
   return view;
+}
+
+// Evidence comes from an agent, so only a plain web link becomes clickable.
+function evidenceItem(text) {
+  const item = element("li");
+  const link = /^https:\/\/\S+$/.test(text) && element("a", text);
+  if (link) {
+    link.href = text;
+    link.rel = "noreferrer";
+  }
+  item.append(link || text);
+  return item;
+}
+
+export function waitingOn(tasks, id) {
+  const found = new Set([id]);
+  for (const key of found) {
+    for (const task of tasks) if (task.prerequisites.includes(key)) found.add(task.id);
+  }
+  return tasks.filter(task => found.has(task.id) && task.id !== id && !task.done);
 }
 
 function svgElement(tag, attributes) {
@@ -122,6 +147,7 @@ export function setupTaskBoard(project) {
   const section = document.querySelector("#task-workspace");
   const taskLink = document.querySelector("#project-task-link");
   const taskLocked = document.querySelector("#project-task-locked");
+  const needs = document.querySelector("#task-needs");
   const board = document.querySelector("#project-task-board");
   const graph = document.querySelector("#project-task-graph");
   const editor = document.querySelector("#task-editor");
@@ -250,7 +276,55 @@ export function setupTaskBoard(project) {
     };
   }
 
+  function questionForm(task, { id, decision: { question } }) {
+    const form = element("form", null, "issue-card");
+    form.dataset.attempt = id;
+    const options = element("fieldset");
+    options.append(element("legend", "Your answer"), ...question.options.map(text => {
+      const label = element("label", null, "task-option");
+      const choice = document.createElement("input");
+      Object.assign(choice, { type: "radio", name: "answer", value: text, required: true });
+      label.append(choice, text);
+      return label;
+    }));
+    const label = element("label", "Reason");
+    const reason = document.createElement("textarea");
+    Object.assign(reason, { name: "reason", required: true, maxLength: 4000, rows: 2 });
+    label.append(reason);
+    const submit = element("button", "Save answer and continue", "primary");
+    form.append(element("h4", question.question), element("p", `Recommended: ${question.recommendation}`));
+    if (question.evidence.length) {
+      const evidence = element("ul");
+      evidence.append(...question.evidence.map(evidenceItem));
+      form.append(element("p", "Evidence"), evidence);
+    }
+    form.append(options, label, element("small", null, "waiting-tasks"), submit);
+    form.setAttribute("aria-label", `Question about ${task.title}`);
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      act({ action: "answer", attempt: id, ...Object.fromEntries(new FormData(form)) }, "/api/attempts");
+    });
+    return form;
+  }
+
+  // Keep the forms that are still open, so a refresh does not clear an answer.
+  function renderNeeds() {
+    const asking = tasks.filter(({ state, attempts: [latest] }) =>
+      state === "Waiting" && latest?.decision && !latest.decision.answer);
+    const open = new Map([...needs.querySelectorAll("form")].map(form => [form.dataset.attempt, form]));
+    for (const task of asking) {
+      const [latest] = task.attempts;
+      const form = open.get(latest.id) ?? questionForm(task, latest);
+      if (!open.delete(latest.id)) needs.append(form);
+      const waiting = waitingOn(tasks, task.id).map(({ title }) => title);
+      form.querySelector(".waiting-tasks").textContent = `Waiting: ${[task.title, ...waiting].join(", ")}`;
+    }
+    for (const form of open.values()) form.remove();
+    needs.hidden = !asking.length;
+  }
+
   function renderViews() {
+    renderNeeds();
     const tag = filter.value;
     const visible = tasks.filter(task => matchesTag(task, tag));
     filterStatus.textContent = tag ? `${visible.length} of ${tasks.length} tasks` : "";
@@ -305,6 +379,8 @@ export function setupTaskBoard(project) {
           card.append(attemptView(attempt, opened.has(attempt.id)));
         }
         const latest = task.attempts[0];
+        const answered = latest?.decision?.answer;
+        if (latest?.decision && !answered) card.append(element("small", "Waiting for your answer under Needs you."));
         if (latest?.status === "succeeded") {
           const result = latest.result;
           const key = { attempt: latest.id };
@@ -329,7 +405,7 @@ export function setupTaskBoard(project) {
           }
         }
         if (["Ready", "In review"].includes(task.state) && !task.needs_review) {
-          const start = element("button", task.attempts.length ? "Start again" : "Start", "secondary");
+          const start = element("button", answered ? "Continue" : task.attempts.length ? "Start again" : "Start", "secondary");
           start.type = "button";
           start.setAttribute("aria-label", `${start.textContent}: ${task.title}`);
           start.disabled = !runnerChoice.value || !setup.dataset.saved;
@@ -388,6 +464,12 @@ export function setupTaskBoard(project) {
       if (revision === currentRevision) render(data, false);
     } catch (failure) {
       error.textContent = failure.message;
+      // An answer can be saved even though its work could not restart.
+      if (body.action === "answer") {
+        const query = new URLSearchParams({ project, revision });
+        const data = await coordinatorRequest(`${endpoint}?${query}`).catch(() => null);
+        if (data && revision === currentRevision) render(data, false);
+      }
     } finally {
       section.inert = false;
     }

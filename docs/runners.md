@@ -17,6 +17,12 @@ Arachne coordinates tasks and owns the worktree, session record, approval state,
 
 The scheduler calls the adapter for the runner selected by role or repository configuration. The router checks runner and model compatibility together. A local-only route must resolve to a local model supported by that adapter. Runner-specific credentials and native session data stay with the runner. The coordinator accounts for each execution slot, including delegated work it controls.
 
+### Requests for input
+
+A turn can end with a `needs_input` event in place of `succeeded`. The event's `question` holds a `version`, the question, a recommendation, one to four options, and up to ten evidence paths or links. The slot is released while the builder decides.
+
+An agent asks by writing `arachne-question.json` at the top of its worktree and ending its turn. The coordinator checks the file, removes it, and saves the question. A file it cannot read fails the attempt. The answer and reason are saved before work restarts. A new attempt linked to the first then continues in the same worktree. It resumes the native session if the same runner supports that. Otherwise its brief includes the question and answer.
+
 ## Run an adapter locally
 
 From the repository root, pipe a task brief to the scripted runner. The second argument is the assigned worktree.

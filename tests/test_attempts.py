@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from coordinator.attempts import Attempts, allowed_checkout, find_checkout
-from coordinator.runners import CodexRunner, ScriptedRunner
+from coordinator.runners import QUESTION_FILE, CodexRunner, ScriptedRunner
 from coordinator.store import (
     Attempt,
     AttemptResult,
@@ -15,6 +15,7 @@ from coordinator.store import (
     CheckResult,
     Project,
     RunLimits,
+    StaleRevision,
     Store,
 )
 
@@ -28,6 +29,33 @@ print(json.dumps({"type": "thread.started", "thread_id": session}), flush=True)
 time.sleep(60)
 """
 
+# Asks once, leaving part of its work behind, then finishes when it has an answer.
+ASKING_CLI = """\
+import json, pathlib, sys
+if sys.argv[1:] == ["--version"]:
+    print("asking fixture")
+    sys.exit(0)
+brief = sys.stdin.read()
+session = "b1953cca-a75c-4bbb-b2d7-617633864639"
+print(json.dumps({"type": "thread.started", "thread_id": session}), flush=True)
+if "Answer: Blue" in brief:
+    pathlib.Path("brief.txt").write_text(brief)
+else:
+    pathlib.Path("draft.txt").write_text("draft")
+    question = {"question": "Which colour?", "recommendation": "Blue fits.",
+        "options": ["Blue", "Red"], "evidence": ["docs/colours.md"]}
+    pathlib.Path("arachne-question.json").write_text(json.dumps(question))
+print(json.dumps({"type": "turn.completed"}), flush=True)
+"""
+
+
+class ResumingRunner(ScriptedRunner):
+    """Remember what the last turn was given."""
+
+    def start(self, request, resume=None):
+        self.last = (request.brief, resume)
+        return super().start(request, resume)
+
 
 class AttemptTests(unittest.TestCase):
     def setUp(self):
@@ -35,6 +63,9 @@ class AttemptTests(unittest.TestCase):
         repository = self.root / "app"
         repository.mkdir()
         self.git(repository, "init")
+        # Collecting work commits it, which needs an author.
+        self.git(repository, "config", "user.name", "Test")
+        self.git(repository, "config", "user.email", "test@example.invalid")
         self.git(repository, "commit", "--allow-empty", "-m", "Start")
         self.starting = self.git(repository, "rev-parse", "HEAD")
         self.store = Store(self.root / "pilot.sqlite3")
@@ -78,6 +109,13 @@ class AttemptTests(unittest.TestCase):
                 return attempt
             time.sleep(0.05)
         self.fail(f"The attempt stayed {attempt.status}.")
+
+    def wait_for_no_slots(self):
+        for _ in range(200):
+            if not self.store.active_slots():
+                return
+            time.sleep(0.05)
+        self.fail("A slot is still in use.")
 
     def test_a_ready_task_runs_in_a_worktree_and_keeps_its_history(self):
         with self.assertRaisesRegex(ValueError, "prerequisites"):
@@ -154,6 +192,70 @@ class AttemptTests(unittest.TestCase):
         self.store.reconcile_slots(lambda pid: False)
         self.assertEqual(self.task("first").attempts[0].status, "interrupted")
         self.assertEqual(self.task("first").state, "Ready")
+
+    def ask(self):
+        fixture = self.root / "asking.py"
+        fixture.write_text(ASKING_CLI, encoding="utf-8")
+        runner = CodexRunner((sys.executable, str(fixture)))
+        self.attempts.runners["asking"] = runner
+        self.attempts.start("p", 1, "first", "asking")
+        return self.wait_for("needs_input", "failed")
+
+    def test_a_question_pauses_its_task_and_the_answer_continues_the_work(self):
+        self.save("other")
+        asked = self.ask()
+        self.assertEqual(asked.decision.question.options, ("Blue", "Red"))
+        self.assertEqual(asked.decision.question.version, 1)
+        self.assertFalse((Path(asked.worktree) / QUESTION_FILE).exists())
+        self.assertEqual(self.task("first").state, "Waiting")
+        self.assertEqual(self.task("second").state, "Waiting")
+        self.wait_for_no_slots()
+        self.attempts.start("p", 1, "other", "scripted")
+        with self.assertRaisesRegex(ValueError, "Answer this task's question"):
+            self.attempts.start("p", 1, "first", "asking")
+
+        self.attempts.answer("p", 1, asked.id, "Blue", "It matches the logo.")
+        done = self.wait_for("succeeded", "failed")
+        self.assertEqual((done.status, done.continues), ("succeeded", asked.id))
+        self.assertEqual(done.worktree, asked.worktree)
+        self.assertEqual(done.starting_commit, self.starting)
+        self.assertEqual(set(done.result.files), {"added brief.txt", "added draft.txt"})
+        brief = (Path(done.worktree) / "brief.txt").read_text(encoding="utf-8")
+        for part in ("Which colour?", "It matches the logo.", "Task\nFirst"):
+            self.assertIn(part, brief)
+        with self.assertRaises(StaleRevision):
+            self.attempts.answer("p", 1, asked.id, "Red", "Changed my mind.")
+        self.assertEqual(len(self.task("first").attempts), 2)
+
+    def test_a_saved_answer_survives_a_restart_and_is_used_once(self):
+        asked = self.ask()
+        self.store.save_checkout("p", str(self.root))
+        with self.assertRaisesRegex(ValueError, "Your answer is saved"):
+            self.attempts.answer("p", 1, asked.id, "Blue", "It matches.")
+        self.assertEqual(self.task("first").state, "Ready")
+        self.store.save_checkout("p", str(self.root / "app"))
+
+        restarted = Attempts(Store(self.store.path), self.attempts.runners)
+        self.addCleanup(restarted.close)
+        restarted.start("p", 1, "first", "asking")
+        done = self.wait_for("succeeded", "failed")
+        self.assertEqual((done.worktree, done.continues), (asked.worktree, asked.id))
+        restarted.start("p", 1, "first", "scripted")
+        again = self.wait_for("succeeded", "failed")
+        self.assertNotEqual(again.worktree, asked.worktree)
+        self.assertEqual(again.continues, "")
+
+    def test_a_runner_that_can_resume_gets_only_the_answer(self):
+        asked = self.ask()
+        runner = ResumingRunner()
+        runner.sessions[asked.session_id] = Path(asked.worktree)
+        self.attempts.runners["asking"] = runner
+        self.attempts.answer("p", 1, asked.id, "Blue", "It matches.")
+        self.assertEqual(self.wait_for("succeeded", "failed").status, "succeeded")
+        brief, resume = runner.last
+        self.assertEqual(resume, asked.session_id)
+        self.assertIn("Answer: Blue", brief)
+        self.assertNotIn("Task\nFirst", brief)
 
     def test_a_failed_launch_is_recorded_and_frees_its_slot(self):
         self.store.save_checkout("p", str(self.root))
