@@ -1,3 +1,5 @@
 __pycache__/
 .ruff_cache/
 .venv/
+agent-sdlc.sqlite3*
+agent-sdlc-inboxes/

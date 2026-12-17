@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Arachne workstream</title>
+    <link rel="icon" type="image/png" href="arachne-mark.png">
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="app.mjs"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="./"><img class="brand-mark" src="arachne-mark.png" alt="" width="256" height="111">Arachne</a>
+      <a class="repo-link" href="https://github.com/madelineyounes/agent-sdlc">GitHub repository ↗</a>
+    </header>
+    <main>
+      <header class="workstream board-intro">
+        <div>
+          <h1>Arachne pilot</h1>
+          <p class="muted">Sample tasks and sessions. Approvals here stay in the demo.</p>
+        </div>
+        <button class="secondary" id="reset" type="button">Reset demo</button>
+      </header>
+      <section aria-labelledby="board-title">
+        <div class="section-heading">
+          <h2 id="board-title">Issue board</h2>
+          <a href="https://github.com/madelineyounes/agent-sdlc/issues">Open GitHub issues ↗</a>
+        </div>
+        <div id="board" class="board"></div>
+      </section>
+      <div class="workspace">
+        <section aria-labelledby="details-title">
+          <div class="section-heading">
+            <h2 id="details-title">Needs you</h2>
+            <span id="decision-count" class="pill"></span>
+          </div>
+          <div id="details"></div>
+        </section>
+        <section aria-labelledby="agents-title">
+          <div class="section-heading">
+            <h2 id="agents-title">Agent sessions</h2>
+            <span id="session-count" class="pill"></span>
+          </div>
+          <div id="agents"></div>
+          <details class="agent-card runner-capabilities" id="runner-capabilities">
+            <summary>Runner capabilities</summary>
+            <ul id="runner-capability-list"></ul>
+            <p id="runner-capability-status" class="muted" role="status"></p>
+          </details>
+        </section>
+      </div>
+      <p id="announcement" class="visually-hidden" role="status"></p>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Spec evals</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/arachne.css">
+<script src="assets/Nav.js"></script>
+<script src="assets/dc-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.th{--bg:#FDFAF5;--surface:#FFFFFF;--muted:#F6F0E7;--line:#EEE5D8;--line2:#E0D3C2;--faint:#B9A898;--ink:#2B211C;--ink2:#6B5B51;--acc50:#FCE9DF;--acc:#C2441F;--acc900:#8A2C12;--good:#3A8A55;--goodtext:#2E6B3F;--bad:#A1201B;--warn:#F6C445;--airow:#FFF9F2;--good50:#D7F0DC;--dot:#E3D3BF;--on-accent:#FFFDF9;--sidebar:#F6F0E7;--sb:#F6F0E7;--sbact:rgba(43,33,28,.07);--weekend:rgba(243,233,220,.6);--grouprow:rgba(251,246,238,.7);--groupfill:rgba(252,233,223,.5)}
+
+
+
+.t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%;min-width:900px}
+.t th,.t td{border-bottom:1px solid var(--line);padding:11px 14px;text-align:left;vertical-align:top;font:400 0.9375rem/1.45 'Source Serif 4',Georgia,serif;color:var(--ink)}
+.t thead th{font-weight:600;color:var(--ink2);background:var(--muted)}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+/*end*/
+</style>
+</helmet>
+<div class="th paper riso {{matClass}} {{rx}}" style="display: flex; flex-wrap: wrap; align-items: stretch; min-height: 960px; background-color: var(--bg); font-family: 'Source Serif 4', Georgia, serif; color: var(--ink)">
+  <div style="flex: 1 1 248px; background: var(--sidebar); border-right: 1px solid var(--line)">
+    <dc-import name="Nav" active="design" dark="{{dark}}" on-toggle-theme="{{toggleTheme}}" mat="{{matName}}" on-pick-mat="{{pickMat}}" reduce="{{reduce}}" on-toggle-reduce="{{toggleReduce}}" hint-size="100%,960px"></dc-import>
+  </div>
+  <div class="matt" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 28px; background: transparent; border-bottom: 1px solid var(--line)">
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Pantry tracker / Specs / Evals</span>
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Revision r5 · draft</span>
+    </header>
+    <main style="box-sizing: border-box; width: 100%; max-width: 1240px; padding: 36px 40px; display: flex; flex-direction: column; gap: 20px">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <h1 style="margin: 0; font: 700 2.375rem/1.15 'Fraunces', Georgia, serif; letter-spacing: -0.01em">Pantry tracker spec</h1>
+        <p style="margin: 0; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif; color: var(--ink2)">Evals say what "working" means. Each metric is versioned with the spec.</p>
+      </div>
+      <nav aria-label="Spec views" style="display: flex; gap: 28px; border-bottom: 2px solid var(--line)">
+        <a href="Spec.dc.html" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--ink2); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Spec</a>
+        <a href="SpecEvals.dc.html" aria-current="page" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid var(--acc); color: var(--ink); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Evals</a>
+        <a href="SpecUI.dc.html" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--ink2); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">UI</a>
+      </nav>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+        <span style="display: flex; flex-wrap: wrap; gap: 8px"><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--muted); color: var(--ink2); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">11 metrics</span><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--muted); color: var(--ink2); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">4 operational</span><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--acc50); color: var(--acc900); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">4 deterministic · gate approval</span><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--muted); color: var(--ink2); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">3 LLM as a judge</span></span>
+        <span style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Ask Arachne to suggest metrics</button><button type="button" style="height: 30px; padding: 0 12px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Add metric</button></span>
+      </div>
+      <section style="display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; flex-direction: column; gap: 2px"><h2 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Deterministic</h2><p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif; color: var(--ink2)">Tests and scripted journeys with a clear pass or fail. These decide approval.</p></div>
+        <div style="overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px"><sc-raw-table class="t"><sc-raw-thead><sc-raw-tr><sc-raw-th scope="col" style="width: 20%">Metric</sc-raw-th><sc-raw-th scope="col" style="width: 28%">What it measures</sc-raw-th><sc-raw-th scope="col" style="width: 20%">How it's measured</sc-raw-th><sc-raw-th scope="col" style="width: 11%">Target</sc-raw-th><sc-raw-th scope="col" style="width: 10%">Gate</sc-raw-th><sc-raw-th scope="col" style="width: 11%">Latest</sc-raw-th></sc-raw-tr></sc-raw-thead><sc-raw-tbody>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Required checks pass</sc-raw-th><sc-raw-td>Every required check passes on the commit to merge.</sc-raw-td><sc-raw-td>CI on the exact commit</sc-raw-td><sc-raw-td>100%</sc-raw-td><sc-raw-td>Gates approval</sc-raw-td><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--good50); color: var(--goodtext); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">6 of 6</span></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Add-item time · AC-1</sc-raw-th><sc-raw-td>Time from opening the form to a saved item.</sc-raw-td><sc-raw-td>Scripted journey, timed</sc-raw-td><sc-raw-td>Under 10 s</sc-raw-td><sc-raw-td>Gates approval</sc-raw-td><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--good50); color: var(--goodtext); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">6.2 s</span></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Right expiry day · AC-4</sc-raw-th><sc-raw-td>The shown expiry matches the pack in every time zone.</sc-raw-td><sc-raw-td>Journey in Sydney, London and Los Angeles</sc-raw-td><sc-raw-td>0 wrong days</sc-raw-td><sc-raw-td>Gates approval</sc-raw-td><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--muted); color: var(--ink2); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">New in r5</span></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Barcode match rate · AC-3</sc-raw-th><sc-raw-td>Share of 20 saved test barcodes that fill name and size.</sc-raw-td><sc-raw-td>Unit tests with saved barcodes</sc-raw-td><sc-raw-td>18 of 20</sc-raw-td><sc-raw-td>Gates approval</sc-raw-td><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--good50); color: var(--goodtext); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">19 of 20</span></sc-raw-td></sc-raw-tr>
+</sc-raw-tbody></sc-raw-table></div>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; flex-direction: column; gap: 2px"><h2 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">LLM as a judge</h2><p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif; color: var(--ink2)">Pomona scores the agent's trace and diff against a rubric. Advisory, and always shown apart from tests.</p></div>
+        <div style="overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px"><sc-raw-table class="t"><sc-raw-thead><sc-raw-tr><sc-raw-th scope="col" style="width: 20%">Metric</sc-raw-th><sc-raw-th scope="col" style="width: 28%">What it measures</sc-raw-th><sc-raw-th scope="col" style="width: 20%">How it's measured</sc-raw-th><sc-raw-th scope="col" style="width: 11%">Target</sc-raw-th><sc-raw-th scope="col" style="width: 10%">Gate</sc-raw-th><sc-raw-th scope="col" style="width: 11%">Latest</sc-raw-th></sc-raw-tr></sc-raw-thead><sc-raw-tbody>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Scope discipline</sc-raw-th><sc-raw-td>Changes stay inside the task's files and intent.</sc-raw-td><sc-raw-td>Pomona judge on trace and diff</sc-raw-td><sc-raw-td>0.90 or more</sc-raw-td><sc-raw-td>Advisory</sc-raw-td><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--good50); color: var(--goodtext); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">0.95</span></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Test discipline</sc-raw-th><sc-raw-td>Tests are added with every behaviour change.</sc-raw-td><sc-raw-td>Pomona judge on trace</sc-raw-td><sc-raw-td>0.80 or more</sc-raw-td><sc-raw-td>Advisory</sc-raw-td><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--good50); color: var(--goodtext); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">0.82</span></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Explanation quality</sc-raw-th><sc-raw-td>The trace says why, not just what, at each choice.</sc-raw-td><sc-raw-td>Pomona judge on trace</sc-raw-td><sc-raw-td>0.75 or more</sc-raw-td><sc-raw-td>Advisory</sc-raw-td><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--good50); color: var(--goodtext); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">0.80</span></sc-raw-td></sc-raw-tr>
+</sc-raw-tbody></sc-raw-table></div>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 10px">
+        <div style="display: flex; flex-direction: column; gap: 2px"><h2 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Operational</h2><p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif; color: var(--ink2)">How the build itself is running: time, cost and how often you are asked. Tracked against your budget.</p></div>
+        <div style="overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px"><sc-raw-table class="t"><sc-raw-thead><sc-raw-tr><sc-raw-th scope="col" style="width: 20%">Metric</sc-raw-th><sc-raw-th scope="col" style="width: 28%">What it measures</sc-raw-th><sc-raw-th scope="col" style="width: 20%">How it's measured</sc-raw-th><sc-raw-th scope="col" style="width: 11%">Target</sc-raw-th><sc-raw-th scope="col" style="width: 10%">Gate</sc-raw-th><sc-raw-th scope="col" style="width: 11%">Latest</sc-raw-th></sc-raw-tr></sc-raw-thead><sc-raw-tbody>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Cost per verified task</sc-raw-th><sc-raw-td>Measured spend divided by tasks that passed.</sc-raw-td><sc-raw-td>Runner usage reports</sc-raw-td><sc-raw-td>Under $3</sc-raw-td><sc-raw-td>Budget</sc-raw-td><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--muted); color: var(--ink2); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">$1.40 · 1 route unknown</span></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Time to ready to merge</sc-raw-th><sc-raw-td>From a task starting to a commit that is ready to merge.</sc-raw-td><sc-raw-td>Attempt records</sc-raw-td><sc-raw-td>Under 1 day</sc-raw-td><sc-raw-td>Advisory</sc-raw-td><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--good50); color: var(--goodtext); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">41 min median</span></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Retries per task</sc-raw-th><sc-raw-td>Attempts needed before a task passes.</sc-raw-td><sc-raw-td>Attempt records</sc-raw-td><sc-raw-td>2 or fewer</sc-raw-td><sc-raw-td>Advisory</sc-raw-td><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--good50); color: var(--goodtext); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">1.4</span></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Decisions asked</sc-raw-th><sc-raw-td>How often agents stop to ask you.</sc-raw-td><sc-raw-td>Needs you records</sc-raw-td><sc-raw-td>Tracked only</sc-raw-td><sc-raw-td>Advisory</sc-raw-td><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--muted); color: var(--ink2); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">5 this week</span></sc-raw-td></sc-raw-tr>
+</sc-raw-tbody></sc-raw-table></div>
+      </section>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start">
+        <section style="display: flex; flex-direction: column; gap: 14px; padding: 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; border: 1px solid var(--acc)">
+          <div style="display: flex; flex-direction: column; gap: 4px"><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Deterministic · added in r5</span><h2 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Right expiry day</h2></div>
+          <dl style="margin: 0; display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 10px 16px; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif"><dt style="color: var(--ink2)">Question</dt><dd style="margin: 0">Does every item show the day printed on its pack, wherever you are?</dd><dt style="color: var(--ink2)">Pass rule</dt><dd style="margin: 0">0 wrong days across all three time zones. One wrong day fails.</dd><dt style="color: var(--ink2)">Method</dt><dd style="margin: 0">The journey adds milk marked 14 December, switches the device time zone, then reads the list.</dd><dt style="color: var(--ink2)">Evidence kept</dt><dd style="margin: 0">A screenshot and journey log for each time zone, tied to the commit.</dd><dt style="color: var(--ink2)">Why this target</dt><dd style="margin: 0">A wrong day breaks AC-4. There is no partial credit.</dd><dt style="color: var(--ink2)">Owner</dt><dd style="margin: 0">You approve the target. Arachne runs it on every change before merge.</dd></dl>
+        </section>
+        <div style="display: flex; flex-direction: column; gap: 16px">
+          <section style="display: flex; flex-direction: column; gap: 14px; padding: 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+            <div style="display: flex; flex-direction: column; gap: 4px"><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">LLM as a judge · rubric</span><h2 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Scope discipline</h2></div>
+            <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif">
+              <li style="display: flex; gap: 12px"><b style="flex: 0 0 40px; font-weight: 600">1.0</b><span>Only files the task needs. No surprise edits.</span></li>
+              <li style="display: flex; gap: 12px"><b style="flex: 0 0 40px; font-weight: 600">0.5</b><span>Extra edits, each explained in the trace.</span></li>
+              <li style="display: flex; gap: 12px"><b style="flex: 0 0 40px; font-weight: 600">0.0</b><span>Unexplained edits outside the task.</span></li>
+            </ol>
+          </section>
+          <section style="display: flex; flex-direction: column; gap: 8px; padding: 20px; background: var(--muted); border-radius: 8px">
+            <h2 style="margin: 0; font: 600 1rem/1.3 'Fraunces', Georgia, serif">How evals work</h2>
+            <p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif; color: var(--ink2)">Deterministic metrics decide approval. Judge scores are advisory. Operational metrics watch time and spend.</p>
+            <p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif; color: var(--ink2)">Every new commit is measured again. A missing deterministic result counts as a fail.</p>
+          </section>
+        </div>
+      </div>
+    <div class="inkbar" aria-hidden="true" style="position: absolute; right: 20px; bottom: 14px; display: flex; align-items: center; gap: 6px; isolation: isolate"><i></i><i></i><i></i><i></i><svg width="17" height="17" sc-camel-view-box="0 0 18 18" fill="none" stroke="var(--sheet-ink)" stroke-width="1" style="margin-left: 4px"><circle cx="9" cy="9" r="5"></circle><path d="M9 0v18M0 9h18"></path></svg></div></main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;reduce&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false},&quot;mat&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;green&quot;,&quot;black&quot;,&quot;blue&quot;,&quot;cream&quot;],&quot;default&quot;:&quot;green&quot;},&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:2020}}">
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const mat = st.mat || this.props.mat || 'green';
+    const dark = mat === 'black';
+    const pick = {}, ring = {}, on = {};
+    ['green','black','blue','cream'].forEach((k) => { pick[k] = () => this.setState({ mat: k }); ring[k] = k === mat ? '2px solid rgb(var(--mis-rgb))' : 'none'; on[k] = k === mat; });
+    const toggleTheme = () => this.setState(dark ? { mat: st.lastLight || 'green' } : { mat: 'black', lastLight: mat });
+    const reduce = !!(st.reduce !== undefined ? st.reduce : this.props.reduce);
+    return { dark, toggleTheme, matClass: 'mat-' + mat, pick, ring, on, matName: mat, pickMat: (k) => this.setState({ mat: k }), reduce, toggleReduce: () => this.setState({ reduce: !reduce }), rx: reduce ? 'rx' : '' };
+  }
+}
+</script>
+
+
+</body></html>

@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Library</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/arachne.css">
+<script src="assets/Nav.js"></script>
+<script src="assets/dc-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.th{--bg:#FDFAF5;--surface:#FFFFFF;--muted:#F6F0E7;--line:#EEE5D8;--line2:#E0D3C2;--faint:#B9A898;--ink:#2B211C;--ink2:#6B5B51;--acc50:#FCE9DF;--acc:#C2441F;--acc900:#8A2C12;--good:#3A8A55;--goodtext:#2E6B3F;--bad:#A1201B;--warn:#F6C445;--airow:#FFF9F2;--good50:#D7F0DC;--dot:#E3D3BF;--on-accent:#FFFDF9;--sidebar:#F6F0E7;--sb:#F6F0E7;--sbact:rgba(43,33,28,.07);--weekend:rgba(243,233,220,.6);--grouprow:rgba(251,246,238,.7);--groupfill:rgba(252,233,223,.5)}
+
+
+
+/*end*/
+</style>
+</helmet>
+<div class="th paper riso {{matClass}} {{rx}}" style="display: flex; flex-wrap: wrap; align-items: stretch; min-height: 960px; background-color: var(--bg); font-family: 'Source Serif 4', Georgia, serif; color: var(--ink)">
+  <div style="flex: 1 1 248px; background: var(--sidebar); border-right: 1px solid var(--line)">
+    <dc-import name="Nav" active="library" dark="{{dark}}" on-toggle-theme="{{toggleTheme}}" mat="{{matName}}" on-pick-mat="{{pickMat}}" reduce="{{reduce}}" on-toggle-reduce="{{toggleReduce}}" hint-size="100%,960px"></dc-import>
+  </div>
+  <div class="matt" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 28px; background: transparent; border-bottom: 1px solid var(--line)">
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">All projects / Library</span>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px">
+        <button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Ask Arachne to look</button>
+        <button type="button" style="height: 30px; padding: 0 12px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Propose a resource</button>
+      </div>
+    </header>
+    <main style="box-sizing: border-box; width: 100%; max-width: 1240px; padding: 36px 40px; display: flex; flex-direction: column; gap: 24px">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <h1 style="margin: 0; font: 700 2.375rem/1.15 'Fraunces', Georgia, serif; letter-spacing: -0.01em">Library</h1>
+        <p style="margin: 0; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif; color: var(--ink2)">Tools, libraries and patterns you and Arachne find worth keeping. Use them in any project.</p>
+      </div>
+
+      <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+        <section aria-label="Proposals" style="flex: 3 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+          <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px">
+            <h2 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Proposals · 3 open</h2>
+            <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Saved once the other side agrees</span>
+          </div>
+
+          <label style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line2); border-radius: 10px">
+            <span style="flex: 0 0 auto; width: 28px; height: 28px; border-radius: 14px; background: var(--muted); color: var(--ink); font: 600 0.875rem/28px 'Source Serif 4', Georgia, serif; text-align: center">You</span>
+            <input type="text" aria-label="Paste a link or describe something you found" placeholder="Paste a link or describe something you found…" style="flex: 1 1 auto; min-width: 0; height: 32px; border: 0; background: transparent; outline: none; font: 400 1rem/1 'Source Serif 4', Georgia, serif; color: var(--ink)">
+            <button type="button" style="height: 32px; padding: 0 14px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Propose</button>
+          </label>
+
+          <article style="display: flex; flex-direction: column; gap: 14px; padding: 20px; background: var(--surface); border: 1px solid var(--acc); border-radius: 10px">
+            <div style="display: flex; gap: 12px; align-items: flex-start">
+              <span aria-label="Proposed by Arachne" style="flex: 0 0 auto; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; border-radius: 18px; background: var(--surface); border: 1px solid var(--line2); color: var(--ink)"><svg class="" aria-hidden="true" width="26" height="26" sc-camel-view-box="0 0 64 64" style="flex: none"><g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><g><path d="M20.500 15C13 5 7 10 5 19"></path><path d="M19 23C10 14 4 22 3 32"></path><path d="M20 32C11 26 6 34 6 45"></path><path d="M24 41C16 37 13 46 14 58"></path></g><g transform="matrix(-1 0 0 1 64 0)"><path d="M20.500 15C13 5 7 10 5 19"></path><path d="M19 23C10 14 4 22 3 32"></path><path d="M20 32C11 26 6 34 6 45"></path><path d="M24 41C16 37 13 46 14 58"></path></g></g><path d="M32 7C22 7 17.500 15 18.500 25C19.500 36 24 47 32 47C40 47 44.500 36 45.500 25C46.500 15 42 7 32 7Z" fill="currentColor"></path><path d="M32 14C29 20 24 21.500 23.500 27C23.500 35.500 27.500 43 32 43C36.500 43 40.500 35.500 40.500 27C40 21.500 35 20 32 14Z" style="fill: rgb(var(--mis-rgb))"></path></svg></span>
+              <div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+                <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Arachne proposed · 23:52 · UI library</span>
+                <span style="font: 600 1.0625rem/1.35 'Source Serif 4', Georgia, serif">Radix UI Primitives <a href="Library.dc.html" style="font-weight: 400; font-size: 0.9375rem">github.com/radix-ui/primitives</a></span>
+                <p style="margin: 0; font: 400 1rem/1.55 'Source Serif 4', Georgia, serif">Unstyled, accessible parts like dialogs and menus. The Specs approval step needs a dialog, and this would save writing keyboard and focus handling by hand.</p>
+                <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Could help: Pantry tracker · Arachne itself</span>
+              </div>
+            </div>
+            <ol aria-label="Discussion" style="list-style: none; margin: 0 0 0 48px; padding: 0; display: flex; flex-direction: column; gap: 8px">
+              <li style="display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; background: var(--muted); border-radius: 8px; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif"><b style="flex: 0 0 auto; font-weight: 600">You</b><span>Will it fight with my own styles?</span></li>
+              <li style="display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; background: var(--acc50); border-radius: 8px; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif"><b style="flex: 0 0 auto; font-weight: 600; color: var(--acc900)">Arachne</b><span>No. It ships no styles, so the warm theme stays as it is. I can try it on one dialog first and show you the diff.</span></li>
+            </ol>
+            <div style="margin-left: 48px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+              <button type="button" style="height: 32px; padding: 0 14px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Save to library</button>
+              <button type="button" style="height: 32px; padding: 0 14px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Try it on one task</button>
+              <button type="button" style="height: 32px; padding: 0 14px; background: transparent; color: var(--ink2); border: 1px solid transparent; border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Not now</button>
+              <label style="flex: 1 1 200px; display: flex"><input type="text" aria-label="Reply to Arachne" placeholder="Reply…" style="flex: 1 1 auto; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 10px; background: var(--surface); border: 1px solid var(--line2); border-radius: 8px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; color: var(--ink)"></label>
+            </div>
+          </article>
+
+          <article style="display: flex; flex-direction: column; gap: 14px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px">
+            <div style="display: flex; gap: 12px; align-items: flex-start">
+              <span aria-label="Proposed by you" style="flex: 0 0 auto; width: 36px; height: 36px; border-radius: 18px; background: var(--muted); color: var(--ink); font: 600 0.875rem/36px 'Source Serif 4', Georgia, serif; text-align: center">You</span>
+              <div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+                <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">You proposed · 22:05 · UI library <span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; background: var(--warn); color: var(--ink); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif">Arachne asked you something</span></span>
+                <span style="font: 600 1.0625rem/1.35 'Source Serif 4', Georgia, serif">Sonner toasts <a href="Library.dc.html" style="font-weight: 400; font-size: 0.9375rem">github.com/emilkowalski/sonner</a></span>
+                <p style="margin: 0; font: 400 1rem/1.55 'Source Serif 4', Georgia, serif">Saw this in a blog post. The toasts look lovely.</p>
+              </div>
+            </div>
+            <ol aria-label="Discussion" style="list-style: none; margin: 0 0 0 48px; padding: 0; display: flex; flex-direction: column; gap: 8px">
+              <li style="display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; background: var(--acc50); border-radius: 8px; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif"><b style="flex: 0 0 auto; font-weight: 600; color: var(--acc900)">Arachne</b><span>Good fit for reminders in Pantry tracker. One question first: toasts vanish on their own, but <a href="Spec.dc.html">AC-7</a> says a dismissed reminder stays dismissed. Use it for save messages only, or for reminders too?</span></li>
+            </ol>
+            <div style="margin-left: 48px; display: flex; flex-wrap: wrap; gap: 8px">
+              <button type="button" style="height: 32px; padding: 0 14px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Save messages only</button>
+              <button type="button" style="height: 32px; padding: 0 14px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 400 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Reminders too</button>
+              <button type="button" style="height: 32px; padding: 0 14px; background: transparent; color: var(--ink2); border: 1px solid transparent; border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Reply in my own words</button>
+            </div>
+          </article>
+
+          <article style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px">
+            <span aria-label="Proposed by Arachne" style="flex: 0 0 auto; width: 28px; height: 28px; border-radius: 14px; background: #2B211C; color: #FFFDF9; font: 600 0.875rem/28px 'Source Serif 4', Georgia, serif; text-align: center">A</span>
+            <span style="flex: 1 1 280px; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif"><b style="font-weight: 600">Playwright trace viewer</b> · Tool · Could make the Review screen's journey evidence easier to read.</span>
+            <a href="Library.dc.html" style="font: 600 0.9375rem/1.4 'Source Serif 4', Georgia, serif">Open</a>
+          </article>
+        </section>
+
+        <aside style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+          <section style="display: flex; flex-direction: column; gap: 10px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px">
+            <h2 style="margin: 0; font: 600 1rem/1.3 'Fraunces', Georgia, serif">Collections</h2>
+            <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font: 400 1rem/1.4 'Source Serif 4', Georgia, serif">
+              <li><a href="Library.dc.html" aria-current="true" style="display: flex; justify-content: space-between; padding: 8px 10px; background: var(--acc50); border-radius: 8px; color: var(--acc900); font-weight: 600; text-decoration: none"><span>Everything</span><span>18</span></a></li>
+              <li><a href="#ui" style="display: flex; justify-content: space-between; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none"><span>UI libraries</span><span style="color: var(--ink2)">4</span></a></li>
+              <li><a href="#apis" style="display: flex; justify-content: space-between; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none"><span>APIs and data</span><span style="color: var(--ink2)">5</span></a></li>
+              <li><a href="#patterns" style="display: flex; justify-content: space-between; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none"><span>Patterns</span><span style="color: var(--ink2)">4</span></a></li>
+              <li><a href="#checks" style="display: flex; justify-content: space-between; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none"><span>Check templates</span><span style="color: var(--ink2)">3</span></a></li>
+              <li><a href="#prompts" style="display: flex; justify-content: space-between; padding: 8px 10px; border-radius: 8px; color: var(--ink); text-decoration: none"><span>Agent prompts</span><span style="color: var(--ink2)">2</span></a></li>
+            </ul>
+          </section>
+          <section style="display: flex; flex-direction: column; gap: 8px; padding: 20px; background: var(--muted); border-radius: 10px">
+            <h2 style="margin: 0; font: 600 1rem/1.3 'Fraunces', Georgia, serif">How it works</h2>
+            <p style="margin: 0; font: 400 0.9375rem/1.55 'Source Serif 4', Georgia, serif">Either of you can propose. You can ask questions both ways. A resource is saved when the other side agrees, so nothing lands here without both of you.</p>
+            <p style="margin: 0; font: 400 0.9375rem/1.55 'Source Serif 4', Georgia, serif">Arachne only suggests things for a reason it can point to, like a task, a spec or a past choice.</p>
+          </section>
+        </aside>
+      </div>
+
+      <section aria-label="Saved resources" style="display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+          <h2 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Saved · 18</h2>
+          <div role="group" aria-label="Saved by" style="display: flex">
+            <button type="button" aria-pressed="true" style="height: 30px; padding: 0 12px; background: var(--ink); color: var(--on-accent); border: 1px solid var(--ink); border-radius: 8px 0 0 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Anyone</button>
+            <button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-left: 0; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">You</button>
+            <button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-left: 0; border-radius: 0 8px 8px 0; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Arachne</button>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px">
+          <article style="display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px">
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">API · saved by you</span>
+            <b style="font: 600 1rem/1.35 'Source Serif 4', Georgia, serif">Open Food Facts API</b>
+            <p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif">Free product data from a barcode. No key needed.</p>
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Used in Pantry tracker</span>
+            <button type="button" style="align-self: flex-start; margin-top: auto; height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Use in a project</button>
+          </article>
+          <article style="display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px">
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Pattern · saved by you</span>
+            <b style="font: 600 1rem/1.35 'Source Serif 4', Georgia, serif">Dates without time zones</b>
+            <p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif">Store "on the pack" days as calendar dates. Keep UTC for moments.</p>
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Used in Trail log</span>
+            <button type="button" style="align-self: flex-start; margin-top: auto; height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Use in a project</button>
+          </article>
+          <article style="display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px">
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Check template · saved by Arachne</span>
+            <b style="font: 600 1rem/1.35 'Source Serif 4', Georgia, serif">Scripted journey</b>
+            <p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif">Click through a user flow and check what the screen shows at each step.</p>
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Used in 3 projects</span>
+            <button type="button" style="align-self: flex-start; margin-top: auto; height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Use in a project</button>
+          </article>
+          <article style="display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px">
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Library · saved by you</span>
+            <b style="font: 600 1rem/1.35 'Source Serif 4', Georgia, serif">zxing-js/library</b>
+            <p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif">Reads barcodes from the browser camera.</p>
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Used in Pantry tracker</span>
+            <button type="button" style="align-self: flex-start; margin-top: auto; height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Use in a project</button>
+          </article>
+          <article style="display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px">
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Check template · saved by Arachne</span>
+            <b style="font: 600 1rem/1.35 'Source Serif 4', Georgia, serif">Deliberate failure</b>
+            <p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif">Break one thing on purpose to prove a check can block a merge.</p>
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Used in 2 projects</span>
+            <button type="button" style="align-self: flex-start; margin-top: auto; height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Use in a project</button>
+          </article>
+          <article style="display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px">
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Reference app · saved by you</span>
+            <b style="font: 600 1rem/1.35 'Source Serif 4', Georgia, serif">Grocy</b>
+            <p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif">Open-source pantry manager. Good ideas for "due soon".</p>
+            <span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Used in Pantry tracker</span>
+            <button type="button" style="align-self: flex-start; margin-top: auto; height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Use in a project</button>
+          </article>
+        </div>
+      </section>
+    <div class="inkbar" aria-hidden="true" style="position: absolute; right: 20px; bottom: 14px; display: flex; align-items: center; gap: 6px; isolation: isolate"><i></i><i></i><i></i><i></i><svg width="17" height="17" sc-camel-view-box="0 0 18 18" fill="none" stroke="var(--sheet-ink)" stroke-width="1" style="margin-left: 4px"><circle cx="9" cy="9" r="5"></circle><path d="M9 0v18M0 9h18"></path></svg></div></main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;reduce&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false},&quot;mat&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;green&quot;,&quot;black&quot;,&quot;blue&quot;,&quot;cream&quot;],&quot;default&quot;:&quot;green&quot;},&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1700}}">
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const mat = st.mat || this.props.mat || 'green';
+    const dark = mat === 'black';
+    const pick = {}, ring = {}, on = {};
+    ['green','black','blue','cream'].forEach((k) => { pick[k] = () => this.setState({ mat: k }); ring[k] = k === mat ? '2px solid rgb(var(--mis-rgb))' : 'none'; on[k] = k === mat; });
+    const toggleTheme = () => this.setState(dark ? { mat: st.lastLight || 'green' } : { mat: 'black', lastLight: mat });
+    const reduce = !!(st.reduce !== undefined ? st.reduce : this.props.reduce);
+    return { dark, toggleTheme, matClass: 'mat-' + mat, pick, ring, on, matName: mat, pickMat: (k) => this.setState({ mat: k }), reduce, toggleReduce: () => this.setState({ reduce: !reduce }), rx: reduce ? 'rx' : '' };
+  }
+}
+</script>
+
+
+</body></html>

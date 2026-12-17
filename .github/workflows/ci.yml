@@ -4,6 +4,7 @@ on:
   push:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
   schedule:
@@ -29,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        os: [ubuntu-24.04, windows-2025, macos-15]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -72,6 +73,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Check the board prototype
+        run: |
+          node --check prototype/app.mjs
+          node --check prototype/home.mjs
+          node --experimental-test-coverage --test-coverage-include=prototype/board.mjs --test-coverage-include=prototype/projects.mjs \
+            --test-coverage-lines=80 --test-coverage-branches=70 --test-coverage-functions=80 \
+            --test tests/board.test.mjs tests/projects.test.mjs tests/sketch.test.mjs
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
@@ -97,13 +109,48 @@ jobs:
     name: ci-required
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [python, repository]
+    needs: [python, repository, codeql]
     if: ${{ always() }}
+    permissions:
+      actions: read
+      statuses: read
     steps:
-      - name: Require both jobs to succeed
+      - name: Require all jobs to succeed
         env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           PYTHON_RESULT: ${{ needs.python.result }}
           REPOSITORY_RESULT: ${{ needs.repository.result }}
+          CODEQL_RESULT: ${{ needs.codeql.result }}
         run: |
-          printf 'Python: %s\nRepository: %s\n' "$PYTHON_RESULT" "$REPOSITORY_RESULT"
-          [[ "$PYTHON_RESULT" == success && "$REPOSITORY_RESULT" == success ]]
+          printf 'Python: %s\nRepository: %s\nCodeQL: %s\n' "$PYTHON_RESULT" "$REPOSITORY_RESULT" "$CODEQL_RESULT"
+          [[ "$REPOSITORY_RESULT" == success && "$CODEQL_RESULT" == success ]] || exit 1
+          if [[ "$PYTHON_RESULT" == success ]]; then exit 0; fi
+
+          # A local pass counts only when GitHub never assigned a Mac (runner_id 0), not when the job ran and failed.
+          failed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest" \
+            --jq '.jobs[] | select((.name | startswith("Python (")) and .conclusion != "success") | "\(.name) \(.conclusion) \(.runner_id)"')
+          local_mac=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/status" \
+            --jq '.statuses[] | select(.context == "macos-local") | .state')
+          printf 'Not passed: %s\nmacos-local: %s\n' "$failed" "${local_mac:-none}"
+          [[ "$failed" == "Python (macos-15) cancelled 0" && "$local_mac" == success ]]
+
+  codeql:
+    name: CodeQL (Python and JavaScript)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
+        with:
+          languages: python, javascript-typescript
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
+        with:
+          wait-for-processing: true

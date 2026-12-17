@@ -1,15 +1,21 @@
 # Quality checks
 
-CI runs on every push, pull requests to `main`, and merge queue checks. The weekly run checks for advisories even when the code stays the same. The `ci-required` check passes only when both Python runners and the repository security job succeed.
+CI runs on every push, pull requests to `main`, and merge queue checks. The weekly run checks for advisories even when the code stays the same. The `ci-required` check passes only when all three Python runners, the repository security job, and CodeQL succeed. The one exception is a [local macOS pass](#when-github-has-no-mac-available).
 
 | Area | Checks |
 | --- | --- |
-| Python on Linux and Windows | Ruff lint and format, unit tests, Bandit, dependency consistency, and pip-audit |
+| Python on Linux, Windows, and macOS | Ruff lint and format, unit tests, Bandit, dependency consistency, and pip-audit |
 | GitHub Actions | actionlint syntax and expression checks, zizmor security checks, and actions pinned by commit SHA |
+| Code scanning | CodeQL analyzes Python and JavaScript and waits for GitHub to process its reports |
+| Board prototype | Node.js checks JavaScript syntax and runs board behavior tests |
 | Secrets | Gitleaks scans the checkout and commit history with redacted findings |
 | Dependency upkeep | Dependabot proposes updates to Python packages and GitHub Actions |
 
-The current tests verify the design's internal links and routing example. Add behavior tests with each application feature. Keep Python application dependencies in `requirements.txt` so CI installs and audits them. When a frontend build or graph integration is added, put its build and integration tests behind the same required check.
+The current tests verify the design's internal links, the routing example, and the prototype's approval behavior. Run the board tests locally with `node --test tests/board.test.mjs`. Keep Python application dependencies in `requirements.txt` so CI installs and audits them. Add build and integration tests to the required check as those features land.
+
+Ready PRs from branches in this repository are squash-merged after `ci-required` passes for the current head commit. Drafts wait until they are marked ready, which starts a fresh CI run. Fork PRs use manual review and merging. GitHub's branch rules still apply to automatic merges.
+
+The merge workflow runs from the default branch and uses GitHub metadata to resolve the PR and checked commit. Its targeted zizmor exception covers the completion trigger. Keep PR code and artifacts out of this privileged workflow.
 
 ## Run the Python checks locally
 
@@ -25,9 +31,21 @@ bandit -r .
 pip-audit --strict -r requirements-ci.txt
 ```
 
+## When GitHub has no Mac available
+
+GitHub cancels the macOS job when no Mac is free. `ci-required` then accepts a `macos-local` status on the same commit. A macOS job that ran and failed still blocks merging.
+
+On a Mac, run the Python checks above on the pushed commit with a clean working tree. If they all pass, record it:
+
+```sh
+gh api "repos/{owner}/{repo}/statuses/$(git rev-parse HEAD)" -f state=success -f context=macos-local -f description="Python checks passed on a local Mac"
+```
+
+If `ci-required` has already failed, rerun that job from Actions after recording the pass.
+
 ## Make CI required on GitHub
 
-1. Publish the repository and wait for the first CI run so GitHub knows the `ci-required` check.
+1. Publish the repository and wait for the first CI run so GitHub knows the `ci-required` check and has processed CodeQL results.
 2. In **Settings > Rules > Rulesets**, import [the main branch ruleset](../.github/rulesets/main.json). Set **GitHub Actions** as the expected source for `ci-required`.
 3. Confirm the ruleset is active. Open a test PR with a deliberate formatting failure and check that its failed run blocks merging. Fix the failure and check that CI passes. The ruleset also requires pull requests to be current with `main`, requires review threads to be resolved, and blocks direct pushes, force pushes, and branch deletion.
 

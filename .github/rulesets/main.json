@@ -28,6 +28,18 @@
         "strict_required_status_checks_policy": true,
         "required_status_checks": [{"context": "ci-required"}]
       }
+    },
+    {
+      "type": "code_scanning",
+      "parameters": {
+        "code_scanning_tools": [
+          {
+            "tool": "CodeQL",
+            "alerts_threshold": "all",
+            "security_alerts_threshold": "high_or_higher"
+          }
+        ]
+      }
     }
   ]
 }

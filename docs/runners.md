@@ -1,0 +1,72 @@
+# Coding runner adapters
+
+Arachne coordinates tasks and owns the worktree, session record, approval state, and execution slot. A coding runner runs the model and tools in the assigned worktree. An adapter translates the runner's commands and events into the same contract for every worker.
+
+| Runner | First integration path |
+| --- | --- |
+| Codex | Use the CLI's `exec --json` event stream and test resuming by native session ID. [Codex CLI reference](https://learn.chatgpt.com/docs/developer-commands) |
+| Cline | Use the CLI's JSON event stream and record the installed version. Test session continuation and stopping for that version before offering those controls. [Cline CLI reference](https://github.com/cline/cline/blob/main/docs/cli/cli-reference.mdx) |
+| Claude Code | Use headless mode with streamed JSON. Capture the session ID and test resuming it in the original worktree. [Claude Code headless guide](https://code.claude.com/docs/en/headless) |
+
+## Adapter contract
+
+- **Describe.** Report the adapter and runner versions, supported capabilities, and model or provider settings the adapter can apply. Return an actionable error when the runner or requested route is unavailable.
+- **Start.** Receive a task brief, worktree, resolved model route, and attempt ID. Return an opaque session reference. Start inside the coordinator's assigned worktree and retain its native session ID when available.
+- **Observe.** Emit progress, requests for input, and a terminal result in a versioned event format. Record artifacts and model or tool usage when the runner reports them. Treat unknown events as diagnostic data and keep sensitive fields out of the shared handoff cache.
+- **Control.** Advertise only controls verified on the installed runner, such as stop, resume, and live messages. Confirm that work stopped before releasing the slot. Queue handoffs for a later turn if live messages are unavailable. If the original session cannot resume, label a new attempt and link the previous evidence.
+
+The scheduler calls the adapter for the runner selected by role or repository configuration. The router checks runner and model compatibility together. A local-only route must resolve to a local model supported by that adapter. Runner-specific credentials and native session data stay with the runner. The coordinator accounts for each execution slot, including delegated work it controls.
+
+### Requests for input
+
+A turn can end with a `needs_input` event in place of `succeeded`. The event's `question` holds a `version`, the question, a recommendation, one to four options, and up to ten evidence paths or links. The slot is released while the builder decides.
+
+An agent asks by writing `arachne-question.json` at the top of its worktree and ending its turn. The coordinator checks the file, removes it, and saves the question. A file it cannot read fails the attempt. The answer and reason are saved before work restarts. A new attempt linked to the first then continues in the same worktree. It resumes the native session if the same runner supports that. Otherwise its brief includes the question and answer.
+
+## Run an adapter locally
+
+From the repository root, pipe a task brief to the scripted runner. The second argument is the assigned worktree.
+
+```powershell
+'List the files in this worktree.' | python -m coordinator.runners scripted .
+```
+
+For a live run, authenticate the native Codex CLI and replace `scripted` with `codex`. For Claude Code, authenticate `claude` and use `claude` as the runner name. If the executable is outside `PATH`, pass `--codex-executable` with its full path. The adapters emit JSON lines with the attempt ID, native session ID when available, and event kind. The workspace lists capabilities under **Agent sessions → Runner capabilities**. Codex resume and stop remain unavailable pending live verification.
+
+Claude Code runs headless with `--permission-mode acceptEdits`, so it can edit files in the worktree. Other tools need an allow rule in its settings. Resume and stop are offered for Claude Code 2.1 on macOS, where they were checked against the live CLI. Stopping ends the CLI and the commands it started.
+
+To create a worktree for the attempt, pass the source checkout as the second argument and supply a full starting commit ID. Choose a worktree root outside the source checkout.
+
+```powershell
+$commit = git rev-parse HEAD
+'List the files in this worktree.' | python -m coordinator.runners scripted . --starting-commit $commit --worktree-root ../arachne-attempts
+```
+
+The attempt ID names the new directory under the worktree root. Git leaves that checkout detached at the recorded commit so parallel attempts can edit independently. The checkout stays available for inspection after the runner exits.
+
+Every run takes one of eight execution slots recorded in the coordinator database, whether its `--role` is `lead`, `worker`, or `delegated`. Later runs wait in order. Pass `--db` if the coordinator uses a different file, because runs that share a database share the cap.
+
+A slot is freed after the runner process exits. After a coordinator crash, starting the coordinator or another run frees slots whose coordinator and runner processes have both stopped. It marks their saved attempts as interrupted and does not start them again. If the coordinator stopped before it recorded the runner, the slot stays taken. Check that nothing is executing, then release it.
+
+```sh
+python -m coordinator.slots
+python -m coordinator.slots --release <attempt-id>
+```
+
+## What a runner can read from the environment
+
+A runner process receives only the variables on an allowlist, so the coordinator's `OPENAI_API_KEY` and `AGENT_SDLC_*` values stay out of it. Every runner gets the basics in `BASE_ENVIRONMENT`: the search path, home and temporary directories, locale, proxy, certificate, and standard Windows variables. Each adapter adds its own.
+
+| Adapter | Also passes through |
+| --- | --- |
+| Scripted | Nothing. It starts no process. |
+| Codex | `CODEX_HOME`, `CODEX_API_KEY` |
+| Claude Code | `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL` |
+
+Authenticate Codex with `codex login` or `CODEX_API_KEY`. If a tool needs another variable, add it to its adapter's `environment` and to this table. A new adapter must pass `runner_environment()` to every process it starts.
+
+## Add another runner
+
+Implement the contract over the runner's documented API or CLI. Register one adapter name, supply fixtures for its native event format, and run the same conformance tests for launch, terminal status, and every advertised control. Arachne uses the same board, scheduling, and handoff logic for all adapters.
+
+Use a scripted adapter first. Implement the Codex adapter to prove the contract, then add Cline and Claude Code. In the pilot, run two different adapters, verify a candidate commit independently, and export the same evidence format to the [Agent Evaluation Harness](https://github.com/madelineyounes/agent-eval-harness).
