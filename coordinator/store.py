@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -120,7 +121,19 @@ ALTER TABLE spec_tasks ADD COLUMN goal TEXT NOT NULL DEFAULT '';
 ALTER TABLE spec_tasks ADD COLUMN criteria TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE spec_tasks ADD COLUMN checks TEXT NOT NULL DEFAULT '[]'
 """,
+    """
+CREATE TABLE execution_slots (
+    position INTEGER PRIMARY KEY AUTOINCREMENT,
+    attempt_id TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL CHECK (role IN ('lead', 'worker', 'delegated')),
+    state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'released')),
+    owner_pid INTEGER NOT NULL,
+    runner_pid INTEGER
 )
+""",
+)
+
+MAX_EXECUTIONS = 8
 
 BLOCKERS = """
 SELECT 'task', prerequisite_id
@@ -168,6 +181,15 @@ class Attempt:
     task_id: str
     session_id: str
     status: str
+
+
+@dataclass(frozen=True)
+class Slot:
+    attempt: str
+    role: str
+    state: str
+    owner_pid: int
+    runner_pid: int | None
 
 
 @dataclass(frozen=True)
@@ -950,6 +972,95 @@ class Store:
             )
             if result.rowcount == 0:
                 raise ValueError("An attempt cannot move to a different task.")
+
+    def claim_slot(
+        self, attempt: str, role: str, owner_pid: int, alive: Callable[[int], bool]
+    ) -> bool:
+        """Join the queue once, then report whether the attempt may execute."""
+        with self._transaction(write=True) as db:
+            db.execute(
+                """INSERT INTO execution_slots (attempt_id, role, state, owner_pid)
+                   VALUES (?, ?, 'queued', ?) ON CONFLICT (attempt_id) DO NOTHING""",
+                (attempt, role, owner_pid),
+            )
+            self._reconcile_slots(db, alive)
+            slots = self._active_slots(db)
+            slot = next((slot for slot in slots if slot.attempt == attempt), None)
+            if slot is None:
+                raise ValueError("This attempt has already released its slot.")
+            if slot.state == "running":
+                return True
+            running = sum(slot.state == "running" for slot in slots)
+            queued = [slot.attempt for slot in slots if slot.state == "queued"]
+            if attempt not in queued[: max(0, MAX_EXECUTIONS - running)]:
+                return False
+            db.execute(
+                "UPDATE execution_slots SET state = 'running' WHERE attempt_id = ?",
+                (attempt,),
+            )
+            return True
+
+    def reconcile_slots(self, alive: Callable[[int], bool]) -> None:
+        """Free slots left by a stopped coordinator and mark their attempts."""
+        with self._transaction(write=True) as db:
+            self._reconcile_slots(db, alive)
+
+    def _reconcile_slots(
+        self, db: sqlite3.Connection, alive: Callable[[int], bool]
+    ) -> None:
+        """Release slots whose coordinator and runner processes have both stopped."""
+        for slot in self._active_slots(db):
+            if alive(slot.owner_pid):
+                continue
+            # A coordinator can stop before it records the runner it started. Keep
+            # that slot until the builder confirms nothing is executing.
+            if slot.state == "running" and (
+                slot.runner_pid is None or alive(slot.runner_pid)
+            ):
+                continue
+            self._release_slot(db, slot.attempt)
+            self._interrupt_attempt(db, slot.attempt)
+
+    @staticmethod
+    def _interrupt_attempt(db: sqlite3.Connection, attempt: str) -> None:
+        """Mark an attempt whose process is gone. Nothing relaunches it."""
+        db.execute(
+            """UPDATE attempts SET status = 'interrupted'
+               WHERE id = ? AND status IN ('queued', 'running')""",
+            (attempt,),
+        )
+
+    def record_runner(self, attempt: str, pid: int) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                "UPDATE execution_slots SET runner_pid = ? WHERE attempt_id = ?",
+                (pid, attempt),
+            )
+
+    def release_slot(self, attempt: str, *, interrupted: bool = False) -> None:
+        with self._transaction(write=True) as db:
+            self._release_slot(db, attempt)
+            if interrupted:
+                self._interrupt_attempt(db, attempt)
+
+    @staticmethod
+    def _release_slot(db: sqlite3.Connection, attempt: str) -> None:
+        db.execute(
+            "UPDATE execution_slots SET state = 'released' WHERE attempt_id = ?",
+            (attempt,),
+        )
+
+    def active_slots(self) -> tuple[Slot, ...]:
+        with self._transaction() as db:
+            return self._active_slots(db)
+
+    @staticmethod
+    def _active_slots(db: sqlite3.Connection) -> tuple[Slot, ...]:
+        rows = db.execute(
+            """SELECT attempt_id, role, state, owner_pid, runner_pid
+               FROM execution_slots WHERE state <> 'released' ORDER BY position"""
+        )
+        return tuple(Slot(*row) for row in rows)
 
     def blockers(self, project_id: str, task_id: str) -> tuple[tuple[str, str], ...]:
         with self._transaction() as db:

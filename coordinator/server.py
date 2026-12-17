@@ -20,6 +20,7 @@ from coordinator.github_links import (
 )
 from coordinator.runners import ClaudeCodeRunner, CodexRunner, ScriptedRunner
 from coordinator.sketch_layout import ai_sketch_order
+from coordinator.slots import process_alive
 from coordinator.store import (
     BoardTask,
     Check,
@@ -370,6 +371,7 @@ def main():
     parser.add_argument("--db", type=Path, default=Path("agent-sdlc.sqlite3"))
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
+    Store(args.db).reconcile_slots(process_alive)
     with create_server(args.db, args.port) as server:
         print(f"Open http://127.0.0.1:{server.server_port}/", flush=True)
         try:

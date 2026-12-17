@@ -38,6 +38,15 @@ $commit = git rev-parse HEAD
 
 The attempt ID names the new directory under the worktree root. Git leaves that checkout detached at the recorded commit so parallel attempts can edit independently. The checkout stays available for inspection after the runner exits.
 
+Every run takes one of eight execution slots recorded in the coordinator database, whether its `--role` is `lead`, `worker`, or `delegated`. Later runs wait in order. Pass `--db` if the coordinator uses a different file, because runs that share a database share the cap.
+
+A slot is freed after the runner process exits. After a coordinator crash, starting the coordinator or another run frees slots whose coordinator and runner processes have both stopped. It marks their saved attempts as interrupted and does not start them again. If the coordinator stopped before it recorded the runner, the slot stays taken. Check that nothing is executing, then release it.
+
+```sh
+python -m coordinator.slots
+python -m coordinator.slots --release <attempt-id>
+```
+
 ## What a runner can read from the environment
 
 A runner process receives only the variables on an allowlist, so the coordinator's `OPENAI_API_KEY` and `AGENT_SDLC_*` values stay out of it. Every runner gets the basics in `BASE_ENVIRONMENT`: the search path, home and temporary directories, locale, proxy, certificate, and standard Windows variables. Each adapter adds its own.
