@@ -2,12 +2,8 @@ import { coordinatorRequest } from "./coordinator-api.mjs";
 import { setupIssuePublication } from "./issue-publication.mjs";
 
 const endpoint = "/api/tasks";
-const statuses = ["Ready", "Waiting", "Done"];
-
-function taskStatus(task) {
-  if (task.done) return "Done";
-  return task.blockers.length ? "Waiting" : "Ready";
-}
+const statuses = ["Ready", "In progress", "Waiting", "In review", "Done"];
+const active = ["queued", "running"];
 
 function matchesTag(task, tag) {
   return !tag || task.tags.some(value => value.toLowerCase() === tag);
@@ -29,6 +25,29 @@ function element(tag, text, className) {
   if (text) item.textContent = text;
   if (className) item.className = className;
   return item;
+}
+
+function attemptView(attempt, open) {
+  const view = element("details", null, "attempt");
+  view.dataset.attempt = attempt.id;
+  view.open = open;
+  const latest = attempt.events.at(-1)?.[1];
+  const progress = latest ? `: ${latest}` : "";
+  view.append(element("summary", `${attempt.runner} ${attempt.status}${progress}`));
+  const facts = [
+    `Version ${attempt.version || "unknown"}`,
+    `Started ${new Date(attempt.created_at).toLocaleString()}`,
+    attempt.finished_at && `Ended ${new Date(attempt.finished_at).toLocaleString()}`,
+    `From commit ${attempt.starting_commit.slice(0, 12)}`,
+    `Worktree ${attempt.worktree}`,
+    attempt.session_id && `Session ${attempt.session_id}`,
+  ].filter(Boolean);
+  view.append(...facts.map(fact => element("small", fact)));
+  const events = element("ol");
+  events.append(...attempt.events.map(([kind, message, at]) => element("li",
+    `${new Date(at).toLocaleTimeString()} ${kind}${message ? `: ${message}` : ""}`)));
+  view.append(events);
+  return view;
 }
 
 function svgElement(tag, attributes) {
@@ -55,7 +74,7 @@ function renderGraph(graph, tasks, tag) {
   const names = new Map(tasks.map(task => [task.id, task.title]));
   description.textContent = tasks.map(task => {
     const dependencies = task.prerequisites.map(id => names.get(id)).join(", ");
-    return `${task.title}. ${taskStatus(task)}.${dependencies ? ` Requires ${dependencies}.` : ""}`;
+    return `${task.title}. ${task.state}.${dependencies ? ` Requires ${dependencies}.` : ""}`;
   }).join(" ");
   graphNode.append(title, description);
   const marker = svgElement("marker", {
@@ -83,7 +102,7 @@ function renderGraph(graph, tasks, tag) {
     if (tag && matchesTag(task, tag)) node.classList.add("task-graph-match");
     const label = svgElement("text", { x: 112, y: y + 5, class: "task-graph-label" });
     const title = task.title.length > 33 ? `${task.title.slice(0, 32)}…` : task.title;
-    label.textContent = `${title} · ${taskStatus(task)}`;
+    label.textContent = `${title} · ${task.state}`;
     graphNode.append(node, label);
   }
   graph.replaceChildren(graphNode);
@@ -113,7 +132,11 @@ export function setupTaskBoard(project) {
   const decline = document.querySelector("#decline-task-enhancement");
   const githubEditor = document.querySelector("#task-github-links");
   const githubStatus = document.querySelector("#task-github-status");
+  const setup = document.querySelector("#attempt-setup");
+  const runnerChoice = setup.elements.runner;
   let revision;
+  let shown;
+  let refresh;
   let tasks = [];
   let criteria = {};
   let editing;
@@ -226,13 +249,15 @@ export function setupTaskBoard(project) {
     coverage.hidden = !uncovered.length;
     coverage.querySelector("ul").replaceChildren(
       ...uncovered.map(([key, line]) => element("li", `${key}: ${line}`)));
+    const opened = new Set([...board.querySelectorAll("details[open]")]
+      .map(view => view.dataset.attempt));
     board.replaceChildren(...statuses.map(status => {
       const lane = element("section", null, "column");
       lane.dataset.status = status;
       const heading = element("header", null, "column-heading");
       heading.append(element("h3", status));
       lane.append(heading);
-      for (const task of visible.filter(task => taskStatus(task) === status)) {
+      for (const task of visible.filter(task => task.state === status)) {
         const card = element("article", null, "issue-card");
         const button = element("button", task.title, "text-button");
         button.type = "button";
@@ -264,6 +289,19 @@ export function setupTaskBoard(project) {
             `Approve checks for ${task.title}`,
             { action: "approve-checks", id: task.id, checks: task.checks }));
         }
+        if (task.done_by === "builder") card.append(element("small", "Marked done by you."));
+        for (const attempt of task.attempts) {
+          card.append(attemptView(attempt, opened.has(attempt.id)));
+        }
+        if (["Ready", "In review"].includes(task.state) && !task.needs_review) {
+          const start = element("button", task.attempts.length ? "Start again" : "Start", "secondary");
+          start.type = "button";
+          start.setAttribute("aria-label", `${start.textContent}: ${task.title}`);
+          start.disabled = !runnerChoice.value || !setup.dataset.saved;
+          start.addEventListener("click", () => act(
+            { action: "start", id: task.id, runner: runnerChoice.value }, "/api/attempts"));
+          card.append(start);
+        }
         if (task.tags.length) card.append(element("small", task.tags.join(", ")));
         for (const link of task.github_links) {
           const number = new URL(link.url).pathname.split("/").at(-1);
@@ -287,12 +325,31 @@ export function setupTaskBoard(project) {
     renderGraph(graph, tasks, tag);
   }
 
-  async function act(body) {
+  // Attempts change on their own, so reload the board while one is active.
+  function scheduleRefresh() {
+    clearTimeout(refresh);
+    if (!tasks.some(task => active.includes(task.attempts[0]?.status))) return;
+    const currentRevision = revision;
+    refresh = setTimeout(async () => {
+      try {
+        const query = new URLSearchParams({ project, revision });
+        const data = await coordinatorRequest(`${endpoint}?${query}`);
+        if (revision !== currentRevision || section.inert) return;
+        if (JSON.stringify(data) !== shown) render(data, false);
+      } catch (failure) {
+        error.textContent = failure.message;
+      } finally {
+        if (revision === currentRevision) scheduleRefresh();
+      }
+    }, 2000);
+  }
+
+  async function act(body, route = endpoint) {
     error.textContent = "";
     section.inert = true;
     const currentRevision = revision;
     try {
-      const data = await coordinatorRequest(endpoint, { project, revision, ...body });
+      const data = await coordinatorRequest(route, { project, revision, ...body });
       if (revision === currentRevision) render(data, false);
     } catch (failure) {
       error.textContent = failure.message;
@@ -312,7 +369,12 @@ export function setupTaskBoard(project) {
   }
 
   function render(data, resetEditor = true) {
+    shown = JSON.stringify(data);
     tasks = data.tasks;
+    if (setup.dataset.saved !== data.checkout) {
+      setup.dataset.saved = data.checkout;
+      setup.elements.path.value = data.checkout;
+    }
     criteria = data.criteria;
     const previousFilter = filter.value;
     const options = new Map();
@@ -329,7 +391,25 @@ export function setupTaskBoard(project) {
     knownTags.replaceChildren(...values.map(tag => new Option(tag)));
     renderViews();
     if (resetEditor) edit(tasks.find(task => task.id === editing));
+    scheduleRefresh();
   }
+
+  async function loadRunners() {
+    try {
+      const { runners } = await coordinatorRequest("/api/runners");
+      runnerChoice.replaceChildren(...runners.filter(runner => runner.available)
+        .map(runner => new Option(`${runner.name} ${runner.version}`, runner.id)));
+      if (revision) renderViews();
+    } catch (failure) {
+      error.textContent = failure.message;
+    }
+  }
+
+  loadRunners();
+  setup.addEventListener("submit", event => {
+    event.preventDefault();
+    act({ action: "checkout", path: setup.elements.path.value }, "/api/attempts");
+  });
 
   filter.addEventListener("change", renderViews);
   githubEditor.addEventListener("submit", async event => {

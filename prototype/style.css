@@ -65,6 +65,9 @@ main { max-width: 1328px; margin: auto; padding: 32px 24px 56px; }
 .issue-card small { color: var(--muted); }
 .text-button { background: none; color: inherit; border: 0; padding: 0; text-align: left; font-weight: 650; line-height: 1.35; }
 .issue-card .text-button { font-size: .9rem; }
+.attempt { font-size: .8rem; overflow-wrap: anywhere; }
+.attempt small { display: block; }
+.attempt ol { padding-left: 18px; margin: 6px 0 0; }
 .text-button:hover { color: var(--green); text-decoration: underline; }
 
 .workspace { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr); gap: 22px; margin-top: 26px; }
