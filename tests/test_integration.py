@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from coordinator.attempts import Attempts
 from coordinator.runners import ScriptedRunner
-from coordinator.store import BoardTask, Check, Project, Store
+from coordinator.store import BoardTask, Check, Project, StaleRevision, Store
 from coordinator.verification import integrate, integration_commit, verify
 from coordinator.worktrees import contains
 
@@ -103,6 +103,20 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.save("other")
         self.assertEqual(self.started_from("other"), self.starting)
+
+    def test_a_confirmed_reason_is_saved_once_as_a_decision(self):
+        commit = self.commit({"first.py": "1"}, self.starting)
+        with self.assertRaisesRegex(ValueError, "made for this task"):
+            self.store.confirm_reason("p", 1, "first", commit, "It is simple.")
+        self.approve("first", commit)
+        self.assertEqual(self.task("first").approved_commit, commit)
+        self.store.confirm_reason("p", 1, "first", commit, "It is simple.")
+        self.assertEqual(self.task("first").reasons, ((commit, "It is simple."),))
+        self.assertEqual(self.task("second").reasons, ())
+        with self.assertRaises(StaleRevision):
+            self.store.confirm_reason("p", 1, "first", commit, "Another.")
+        saved = Store(self.store.path).load_project("p").decisions
+        self.assertIn("It is simple.", [decision.rationale for decision in saved])
 
     def test_a_conflict_names_both_tasks_and_changes_nothing(self):
         self.approve("first", self.commit({"app.py": "one"}, self.starting))

@@ -496,6 +496,9 @@ class BoardTask:
     attempts: tuple[Attempt, ...] = ()
     state: str = "Ready"
     problem: IntegrationProblem | None = None
+    approved_commit: str = ""
+    # Why each commit is the way it is, in the builder's words.
+    reasons: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1204,6 +1207,7 @@ class Store:
                ORDER BY title, tasks.id""",
             (project_id, revision),
         )
+        approved = self._approved_commits(db, project_id)
         results = []
         for row in rows:
             key, title, tags, done, created, review, goal, criteria, checks, by = row
@@ -1233,6 +1237,8 @@ class Store:
                     attempts,
                     _task_state(bool(done), blockers, attempts),
                     self._integration_problem(db, project_id, key),
+                    approved.get(key, ""),
+                    self._reasons(db, project_id, key),
                 )
             )
         return tuple(results)
@@ -1830,11 +1836,50 @@ class Store:
 
     def approved_commits(self, project_id: str) -> dict[str, str]:
         with self._transaction() as db:
-            return dict(
-                db.execute(
-                    "SELECT task_id, commit_id FROM candidates WHERE project_id = ?",
-                    (project_id,),
-                )
+            return self._approved_commits(db, project_id)
+
+    @staticmethod
+    def _approved_commits(db: sqlite3.Connection, project_id: str) -> dict[str, str]:
+        query = "SELECT task_id, commit_id FROM candidates WHERE project_id = ?"
+        return dict(db.execute(query, (project_id,)))
+
+    @staticmethod
+    def _reasons(
+        db: sqlite3.Connection, project_id: str, task_id: str
+    ) -> tuple[tuple[str, str], ...]:
+        return tuple(
+            db.execute(
+                """SELECT revision, rationale FROM decisions JOIN approvals
+                       ON approvals.project_id = decisions.project_id
+                       AND approvals.decision_id = decisions.id
+                   WHERE decisions.project_id = ?
+                       AND decisions.id = 'reason:' || ? || ':' || revision
+                   ORDER BY decisions.rowid""",
+                (project_id, task_id),
+            )
+        )
+
+    def confirm_reason(
+        self, project_id: str, revision: int, task_id: str, commit: str, reason: str
+    ) -> None:
+        """Save the builder's reason for a commit as a decision."""
+        with self._transaction(write=True) as db:
+            tasks = self._board_tasks(db, project_id, revision)
+            task = next((task for task in tasks if task.id == task_id), None)
+            results = [attempt.result for attempt in task.attempts] if task else []
+            known = {result.commit for result in results if result}
+            if task is None or commit not in (known | {task.approved_commit}) - {""}:
+                raise ValueError("Choose a commit made for this task.")
+            if commit in dict(task.reasons):
+                raise StaleRevision("This commit already has a recorded reason.")
+            decision = f"reason:{task_id}:{commit}"
+            question = f"Why does {task.title} work this way?"
+            db.execute(
+                "INSERT INTO decisions VALUES (?, ?, ?, ?)",
+                (project_id, decision, commit, question),
+            )
+            db.execute(
+                "INSERT INTO approvals VALUES (?, ?, ?)", (project_id, decision, reason)
             )
 
     def approve_candidate(

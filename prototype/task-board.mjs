@@ -1,4 +1,5 @@
 import { coordinatorRequest } from "./coordinator-api.mjs";
+import { setupLearn } from "./learn.mjs";
 import { setupIssuePublication } from "./issue-publication.mjs";
 
 const endpoint = "/api/tasks";
@@ -187,6 +188,8 @@ export function setupTaskBoard(project) {
     githubEditor.elements.issue.readOnly = locked;
     if (locked) githubEditor.elements.issue.value = draft.issue_url ?? "";
   });
+
+  const showLearn = setupLearn(body => act(body));
 
   function clearPreview() {
     proposal = undefined;
@@ -533,6 +536,7 @@ export function setupTaskBoard(project) {
     filter.disabled = !values.length;
     knownTags.replaceChildren(...values.map(tag => new Option(tag)));
     renderViews();
+    showLearn(data);
     if (resetEditor) edit(tasks.find(task => task.id === editing));
     scheduleRefresh();
   }
