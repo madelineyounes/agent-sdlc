@@ -12,6 +12,8 @@ Read the [product specification](docs/spec.md) for the full workflow and the [de
 
 The [runtime design draft](docs/design.md) covers decision handling, persistence, agent handoffs, and model routing. The [reference designs](docs/reference-designs.md) collect existing systems to evaluate.
 
+The [frontend mockup](docs/mockups/README.md) shows every planned screen and how to change it.
+
 The [quality checks guide](docs/quality-checks.md) lists the CI checks and explains how to make them required on GitHub.
 
 ## Try the local prototype

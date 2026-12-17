@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Roadmap timeline</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/arachne.css">
+<script src="assets/Nav.js"></script>
+<script src="assets/dc-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.th{--bg:#FDFAF5;--surface:#FFFFFF;--muted:#F6F0E7;--line:#EEE5D8;--line2:#E0D3C2;--faint:#B9A898;--ink:#2B211C;--ink2:#6B5B51;--acc50:#FCE9DF;--acc:#C2441F;--acc900:#8A2C12;--good:#3A8A55;--goodtext:#2E6B3F;--bad:#A1201B;--warn:#F6C445;--airow:#FFF9F2;--good50:#D7F0DC;--dot:#E3D3BF;--on-accent:#FFFDF9;--sidebar:#F6F0E7;--sb:#F6F0E7;--sbact:rgba(43,33,28,.07);--weekend:rgba(243,233,220,.6);--grouprow:rgba(251,246,238,.7);--groupfill:rgba(252,233,223,.5)}
+.th.riso .matt>main.board{background-color:var(--mat-bg)!important;background-image:linear-gradient(var(--mat-l2) 1px,transparent 1px),linear-gradient(90deg,var(--mat-l2) 1px,transparent 1px)!important;background-size:20px 20px!important;box-shadow:none!important;width:100%!important;margin:0 auto!important;outline:0!important}
+.th.riso .matt>main.board::before,.th.riso .matt>main.board::after{display:none}
+.th.riso main.board{color:var(--mat-ink);--bad:var(--mat-ink);--tl-stripe:var(--mat-l2);--line:var(--mat-l1);--line2:var(--mat-l1);--faint:var(--mat-ink2)}
+.th.riso main.board [style*="var(--surface)"],.th.riso main.board [style*="var(--muted)"],.th.riso main.board [style*="var(--acc50)"],.th.riso main.board [style*="var(--good50)"],.th.riso main.board [style*="var(--warn)"],.th.riso main.board table,.th.riso main.board input,.th.riso main.board aside{color:var(--sheet-ink);--ink:var(--sheet-ink);--ink2:var(--sheet-ink2);--acc:var(--sheet-ink);--acc900:var(--sheet-acc900);--line:rgba(var(--ink-rgb),.2);--line2:rgba(var(--ink-rgb),.34);--faint:rgba(var(--ink-rgb),.45);--bad:#B8003F}
+.th.riso main.board [style*="background: var(--acc)"]{--acc:var(--sheet-ink);--on-accent:var(--sheet)}
+
+
+
+.tl-track{position:relative;flex:1 1 auto;background-image:repeating-linear-gradient(to right,var(--tl-stripe,rgba(var(--ink-rgb),.05)) 0 10%,transparent 10% 20%)}
+/*end*/
+</style>
+</helmet>
+<div class="th paper riso {{matClass}} {{rx}}" style="display: flex; flex-wrap: wrap; align-items: stretch; min-height: 960px; background-color: var(--bg); font-family: 'Source Serif 4', Georgia, serif; color: var(--ink)">
+  <div style="flex: 1 1 248px; background: var(--sidebar); border-right: 1px solid var(--line)">
+    <dc-import name="Nav" active="roadmap" dark="{{dark}}" on-toggle-theme="{{toggleTheme}}" mat="{{matName}}" on-pick-mat="{{pickMat}}" reduce="{{reduce}}" on-toggle-reduce="{{toggleReduce}}" hint-size="100%,960px"></dc-import>
+  </div>
+  <div class="matt" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 28px; background: transparent; border-bottom: 1px solid var(--line)">
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Pantry tracker / Roadmap</span>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px">
+        <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">GitHub synced 22:30 · 3 issues waiting for approval</span>
+        <button type="button" style="height: 30px; padding: 0 12px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Add task</button>
+      </div>
+    </header>
+    <main class="board" style="box-sizing: border-box; width: 100%; max-width: 1240px; padding: 36px 40px; display: flex; flex-direction: column; gap: 20px">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <h1 style="margin: 0; font: 700 2.375rem/1.15 'Fraunces', Georgia, serif; letter-spacing: -0.01em">Roadmap</h1>
+        <p style="margin: 0; font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Milestone 1 · Pilot prototype · Target Monday 14 December. Bars after today are estimates, and a task never starts before its prerequisites are approved.</p>
+      </div>
+      <nav aria-label="Roadmap views" style="display: flex; gap: 28px; border-bottom: 2px solid var(--line)">
+        <a href="RoadmapTimeline.dc.html" aria-current="page" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid var(--acc); color: var(--ink); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Timeline</a>
+        <a href="Roadmap.dc.html" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--ink2); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Board</a>
+        <a href="RoadmapDeps.dc.html" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--ink2); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Dependencies</a>
+      </nav>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font: 400 0.875rem/1 'Source Serif 4', Georgia, serif; color: var(--ink2)">
+          <span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 10px; border-radius: 4px; background: var(--muted); border: 1px solid var(--line2)"></span>Done</span>
+          <span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 10px; box-sizing: border-box; border-radius: 3px; background: var(--run50); border: 1px solid var(--run)"></span>In progress</span>
+          <span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 10px; border-radius: 4px; background: var(--good50); border: 1px solid var(--good)"></span>In review</span>
+          <span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 10px; box-sizing: border-box; border-radius: 3px; background: #FAF8EE; border: 2px dashed #B8003F"></span>Needs you</span>
+          <span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 10px; box-sizing: border-box; border-radius: 3px; background: #FAF8EE; border: 2px solid var(--good)"></span>Ready</span>
+          <span style="display: flex; align-items: center; gap: 6px"><span style="width: 16px; height: 10px; box-sizing: border-box; border-radius: 4px; border: 1px dashed var(--faint)"></span>Waiting</span>
+        </div>
+        <div role="group" aria-label="Scale" style="display: flex">
+          <button type="button" aria-pressed="true" style="height: 30px; padding: 0 12px; background: var(--sheet-ink); color: #FAF8EE; border: 1px solid var(--sheet-ink); border-radius: 8px 0 0 8px; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Days</button>
+          <button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-left: 0; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Weeks</button>
+          <button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-left: 0; border-radius: 0 8px 8px 0; font: 500 0.875rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Milestones</button>
+        </div>
+      </div>
+
+      <div style="overflow-x: auto; background: transparent; border: 1px solid var(--line); border-radius: 8px">
+        <div style="position: relative; min-width: 940px; font: 400 0.875rem/1.3 'Source Serif 4', Georgia, serif">
+          <div aria-hidden="true" style="position: absolute; top: 0; bottom: 0; left: calc(280px + (100% - 280px) * 0.5); width: calc((100% - 280px) * 0.2); background: var(--weekend)"></div>
+          <div aria-hidden="true" style="position: absolute; top: 0; bottom: 0; left: calc(280px + (100% - 280px) * 0.3); width: 2px; background: var(--acc); z-index: 1"></div>
+          <div style="position: relative; display: flex; height: 40px; border-bottom: 1px solid var(--line2); background: var(--muted)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; font-weight: 600; color: var(--ink2)">Task</div>
+            <div style="flex: 1 1 auto; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); align-items: center; text-align: center; color: var(--ink2)">
+              <span>Mon 7</span><span>Tue 8</span><span>Wed 9</span><span style="color: var(--acc); font-weight: 600">Thu 10</span><span>Fri 11</span><span>Sat 12</span><span>Sun 13</span><span>Mon 14</span><span>Tue 15</span><span>Wed 16</span>
+            </div>
+          </div>
+
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line); background: var(--grouprow)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; gap: 8px; font-weight: 600"><svg width="14" height="14" sc-camel-view-box="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m3 5 4 4 4-4"></path></svg>Foundation · 4 done</div>
+            <div class="tl-track"><span style="position: absolute; top: 18px; height: 8px; left: 0%; width: 30%; border-radius: 4px; background: var(--line2)"></span></div>
+          </div>
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px 0 38px; display: flex; align-items: center; gap: 8px"><span style="color: var(--ink2)">T-01</span>Scaffold and CI</div>
+            <div class="tl-track"><span style="position: absolute; top: 10px; height: 24px; left: 0%; width: 10%; box-sizing: border-box; border-radius: 8px; background: var(--muted); border: 1px solid var(--line2)"></span></div>
+          </div>
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px 0 38px; display: flex; align-items: center; gap: 8px"><span style="color: var(--ink2)">T-02</span>Item data model</div>
+            <div class="tl-track"><span style="position: absolute; top: 10px; height: 24px; left: 0%; width: 20%; box-sizing: border-box; border-radius: 8px; background: var(--muted); border: 1px solid var(--line2)"></span></div>
+          </div>
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px 0 38px; display: flex; align-items: center; gap: 8px"><span style="color: var(--ink2)">T-04</span>Item storage</div>
+            <div class="tl-track"><span style="position: absolute; top: 10px; height: 24px; left: 10%; width: 20%; box-sizing: border-box; border-radius: 8px; background: var(--muted); border: 1px solid var(--line2)"></span></div>
+          </div>
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px 0 38px; display: flex; align-items: center; gap: 8px"><span style="color: var(--ink2)">T-05</span>Settings screen</div>
+            <div class="tl-track"><span style="position: absolute; top: 10px; height: 24px; left: 20%; width: 10%; box-sizing: border-box; border-radius: 8px; background: var(--muted); border: 1px solid var(--line2)"></span></div>
+          </div>
+
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line); background: var(--grouprow)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; gap: 8px; font-weight: 600"><svg width="14" height="14" sc-camel-view-box="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m3 5 4 4 4-4"></path></svg>Adding items · 2 of 6 done</div>
+            <div class="tl-track"><span style="position: absolute; top: 18px; height: 8px; left: 10%; width: 40%; border-radius: 4px; background: var(--line2)"></span></div>
+          </div>
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px 0 38px; display: flex; align-items: center; gap: 8px"><span style="color: var(--ink2)">T-03</span>Add item form</div>
+            <div class="tl-track"><span style="position: absolute; top: 10px; height: 24px; left: 10%; width: 10%; box-sizing: border-box; border-radius: 8px; background: var(--muted); border: 1px solid var(--line2)"></span></div>
+          </div>
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px 0 38px; display: flex; align-items: center; gap: 8px"><span style="color: var(--ink2)">T-11</span>Edit and delete items</div>
+            <div class="tl-track"><span style="position: absolute; top: 10px; height: 24px; left: 10%; width: 20%; box-sizing: border-box; border-radius: 8px; background: var(--muted); border: 1px solid var(--line2)"></span></div>
+          </div>
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px 0 38px; display: flex; align-items: center; gap: 8px"><span style="color: var(--ink2)">T-12</span>Empty states</div>
+            <div class="tl-track"><span style="position: absolute; top: 10px; height: 24px; left: 30%; width: 10%; box-sizing: border-box; padding: 0 8px; display: flex; align-items: center; border-radius: 8px; background: var(--surface); border: 2px solid var(--good); color: var(--goodtext); font-weight: 600; white-space: nowrap">Ready</span></div>
+          </div>
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px 0 38px; display: flex; align-items: center; gap: 8px"><span style="color: var(--ink2)">T-07</span><a href="Review.dc.html" style="color: var(--ink)">Barcode scan</a></div>
+            <div class="tl-track"><span style="position: absolute; top: 10px; height: 24px; left: 10%; width: 30%; box-sizing: border-box; padding: 0 8px; display: flex; align-items: center; border-radius: 8px; background: var(--good50); border: 1px solid var(--good); color: var(--goodtext); font-weight: 600; white-space: nowrap; overflow: hidden">Checks passed</span></div>
+          </div>
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px 0 38px; display: flex; align-items: center; gap: 8px"><span style="color: var(--ink2)">T-06</span>Item list API</div>
+            <div class="tl-track"><span style="position: absolute; top: 10px; height: 24px; left: 20%; width: 20%; box-sizing: border-box; padding: 0 8px; display: flex; align-items: center; border-radius: 8px; background: var(--run50); border: 1px solid var(--run); color: var(--run900); font-weight: 600; white-space: nowrap; overflow: hidden">Attempt 13</span></div>
+          </div>
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px 0 38px; display: flex; align-items: center; gap: 8px"><span style="color: var(--ink2)">T-10</span>Pantry search</div>
+            <div class="tl-track"><span style="position: absolute; top: 10px; height: 24px; left: 30%; width: 20%; box-sizing: border-box; padding: 0 8px; display: flex; align-items: center; border-radius: 8px; background: var(--run50); border: 1px solid var(--run); color: var(--run900); font-weight: 600; white-space: nowrap; overflow: hidden">Attempt 15</span></div>
+          </div>
+
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line); background: var(--grouprow)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; gap: 8px; font-weight: 600"><svg width="14" height="14" sc-camel-view-box="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m3 5 4 4 4-4"></path></svg>Expiry · 0 of 2 done</div>
+            <div class="tl-track"><span style="position: absolute; top: 18px; height: 8px; left: 20%; width: 50%; border-radius: 4px; background: var(--line2)"></span></div>
+          </div>
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px 0 38px; display: flex; align-items: center; gap: 8px"><span style="color: var(--ink2)">T-08</span>Expiry date storage</div>
+            <div class="tl-track"><a href="NeedsYou.dc.html" style="position: absolute; top: 10px; height: 24px; left: 20%; width: 30%; box-sizing: border-box; padding: 0 8px; display: flex; align-items: center; border-radius: 8px; background: repeating-linear-gradient(-45deg, var(--muted) 0 6px, var(--surface) 6px 12px); border: 2px dashed var(--bad); color: var(--bad); font-weight: 600; white-space: nowrap; overflow: hidden; text-decoration: none">Needs your decision</a></div>
+          </div>
+          <div style="position: relative; display: flex; height: 44px; border-bottom: 1px solid var(--line)">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px 0 38px; display: flex; align-items: center; gap: 8px"><span style="color: var(--ink2)">T-09</span>Expiry reminders</div>
+            <div class="tl-track"><span style="position: absolute; top: 10px; height: 24px; left: 50%; width: 20%; box-sizing: border-box; padding: 0 8px; display: flex; align-items: center; border-radius: 8px; border: 2px dashed var(--faint); color: var(--ink2); font-weight: 600; white-space: nowrap; overflow: hidden">Waits for T-08</span></div>
+          </div>
+
+          <div style="position: relative; display: flex; height: 48px">
+            <div style="flex: 0 0 280px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; font-weight: 600">Milestone 1 · Pilot prototype</div>
+            <div class="tl-track"><span aria-hidden="true" style="position: absolute; top: 14px; left: calc(70% - 10px); width: 20px; height: 20px; background: var(--acc); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%)"></span><span style="position: absolute; top: 15px; left: calc(70% + 16px); font-weight: 600; color: var(--acc900); white-space: nowrap">Target</span></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;reduce&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false},&quot;mat&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;green&quot;,&quot;black&quot;,&quot;blue&quot;,&quot;cream&quot;],&quot;default&quot;:&quot;green&quot;},&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1260}}">
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const mat = st.mat || this.props.mat || 'green';
+    const dark = mat === 'black';
+    const pick = {}, ring = {}, on = {};
+    ['green','black','blue','cream'].forEach((k) => { pick[k] = () => this.setState({ mat: k }); ring[k] = k === mat ? '2px solid rgb(var(--mis-rgb))' : 'none'; on[k] = k === mat; });
+    const toggleTheme = () => this.setState(dark ? { mat: st.lastLight || 'green' } : { mat: 'black', lastLight: mat });
+    const reduce = !!(st.reduce !== undefined ? st.reduce : this.props.reduce);
+    return { dark, toggleTheme, matClass: 'mat-' + mat, pick, ring, on, matName: mat, pickMat: (k) => this.setState({ mat: k }), reduce, toggleReduce: () => this.setState({ reduce: !reduce }), rx: reduce ? 'rx' : '' };
+  }
+}
+</script>
+
+
+</body></html>

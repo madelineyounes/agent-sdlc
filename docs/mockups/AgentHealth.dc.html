@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Agent health</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/arachne.css">
+<script src="assets/Nav.js"></script>
+<script src="assets/dc-runtime.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.th{--bg:#FDFAF5;--surface:#FFFFFF;--muted:#F6F0E7;--line:#EEE5D8;--line2:#E0D3C2;--faint:#B9A898;--ink:#2B211C;--ink2:#6B5B51;--acc50:#FCE9DF;--acc:#C2441F;--acc900:#8A2C12;--good:#3A8A55;--goodtext:#2E6B3F;--bad:#A1201B;--warn:#F6C445;--airow:#FFF9F2;--good50:#D7F0DC;--dot:#E3D3BF;--on-accent:#FFFDF9;--sidebar:#F6F0E7;--sb:#F6F0E7;--sbact:rgba(43,33,28,.07);--weekend:rgba(243,233,220,.6);--grouprow:rgba(251,246,238,.7);--groupfill:rgba(252,233,223,.5)}
+
+
+
+.t{border-collapse:separate;border-spacing:0;overflow:clip;width:100%;min-width:0}
+.t th,.t td{border-bottom:1px solid var(--line);padding:11px 14px;text-align:left;vertical-align:top;font:400 0.9375rem/1.45 'Source Serif 4',Georgia,serif;color:var(--ink)}
+.t thead th{font-weight:600;color:var(--ink2);background:var(--muted)}
+.t tbody tr:last-child td,.t tbody tr:last-child th{border-bottom:0}
+/*end*/
+</style>
+</helmet>
+<div class="th paper riso {{matClass}} {{rx}}" style="display: flex; flex-wrap: wrap; align-items: stretch; min-height: 960px; background-color: var(--bg); font-family: 'Source Serif 4', Georgia, serif; color: var(--ink)">
+  <div style="flex: 1 1 248px; background: var(--sidebar); border-right: 1px solid var(--line)">
+    <dc-import name="Nav" active="agents" dark="{{dark}}" on-toggle-theme="{{toggleTheme}}" mat="{{matName}}" on-pick-mat="{{pickMat}}" reduce="{{reduce}}" on-toggle-reduce="{{toggleReduce}}" hint-size="100%,960px"></dc-import>
+  </div>
+  <div class="matt" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+    <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 28px; background: transparent; border-bottom: 1px solid var(--line)">
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Pantry tracker / Agents / Health</span>
+      <span style="font: 400 0.9375rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Last 7 days · 21 attempts across all projects</span>
+    </header>
+    <main style="box-sizing: border-box; width: 100%; max-width: 1240px; padding: 36px 40px; display: flex; flex-direction: column; gap: 20px">
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <h1 style="margin: 0; font: 700 2.375rem/1.15 'Fraunces', Georgia, serif; letter-spacing: -0.01em">Agents</h1>
+        <p style="margin: 0; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif; color: var(--ink2)">How each <span class="term" tabindex="0" title="A route is a runner, a model and a host together.">route</span> is doing: a route is a runner, a model and a host.</p>
+      </div>
+      <nav aria-label="Agent views" style="display: flex; gap: 28px; border-bottom: 2px solid var(--line)">
+        <a href="Agents.dc.html" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid transparent; color: var(--ink2); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Attempts</a>
+        <a href="AgentHealth.dc.html" aria-current="page" style="padding: 10px 2px; margin-bottom: -2px; border-bottom: 3px solid var(--acc); color: var(--ink); font: 600 1rem/1 'Source Serif 4', Georgia, serif; text-decoration: none">Health</a>
+      </nav>
+      <p style="margin: 0; padding: 14px 16px; background: var(--acc50); border-radius: 8px; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif"><b style="font-weight: 600">1 route needs attention.</b> Omnigent with the local model failed its last 2 attempts. Arachne is using Claude Code as the fallback for UI tasks.</p>
+      <div style="overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px"><sc-raw-table class="t"><sc-raw-thead><sc-raw-tr><sc-raw-th scope="col" style="width: 26%">Route</sc-raw-th><sc-raw-th scope="col" style="width: 9%">Status</sc-raw-th><sc-raw-th scope="col" style="width: 8%">Attempts</sc-raw-th><sc-raw-th scope="col" style="width: 10%">Passed first time</sc-raw-th><sc-raw-th scope="col" style="width: 10%">Failed checks per attempt</sc-raw-th><sc-raw-th scope="col" style="width: 8%">Asked you</sc-raw-th><sc-raw-th scope="col" style="width: 9%">Median time</sc-raw-th><sc-raw-th scope="col" style="width: 10%">Cost per verified task</sc-raw-th><sc-raw-th scope="col" style="width: 10%">Pomona average (advisory)</sc-raw-th></sc-raw-tr></sc-raw-thead><sc-raw-tbody>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Claude Code · claude-sonnet-5-5 · MacBook</sc-raw-th><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--good50); color: var(--goodtext); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">Healthy</span></sc-raw-td><sc-raw-td>9</sc-raw-td><sc-raw-td>6 of 9</sc-raw-td><sc-raw-td>0.4</sc-raw-td><sc-raw-td>2</sc-raw-td><sc-raw-td>38 min</sc-raw-td><sc-raw-td>$1.10</sc-raw-td><sc-raw-td>0.86</sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Claude Code · claude-opus-5-5 · MacBook</sc-raw-th><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--good50); color: var(--goodtext); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">Healthy</span></sc-raw-td><sc-raw-td>4</sc-raw-td><sc-raw-td>3 of 4</sc-raw-td><sc-raw-td>0.3</sc-raw-td><sc-raw-td>1</sc-raw-td><sc-raw-td>52 min</sc-raw-td><sc-raw-td>$2.90</sc-raw-td><sc-raw-td>0.91</sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Claude Code · claude-sonnet-5-5 · Cloud</sc-raw-th><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--good50); color: var(--goodtext); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">Healthy</span></sc-raw-td><sc-raw-td>3</sc-raw-td><sc-raw-td>2 of 3</sc-raw-td><sc-raw-td>0.7</sc-raw-td><sc-raw-td>0</sc-raw-td><sc-raw-td>29 min</sc-raw-td><sc-raw-td>$1.25</sc-raw-td><sc-raw-td>0.84</sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Omnigent · qwen-coder · MacBook</sc-raw-th><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--acc50); color: var(--bad); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">Degraded</span></sc-raw-td><sc-raw-td>5</sc-raw-td><sc-raw-td>1 of 5</sc-raw-td><sc-raw-td>1.8</sc-raw-td><sc-raw-td>2</sc-raw-td><sc-raw-td>64 min</sc-raw-td><sc-raw-td><span style="color: var(--ink2)">Unknown</span></sc-raw-td><sc-raw-td>0.71</sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-th scope="row" style="font-weight: 600">Omnigent · qwen-coder · Home server</sc-raw-th><sc-raw-td><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; box-sizing: border-box; background: var(--muted); color: var(--ink2); border-radius: 11px; font: 600 0.875rem/1 'Source Serif 4', Georgia, serif; white-space: nowrap">Offline</span></sc-raw-td><sc-raw-td>0</sc-raw-td><sc-raw-td>–</sc-raw-td><sc-raw-td>–</sc-raw-td><sc-raw-td>–</sc-raw-td><sc-raw-td>–</sc-raw-td><sc-raw-td><span style="color: var(--ink2)">Unknown</span></sc-raw-td><sc-raw-td>–</sc-raw-td></sc-raw-tr>
+</sc-raw-tbody></sc-raw-table></div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start">
+        <section style="display: flex; flex-direction: column; gap: 14px; padding: 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; border: 1px solid var(--acc)">
+          <div style="display: flex; flex-direction: column; gap: 4px"><span style="font: 400 0.875rem/1.4 'Source Serif 4', Georgia, serif; color: var(--ink2)">Selected route</span><h2 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Omnigent · qwen-coder · MacBook</h2></div>
+          <dl style="margin: 0; display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 10px 16px; font: 400 1rem/1.5 'Source Serif 4', Georgia, serif"><dt style="color: var(--ink2)">Last error</dt><dd style="margin: 0">22:12 · Unknown code fallback check failed on T-07</dd><dt style="color: var(--ink2)">Trace detail</dt><dd style="margin: 0">Partial. No timing for tool calls.</dd><dt style="color: var(--ink2)">Controls</dt><dd style="margin: 0">Pause and guidance work. Stop is not supported.</dd><dt style="color: var(--ink2)">Restart recovery</dt><dd style="margin: 0">Passed 1 of 1 test</dd><dt style="color: var(--ink2)">Cost</dt><dd style="margin: 0">Not reported by this runner. Kept as unknown.</dd><dt style="color: var(--ink2)">Suggestion</dt><dd style="margin: 0">Send UI tasks to Claude Code until this route passes twice in a row.</dd></dl>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" style="height: 30px; padding: 0 12px; background: var(--acc); color: var(--on-accent); border: 1px solid var(--acc); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Use as fallback only</button><button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Pause route</button><button type="button" style="height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Compare on T-07</button></div>
+        </section>
+        <div style="display: flex; flex-direction: column; gap: 16px">
+          <section style="display: flex; flex-direction: column; gap: 14px; padding: 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+            <h2 style="margin: 0; font: 600 1.25rem/1.3 'Fraunces', Georgia, serif">Hosts</h2>
+            <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font: 400 1rem/1.45 'Source Serif 4', Georgia, serif">
+              <li style="display: flex; align-items: center; gap: 10px"><span style="width: 8px; height: 8px; border-radius: 4px; background: var(--good)"></span><span style="flex: 1 1 auto">MacBook</span><span style="color: var(--ink2)">1 running · online</span></li>
+              <li style="display: flex; align-items: center; gap: 10px"><span style="width: 8px; height: 8px; border-radius: 4px; background: var(--good)"></span><span style="flex: 1 1 auto">Cloud workspace</span><span style="color: var(--ink2)">1 running · online</span></li>
+              <li style="display: flex; align-items: center; gap: 10px"><span style="width: 8px; height: 8px; box-sizing: border-box; border-radius: 4px; border: 1px solid var(--ink2)"></span><span style="flex: 1 1 auto">Home server</span><span style="color: var(--bad)">Offline since 21:02</span></li>
+            </ul>
+            <button type="button" style="align-self: flex-start; height: 30px; padding: 0 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line2); border-radius: 8px; font: 500 0.9375rem/1 'Source Serif 4', Georgia, serif; cursor: pointer">Retry home server</button>
+          </section>
+          <section style="display: flex; flex-direction: column; gap: 8px; padding: 20px; background: var(--muted); border-radius: 8px">
+            <h2 style="margin: 0; font: 600 1rem/1.3 'Fraunces', Georgia, serif">Read with care</h2>
+            <p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif; color: var(--ink2)">Routes ran different tasks, so these numbers are not a fair race. Compare routes on the same task with the same checks first.</p>
+            <p style="margin: 0; font: 400 0.9375rem/1.5 'Source Serif 4', Georgia, serif; color: var(--ink2)">T-07 Barcode scan ran on 2 routes. <a href="Review.dc.html">See that comparison</a>.</p>
+          </section>
+        </div>
+      </div>
+    <div class="inkbar" aria-hidden="true" style="position: absolute; right: 20px; bottom: 14px; display: flex; align-items: center; gap: 6px; isolation: isolate"><i></i><i></i><i></i><i></i><svg width="17" height="17" sc-camel-view-box="0 0 18 18" fill="none" stroke="var(--sheet-ink)" stroke-width="1" style="margin-left: 4px"><circle cx="9" cy="9" r="5"></circle><path d="M9 0v18M0 9h18"></path></svg></div></main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;reduce&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false},&quot;mat&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;green&quot;,&quot;black&quot;,&quot;blue&quot;,&quot;cream&quot;],&quot;default&quot;:&quot;green&quot;},&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1500}}">
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const mat = st.mat || this.props.mat || 'green';
+    const dark = mat === 'black';
+    const pick = {}, ring = {}, on = {};
+    ['green','black','blue','cream'].forEach((k) => { pick[k] = () => this.setState({ mat: k }); ring[k] = k === mat ? '2px solid rgb(var(--mis-rgb))' : 'none'; on[k] = k === mat; });
+    const toggleTheme = () => this.setState(dark ? { mat: st.lastLight || 'green' } : { mat: 'black', lastLight: mat });
+    const reduce = !!(st.reduce !== undefined ? st.reduce : this.props.reduce);
+    return { dark, toggleTheme, matClass: 'mat-' + mat, pick, ring, on, matName: mat, pickMat: (k) => this.setState({ mat: k }), reduce, toggleReduce: () => this.setState({ reduce: !reduce }), rx: reduce ? 'rx' : '' };
+  }
+}
+</script>
+
+
+</body></html>
