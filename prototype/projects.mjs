@@ -1,46 +1,28 @@
-const prefix = "agent-sdlc:project:";
-const brainstormPrefix = "agent-sdlc:brainstorm:";
+import { coordinatorRequest } from "./coordinator-api.mjs";
+import { readSketch } from "./sketch-state.mjs";
 
-function repositoryUrl(value) {
-  const url = value.trim();
-  if (!url) return "";
-  if (!URL.canParse(url)) throw new Error("Enter an HTTP or HTTPS repository URL.");
-  const parsed = new URL(url);
-  if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) {
-    throw new Error("Enter an HTTP or HTTPS repository URL without credentials.");
+const endpoint = "/api/projects";
+const prefix = "agent-sdlc:project:";
+const importedPrefix = "agent-sdlc:imported:";
+
+function webAddress(value, message) {
+  const url = URL.canParse(value.trim()) ? new URL(value.trim()) : null;
+  if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    throw new Error(message);
   }
-  return parsed.href;
+  return url.href;
 }
 
-export function createProject(storage, { name, repository = "" }, makeId = () => crypto.randomUUID()) {
+export function newProject({ name, repository = "" }, makeId = () => crypto.randomUUID()) {
   const title = name.trim();
   if (!title || title.length > 120) throw new Error("Enter a project name up to 120 characters.");
-  const project = { id: makeId(), name: title, repository: repositoryUrl(repository) };
-  const key = prefix + project.id;
-  if (storage.getItem(key) !== null) throw new Error("Could not create a unique project. Try again.");
-  storage.setItem(key, JSON.stringify(project));
-  return project;
+  return {
+    id: makeId(), name: title,
+    repository: repository.trim() && webAddress(repository, "Enter an HTTP or HTTPS repository URL without credentials."),
+  };
 }
 
-export function readProject(storage, id) {
-  const stored = storage.getItem(prefix + id);
-  if (stored === null) return null;
-  const project = JSON.parse(stored);
-  if (project?.id !== id || typeof project.name !== "string" || typeof project.repository !== "string") {
-    throw new Error("Saved project data could not be read.");
-  }
-  return { id, name: project.name, repository: repositoryUrl(project.repository) };
-}
-
-export function listProjects(storage) {
-  const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index));
-  return keys.filter((key) => key?.startsWith(prefix))
-    .map((key) => readProject(storage, key.slice(prefix.length)))
-    .filter(Boolean)
-    .sort((first, second) => first.name.localeCompare(second.name));
-}
-
-function validateBrainstorm({ notes, sources }) {
+export function checkBrainstorm({ notes, sources }) {
   if (typeof notes !== "string" || !Array.isArray(sources)) {
     throw new Error("Saved brainstorm data could not be read.");
   }
@@ -51,31 +33,75 @@ function validateBrainstorm({ notes, sources }) {
       if (!name || name.length > 120) {
         throw new Error("Give each source a title of up to 120 characters.");
       }
-      const address = URL.canParse(url) ? new URL(url) : null;
-      if (!address || !["http:", "https:"].includes(address.protocol) || address.username || address.password) {
-        throw new Error("Enter an HTTP or HTTPS source URL without credentials.");
-      }
-      const group = topic.trim();
-      const supportedClaim = claim.trim();
-      if (group.length > 80 || supportedClaim.length > 240 || !["builder", "ai"].includes(origin)) {
+      const source = {
+        title: name, url: webAddress(url, "Enter an HTTP or HTTPS source URL without credentials."),
+        topic: topic.trim(), claim: claim.trim(), origin,
+      };
+      if (source.topic.length > 80 || source.claim.length > 240 || !["builder", "ai"].includes(origin)) {
         throw new Error("Check the source topic, claim, and origin.");
       }
-      return {
-        title: name, url: address.href,
-        ...(group && { topic: group }),
-        ...(supportedClaim && { claim: supportedClaim }),
-        ...(origin === "ai" && { origin }),
-      };
+      return source;
     }),
   };
 }
 
-export function readBrainstorm(storage, projectId) {
-  const stored = storage.getItem(brainstormPrefix + projectId);
-  return stored === null ? { notes: "", sources: [] } : validateBrainstorm(JSON.parse(stored));
+export async function listProjects() {
+  return (await coordinatorRequest(endpoint)).projects;
 }
 
-export function saveBrainstorm(storage, projectId, brainstorm) {
-  const saved = validateBrainstorm(brainstorm);
-  storage.setItem(brainstormPrefix + projectId, JSON.stringify(saved));
+export function loadProject(project) {
+  return coordinatorRequest(`${endpoint}?${new URLSearchParams({ project })}`);
+}
+
+export function saveProject(body) {
+  return coordinatorRequest(endpoint, body);
+}
+
+function documentKeys(id) {
+  return { brainstorm: `agent-sdlc:brainstorm:${id}`, sketch: `agent-sdlc:sketch:${id}` };
+}
+
+function browserIds(storage) {
+  return Array.from({ length: storage.length }, (_, index) => storage.key(index))
+    .filter(key => key?.startsWith(prefix)).map(key => key.slice(prefix.length));
+}
+
+// Older versions kept projects only in the browser. Each is copied once, and the
+// original stays until the builder removes it.
+export async function importBrowserProjects(storage, save = saveProject) {
+  const results = [];
+  for (const id of browserIds(storage)) {
+    let name = id;
+    try {
+      const project = JSON.parse(storage.getItem(prefix + id));
+      name = project.name;
+      const marker = storage.getItem(importedPrefix + id);
+      let kept = marker && JSON.parse(marker);
+      if (!kept) {
+        const keys = documentKeys(id);
+        const notes = storage.getItem(keys.brainstorm);
+        ({ kept } = await save({
+          action: "import",
+          project: { ...newProject(project), id },
+          brainstorm: notes && checkBrainstorm(JSON.parse(notes)),
+          sketch: storage.getItem(keys.sketch) && readSketch(storage, id),
+        }));
+        storage.setItem(importedPrefix + id, JSON.stringify(kept));
+      }
+      results.push({ id, name, kept });
+    } catch (failure) {
+      const unreadable = failure instanceof SyntaxError;
+      results.push({ id, name, error: unreadable ? "Its saved data could not be read." : failure.message });
+    }
+  }
+  return results;
+}
+
+export function removeImportedProjects(storage) {
+  for (const id of browserIds(storage)) {
+    if (storage.getItem(importedPrefix + id) === null) continue;
+    for (const key of [...Object.values(documentKeys(id)), importedPrefix + id, prefix + id]) {
+      storage.removeItem(key);
+    }
+  }
 }

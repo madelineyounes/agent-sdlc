@@ -260,6 +260,15 @@ CREATE TABLE integration_problems (
     FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
 )
 """,
+    """
+CREATE TABLE project_documents (
+    project_id TEXT NOT NULL REFERENCES projects (id),
+    kind TEXT NOT NULL CHECK (kind IN ('brainstorm', 'sketch')),
+    version INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    PRIMARY KEY (project_id, kind)
+)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -314,6 +323,12 @@ class RunLimits:
     quiet_minutes: float = 15
     dollars: float = 0
     retries: int = 0
+
+
+@dataclass(frozen=True)
+class Document:
+    version: int
+    content: dict
 
 
 @dataclass(frozen=True)
@@ -616,6 +631,78 @@ class Store:
                name = excluded.name, repository = excluded.repository""",
             (project.id, project.name, project.repository),
         )
+
+    def projects(self) -> tuple[Project, ...]:
+        with self._transaction() as db:
+            rows = db.execute("SELECT id, name, repository FROM projects")
+            projects = [Project(*row) for row in rows]
+        return tuple(sorted(projects, key=lambda project: project.name.casefold()))
+
+    def create_project(self, project: Project) -> None:
+        with self._transaction(write=True) as db:
+            if self._project(db, project.id):
+                raise ValueError("Could not create a unique project. Try again.")
+            self._save_project(db, project)
+
+    @staticmethod
+    def _project(db: sqlite3.Connection, project_id: str) -> Project | None:
+        row = db.execute(
+            "SELECT id, name, repository FROM projects WHERE id = ?", (project_id,)
+        ).fetchone()
+        return Project(*row) if row else None
+
+    def open_project(self, project_id: str) -> tuple[Project, dict[str, Document]]:
+        """Load a project with its notes and sketch."""
+        with self._transaction() as db:
+            project = self._project(db, project_id)
+            if project is None:
+                raise ValueError("This project could not be found.")
+            return project, self._documents(db, project_id)
+
+    @staticmethod
+    def _documents(db: sqlite3.Connection, project_id: str) -> dict[str, Document]:
+        rows = db.execute(
+            """SELECT kind, version, content FROM project_documents
+               WHERE project_id = ?""",
+            (project_id,),
+        )
+        return {
+            kind: Document(version, json.loads(text)) for kind, version, text in rows
+        }
+
+    def save_document(
+        self, project_id: str, kind: str, expected: int, content: dict
+    ) -> int:
+        """Save notes or a sketch unless someone else saved it first."""
+        with self._transaction(write=True) as db:
+            current = self._documents(db, project_id).get(kind)
+            if (current.version if current else 0) != expected:
+                raise StaleRevision(f"The {kind} changed. Reload it before saving.")
+            db.execute(
+                "INSERT OR REPLACE INTO project_documents VALUES (?, ?, ?, ?)",
+                (project_id, kind, expected + 1, json.dumps(content)),
+            )
+            return expected + 1
+
+    def import_project(
+        self, project: Project, documents: dict[str, dict]
+    ) -> tuple[str, ...]:
+        """Add a browser's project and name anything the store already had."""
+        with self._transaction(write=True) as db:
+            if self._project(db, project.id) is None:
+                self._save_project(db, project)
+            saved = self._documents(db, project.id)
+            for kind, content in documents.items():
+                if kind not in saved:
+                    db.execute(
+                        "INSERT INTO project_documents VALUES (?, ?, 1, ?)",
+                        (project.id, kind, json.dumps(content)),
+                    )
+            return tuple(
+                kind
+                for kind, content in documents.items()
+                if kind in saved and saved[kind].content != content
+            )
 
     def get_spec(self, project_id: str) -> SpecState:
         with self._transaction() as db:

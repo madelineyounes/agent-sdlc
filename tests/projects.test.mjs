@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  createProject, listProjects, readBrainstorm, readProject, saveBrainstorm,
+  checkBrainstorm, importBrowserProjects, newProject, removeImportedProjects,
 } from "../prototype/projects.mjs";
 
 class MemoryStorage {
@@ -12,81 +12,63 @@ class MemoryStorage {
   key(index) { return [...this.values.keys()][index] ?? null; }
   getItem(key) { return this.values.get(key) ?? null; }
   setItem(key, value) { this.values.set(key, value); }
+  removeItem(key) { this.values.delete(key); }
 }
 
-test("saved projects reopen independently, even when names match", () => {
+function browserWith(id, { notes, sketch, repository = "" } = {}) {
   const storage = new MemoryStorage();
   storage.setItem("another-app", "ignore this");
-  const first = createProject(storage, { name: " Notes ", repository: "https://example.com/team/notes" },
-    () => "first");
-  const second = createProject(storage, { name: "Notes" }, () => "second");
+  storage.setItem(`agent-sdlc:project:${id}`, JSON.stringify({ id, name: "Notes", repository }));
+  if (notes) storage.setItem(`agent-sdlc:brainstorm:${id}`, JSON.stringify({ notes, sources: [] }));
+  if (sketch) storage.setItem(`agent-sdlc:sketch:${id}`, JSON.stringify(sketch));
+  return storage;
+}
 
-  assert.deepEqual(readProject(storage, "first"), first);
-  assert.deepEqual(listProjects(storage), [
-    { id: "first", name: "Notes", repository: "https://example.com/team/notes" },
-    { id: "second", name: "Notes", repository: "" },
-  ]);
-  assert.equal(second.id, "second");
-  assert.equal(readProject(storage, "unknown"), null);
-});
-
-test("invalid names and unsafe repository links leave saved projects unchanged", () => {
-  const storage = new MemoryStorage();
-  assert.throws(() => createProject(storage, { name: "   " }), /project name/i);
+test("a new project needs a name and a safe repository link", () => {
+  assert.deepEqual(newProject({ name: " Notes ", repository: "https://example.com/team/notes" }, () => "first"),
+    { id: "first", name: "Notes", repository: "https://example.com/team/notes" });
+  assert.throws(() => newProject({ name: "   " }), /project name/i);
   for (const repository of ["javascript:alert(1)", "not a URL", "https://user:secret@example.com"]) {
-    assert.throws(() => createProject(storage, { name: "Project", repository }), /repository URL/i);
+    assert.throws(() => newProject({ name: "Project", repository }), /repository URL/i);
   }
-  assert.deepEqual(listProjects(storage), []);
 });
 
-test("write failures are reported without creating a project", () => {
-  const storage = new MemoryStorage();
-  storage.setItem = () => { throw new Error("storage unavailable"); };
-  assert.throws(() => createProject(storage, { name: "Draft" }, () => "draft"), /storage unavailable/);
-  assert.deepEqual(listProjects(storage), []);
-});
-
-test("brainstorm edits and source removals persist for only the selected project", () => {
-  const storage = new MemoryStorage();
-  const first = createProject(storage, { name: "Notes" }, () => "first");
-  const second = createProject(storage, { name: "Notes" }, () => "second");
-  const brainstorm = { notes: "Initial idea", sources: [{ title: " Reference ", url: "https://example.com" }] };
-  saveBrainstorm(storage, first.id, brainstorm);
-  saveBrainstorm(storage, second.id, { notes: "Other idea", sources: [] });
-
-  assert.deepEqual(readBrainstorm(storage, first.id), {
-    notes: "Initial idea", sources: [{ title: "Reference", url: "https://example.com/" }],
-  });
-  saveBrainstorm(storage, first.id, { notes: "Revised idea", sources: [] });
-  assert.deepEqual(readBrainstorm(storage, first.id), { notes: "Revised idea", sources: [] });
-  assert.deepEqual(readBrainstorm(storage, second.id), { notes: "Other idea", sources: [] });
-  assert.deepEqual(listProjects(storage), [first, second]);
-});
-
-test("a rejected source leaves the last saved brainstorm intact", () => {
-  const storage = new MemoryStorage();
-  const initial = { notes: "", sources: [] };
-  assert.deepEqual(readBrainstorm(storage, "first"), initial);
-  saveBrainstorm(storage, "first", initial);
-  assert.throws(() => saveBrainstorm(storage, "first", {
-    notes: "Draft", sources: [{ title: "Unsafe link", url: "javascript:alert(1)" }],
-  }), /source URL/i);
-  assert.throws(() => saveBrainstorm(storage, "first", {
-    notes: "Draft", sources: [{ title: " ", url: "https://example.com" }],
-  }), /source a title/i);
-  assert.deepEqual(readBrainstorm(storage, "first"), initial);
-});
-
-test("research topics, claims, and origin persist per project", () => {
-  const storage = new MemoryStorage();
+test("sources are trimmed and unsafe or untitled ones are refused", () => {
   const source = {
-    title: "Project navigation", url: "https://example.com/related",
-    topic: " Navigation ", claim: " Reopening uses the project URL. ", origin: "ai",
+    title: " Navigation ", url: "https://example.com", topic: " Home ", claim: " Uses the URL. ", origin: "ai",
   };
-  saveBrainstorm(storage, "first", { notes: "Builder notes", sources: [source] });
-  assert.deepEqual(readBrainstorm(storage, "first"), {
-    notes: "Builder notes",
-    sources: [{ ...source, topic: "Navigation", claim: "Reopening uses the project URL." }],
+  assert.deepEqual(checkBrainstorm({ notes: " Keep ", sources: [source] }), {
+    notes: " Keep ",
+    sources: [{ title: "Navigation", url: "https://example.com/", topic: "Home", claim: "Uses the URL.", origin: "ai" }],
   });
-  assert.deepEqual(readBrainstorm(storage, "second"), { notes: "", sources: [] });
+  const refused = { "source URL": { url: "javascript:alert(1)" }, "source a title": { title: " " }, origin: { origin: "x" } };
+  for (const [message, change] of Object.entries(refused)) {
+    assert.throws(() => checkBrainstorm({ notes: "", sources: [{ ...source, ...change }] }), new RegExp(message, "i"));
+  }
+});
+
+test("browser projects are copied once and removed only when asked", async () => {
+  const sketch = { nodes: [], edges: [], undo: null };
+  const storage = browserWith("first", { notes: "Idea", sketch });
+  const sent = [];
+  const save = async body => { sent.push(body); return { kept: ["sketch"] }; };
+  const expected = [{ id: "first", name: "Notes", kept: ["sketch"] }];
+  assert.deepEqual(await importBrowserProjects(storage, save), expected);
+  assert.deepEqual(await importBrowserProjects(storage, save), expected);
+  assert.deepEqual(sent, [{
+    action: "import", project: { id: "first", name: "Notes", repository: "" },
+    brainstorm: { notes: "Idea", sources: [] }, sketch,
+  }]);
+  assert.ok(storage.getItem("agent-sdlc:brainstorm:first"));
+  removeImportedProjects(storage);
+  assert.deepEqual([...storage.values.keys()], ["another-app"]);
+});
+
+test("a project that could not be copied stays in the browser", async () => {
+  const storage = browserWith("first", { notes: "Idea" });
+  const before = new Map(storage.values);
+  const [result] = await importBrowserProjects(storage, async () => { throw new Error("Store unavailable."); });
+  assert.equal(result.error, "Store unavailable.");
+  removeImportedProjects(storage);
+  assert.deepEqual(storage.values, before);
 });

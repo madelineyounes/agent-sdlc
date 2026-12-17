@@ -1,6 +1,6 @@
 import { coordinatorRequest } from "./coordinator-api.mjs";
-import { readBrainstorm } from "./projects.mjs";
-import { addSketchNodes, previewSketchLayout, readSketch, saveSketch, sketchPosition, undoSketchLayout } from "./sketch-state.mjs";
+import { loadProject, saveProject } from "./projects.mjs";
+import { addSketchNodes, emptySketch, previewSketchLayout, sketchPosition, undoSketchLayout } from "./sketch-state.mjs";
 
 const svgNamespace = "http://www.w3.org/2000/svg";
 const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -18,7 +18,7 @@ function drawConnections(svg, nodes, edges) {
   }));
 }
 
-export function openSketch(project) {
+export function openSketch(project, saved = { version: 0, content: emptySketch }) {
   const find = id => document.querySelector(`#sketch-${id}`);
   const add = find("add");
   const canvas = find("canvas");
@@ -30,20 +30,12 @@ export function openSketch(project) {
   const previewActions = find("preview");
   const status = find("status");
   const error = find("error");
-  let sketch;
+  let sketch = saved.content;
+  let saving = false;
   let preview;
   let selected;
   let asking = false;
   const buttons = new Map();
-
-  try {
-    sketch = readSketch(window.localStorage, project);
-  } catch {
-    add.inert = true;
-    cleanup.inert = true;
-    error.textContent = "The saved sketch could not be opened.";
-    return;
-  }
 
   function select(id) {
     selected = id;
@@ -150,21 +142,35 @@ export function openSketch(project) {
     buttons.get(focus)?.focus();
   }
 
-  function commit(next, focus) {
-    error.textContent = "";
+  // Show each change at once and save one at a time, so quick moves all count.
+  async function save() {
+    if (saving) return;
+    saving = true;
     try {
-      const persisted = readSketch(window.localStorage, project);
-      if (JSON.stringify(persisted) !== JSON.stringify(sketch)) {
-        throw new Error("This sketch changed in another tab. Reload to continue.");
+      while (sketch !== saved.content) {
+        const content = sketch;
+        const { version } = await saveProject({ action: "sketch", project, version: saved.version, content });
+        saved = { version, content };
       }
-      saveSketch(window.localStorage, project, next);
-      sketch = next;
-      preview = undefined;
       status.textContent = "Sketch saved.";
     } catch (failure) {
-      error.textContent = failure.message;
+      sketch = saved.content;
+      status.textContent = "";
+      error.textContent = `Your last change was not saved. ${failure.message}`;
+      preview = undefined;
+      render();
+    } finally {
+      saving = false;
     }
+  }
+
+  function commit(next, focus) {
+    error.textContent = "";
+    status.textContent = "Saving sketch.";
+    sketch = next;
+    preview = undefined;
     render(focus);
+    save();
   }
 
   function addItems(items) {
@@ -184,9 +190,9 @@ export function openSketch(project) {
       addItems([{ kind, text: button.textContent.slice(4) }]);
     });
   }
-  find("import").addEventListener("click", () => {
+  find("import").addEventListener("click", async () => {
     try {
-      const { notes } = readBrainstorm(window.localStorage, project);
+      const notes = (await loadProject(project)).brainstorm?.content.notes ?? "";
       const items = notes.split(/\r?\n/).filter(line => line.trim()).map(text => ({ kind: "note", text }));
       if (items.length) addItems(items);
       else status.textContent = "Save brainstorm notes before adding them.";
