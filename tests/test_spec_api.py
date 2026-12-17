@@ -23,6 +23,7 @@ SOURCE = {
     "topic": "Navigation",
     "claim": "Saved projects need a stable URL.",
     "origin": "ai",
+    "library": "",
 }
 
 DETAILS = {"goal": "", "criteria": [], "checks": []}

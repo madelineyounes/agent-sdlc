@@ -28,14 +28,15 @@ export function checkBrainstorm({ notes, sources }) {
   }
   return {
     notes,
-    sources: sources.map(({ title, url, topic = "", claim = "", origin = "builder" }) => {
+    sources: sources.map(({ title, url, topic = "", claim = "", origin = "builder", library = "" }) => {
       const name = title.trim();
       if (!name || name.length > 120) {
         throw new Error("Give each source a title of up to 120 characters.");
       }
       const source = {
-        title: name, url: webAddress(url, "Enter an HTTP or HTTPS source URL without credentials."),
-        topic: topic.trim(), claim: claim.trim(), origin,
+        title: name,
+        url: library && !url.trim() ? "" : webAddress(url, "Enter an HTTP or HTTPS source URL without credentials."),
+        topic: topic.trim(), claim: claim.trim(), origin, library,
       };
       if (source.topic.length > 80 || source.claim.length > 240 || !["builder", "ai"].includes(origin)) {
         throw new Error("Check the source topic, claim, and origin.");

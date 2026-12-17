@@ -5,7 +5,7 @@ import re
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing, contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -269,6 +269,19 @@ CREATE TABLE project_documents (
     PRIMARY KEY (project_id, kind)
 )
 """,
+    """
+CREATE TABLE library_items (
+    id TEXT PRIMARY KEY NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    url TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    added_by TEXT NOT NULL CHECK (added_by IN ('builder', 'arachne')),
+    reason TEXT NOT NULL,
+    origin TEXT NOT NULL UNIQUE,
+    state TEXT NOT NULL CHECK (state IN ('saved', 'declined'))
+)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -323,6 +336,25 @@ class RunLimits:
     quiet_minutes: float = 15
     dollars: float = 0
     retries: int = 0
+
+
+LIBRARY_KINDS = ("tool", "library", "api", "pattern", "check", "prompt", "reference")
+
+
+@dataclass(frozen=True)
+class LibraryItem:
+    """Something worth reusing. A proposal has no ID until the builder saves it."""
+
+    kind: str
+    title: str
+    url: str
+    detail: str
+    added_by: str = "builder"
+    reason: str = ""
+    # What the item is, so the same link or command is not offered twice.
+    origin: str = ""
+    id: str = ""
+    projects: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -437,6 +469,8 @@ class Source:
     topic: str = ""
     claim: str = ""
     origin: str = "builder"
+    # The Library item this came from, so the copy stays linked to it.
+    library: str = ""
 
 
 @dataclass(frozen=True)
@@ -706,6 +740,106 @@ class Store:
                 for kind, content in documents.items()
                 if kind in saved and saved[kind].content != content
             )
+
+    def library(self) -> tuple[tuple[LibraryItem, ...], tuple[LibraryItem, ...]]:
+        """List saved items, then what Arachne proposes from approved work."""
+        with self._transaction() as db:
+            return self._library_items(db), self._library_proposals(db)
+
+    @staticmethod
+    def _library_items(db: sqlite3.Connection) -> tuple[LibraryItem, ...]:
+        used: dict[str, set[str]] = {}
+        # A project uses an item when its notes or any spec revision include it.
+        for name, text in db.execute(
+            """SELECT name, sources FROM spec_revisions
+                   JOIN projects ON projects.id = project_id
+               UNION ALL
+               SELECT name, json_extract(content, '$.sources') FROM project_documents
+                   JOIN projects ON projects.id = project_id
+               WHERE kind = 'brainstorm'"""
+        ):
+            for source in json.loads(text):
+                used.setdefault(source.get("library", ""), set()).add(name)
+        rows = db.execute(
+            """SELECT kind, title, url, detail, added_by, reason, origin, id
+               FROM library_items WHERE state = 'saved' ORDER BY title, id"""
+        )
+        return tuple(
+            LibraryItem(*row, projects=tuple(sorted(used.get(row[-1], ()))))
+            for row in rows
+        )
+
+    def _library_proposals(self, db: sqlite3.Connection) -> tuple[LibraryItem, ...]:
+        """Propose cited sources and passing checks, each with where it came from."""
+        found: dict[str, LibraryItem] = {}
+
+        def propose(kind: str, title: str, url: str, detail: str, reason: str) -> None:
+            origin = url or detail
+            item = LibraryItem(kind, title, url, detail, "arachne", reason, origin)
+            found.setdefault(origin, item)
+
+        for key, name in db.execute("SELECT id, name FROM projects").fetchall():
+            approved = self._get_spec(db, key).approved
+            for source in approved.sources if approved else ():
+                if not source.library:
+                    why = f"Cited in the approved spec for {name}, revision "
+                    why += str(approved.number)
+                    propose("reference", source.title, source.url, source.claim, why)
+        for check, command, task, name in db.execute(
+            """SELECT check_results.name, command, tasks.title, projects.name
+               FROM candidates
+                   JOIN check_results USING (project_id, task_id, commit_id)
+                   JOIN tasks ON tasks.project_id = candidates.project_id
+                       AND tasks.id = task_id
+                   JOIN projects ON projects.id = candidates.project_id
+               WHERE status = 'passed' AND command <> ''
+               ORDER BY check_results.rowid"""
+        ):
+            why = f"Passed on the approved commit for {task} in {name}"
+            propose("check", check, "", command, why)
+        for (origin,) in db.execute("SELECT origin FROM library_items"):
+            found.pop(origin, None)
+        return tuple(found.values())
+
+    @staticmethod
+    def _add_library_item(
+        db: sqlite3.Connection, item: LibraryItem, state: str = "saved"
+    ) -> None:
+        db.execute(
+            "INSERT INTO library_items VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                str(uuid4()),
+                item.kind,
+                item.title,
+                item.url,
+                item.detail,
+                item.added_by,
+                item.reason,
+                item.origin,
+                state,
+            ),
+        )
+
+    def save_library_item(self, item: LibraryItem) -> None:
+        """Save something the builder added, unless it is already there."""
+        origin = item.url or item.detail
+        with self._transaction(write=True) as db:
+            row = db.execute(
+                "SELECT state FROM library_items WHERE origin = ?", (origin,)
+            ).fetchone()
+            if row == ("saved",):
+                raise ValueError("The Library already has this.")
+            db.execute("DELETE FROM library_items WHERE origin = ?", (origin,))
+            self._add_library_item(db, replace(item, origin=origin))
+
+    def decide_library_proposal(self, origin: str, save: bool) -> None:
+        """Save or turn down something Arachne proposed."""
+        with self._transaction(write=True) as db:
+            for item in self._library_proposals(db):
+                if item.origin == origin:
+                    self._add_library_item(db, item, "saved" if save else "declined")
+                    return
+            raise StaleRevision("This proposal is no longer open. Reload the Library.")
 
     def get_spec(self, project_id: str) -> SpecState:
         with self._transaction() as db:

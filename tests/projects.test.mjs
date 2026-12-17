@@ -39,9 +39,11 @@ test("sources are trimmed and unsafe or untitled ones are refused", () => {
   };
   assert.deepEqual(checkBrainstorm({ notes: " Keep ", sources: [source] }), {
     notes: " Keep ",
-    sources: [{ title: "Navigation", url: "https://example.com/", topic: "Home", claim: "Uses the URL.", origin: "ai" }],
+    sources: [{ title: "Navigation", url: "https://example.com/", topic: "Home", claim: "Uses the URL.", origin: "ai", library: "" }],
   });
-  const refused = { "source URL": { url: "javascript:alert(1)" }, "source a title": { title: " " }, origin: { origin: "x" } };
+  const linked = { title: "Dates", url: "", library: "item" };
+  assert.equal(checkBrainstorm({ notes: "", sources: [linked] }).sources[0].url, "");
+  const refused = { "source URL": { url: "javascript:alert(1)", library: "item" }, "source a title": { title: " " }, origin: { origin: "x" } };
   for (const [message, change] of Object.entries(refused)) {
     assert.throws(() => checkBrainstorm({ notes: "", sources: [{ ...source, ...change }] }), new RegExp(message, "i"));
   }

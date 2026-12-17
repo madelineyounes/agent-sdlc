@@ -12,6 +12,7 @@
   <body>
     <header class="topbar">
       <a class="brand" href="./"><img class="brand-mark" src="arachne-mark.png" alt="" width="256" height="111">Arachne</a>
+      <a class="repo-link" href="library.html">Library</a>
       <a class="repo-link" href="board.html">Open board demo</a>
     </header>
     <main>
@@ -79,6 +80,8 @@
             <select id="research-topic-filter"></select>
             <div id="brainstorm-sources"></div>
             <button class="secondary" id="add-source" type="button">Add source</button>
+            <label for="insert-library">Insert from Library</label>
+            <select id="insert-library" disabled></select>
             <button class="primary" type="submit">Save brainstorm</button>
             <p class="result" id="brainstorm-status" role="status"></p>
             <p class="form-error" id="brainstorm-error" role="alert"></p>
@@ -96,6 +99,7 @@
                   <option value="ai">AI-suggested reference</option>
                 </select>
               </label>
+              <input name="source-library" type="hidden">
               <button class="secondary" type="button">Remove source</button>
             </fieldset>
           </template>
@@ -221,6 +225,8 @@
             <label for="task-checks">Required checks</label>
             <textarea id="task-checks" name="checks" rows="3" aria-describedby="task-checks-help"></textarea>
             <p id="task-checks-help" class="muted">One per line, as <code>Name: command</code>. Enter only a name for a review by a person.</p>
+            <label for="task-library-checks">Add a check from the Library</label>
+            <select id="task-library-checks" disabled></select>
             <label for="task-tag">Tag</label>
             <div class="task-tag-entry">
               <input id="task-tag" name="tag" type="text" maxlength="40" list="task-known-tags">
