@@ -20,6 +20,9 @@ class VerificationTests(unittest.TestCase):
         self.repository = self.root / "source"
         self.repository.mkdir()
         self.git("init")
+        # Approving makes a merge commit, which needs an author.
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "user.name", "Test")
         self.write("test_kept.py", "")
         self.write("test_fix.py", "import app; assert app.value == 2")
         self.starting = self.commit("app.py", "value = 1")
@@ -179,6 +182,7 @@ class VerificationTests(unittest.TestCase):
                 env={**os.environ, "PYTHONUTF8": "1"},
             )
 
+        self.store.save_checkout("p", str(self.repository))
         paths = ("--repository", str(self.repository), "--worktree-root")
         checks = (*paths, str(self.root / "checks"))
         self.assertEqual(run("tasks").stdout.split(), ["t", "Build"])

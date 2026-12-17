@@ -24,7 +24,8 @@ from coordinator.store import (
     Store,
     spec_criteria,
 )
-from coordinator.worktrees import allocate_worktree, git
+from coordinator.verification import integration_commit
+from coordinator.worktrees import allocate_worktree, contains, git
 
 
 def allowed_checkout(value: str, root: Path) -> str:
@@ -134,7 +135,8 @@ class Attempts:
         if continues:
             worktree, starting = Path(continues.worktree), continues.starting_commit
         else:
-            worktree, starting = root / str(key), git(repository, "rev-parse", "HEAD")
+            worktree = root / str(key)
+            starting = self._starting(project, revision, task_id, repository)
         attempt = Attempt(
             str(key),
             task_id,
@@ -176,6 +178,27 @@ class Attempts:
         thread = Thread(target=self._run, args=args, daemon=True)
         self.live[thread] = None
         thread.start()
+
+    def _starting(self, project: str, revision: int, key: str, repository: Path) -> str:
+        """Start from the combined commit when a task builds on approved work."""
+        tasks = {task.id: task for task in self.store.board_tasks(project, revision)}
+        task = tasks.get(key)
+        approved = self.store.approved_commits(project)
+        needed = [
+            tasks[name]
+            for name in (task.prerequisites if task else ())
+            if name in approved and tasks[name].done_by == "evidence"
+        ]
+        # Work that did not combine is redone on top of what it clashed with.
+        if not needed and not (task and task.problem):
+            return git(repository, "rev-parse", "HEAD")
+        combined = integration_commit(repository, project)
+        for other in needed:
+            if not combined or not contains(repository, combined, approved[other.id]):
+                raise ValueError(f"Approve {other.title} again to combine its work.")
+        # shortcut: newer commits on the checkout's own branch are not included,
+        # merge them into the integration branch if projects start to need that.
+        return combined or git(repository, "rev-parse", "HEAD")
 
     def _answered(self, project: str, revision: int, key: str) -> Attempt | None:
         """Find the paused attempt whose answer this task has not used yet."""
