@@ -4,14 +4,14 @@ import argparse
 import os
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from coordinator.store import Store
 
 if TYPE_CHECKING:
-    from coordinator.runners import Runner, RunnerEvent, RunRequest
+    from coordinator.runners import Runner, RunnerEvent, RunRequest, Session
 
 
 def process_alive(pid: int) -> bool:
@@ -48,7 +48,13 @@ def process_alive(pid: int) -> bool:
 
 
 def run_in_slot(
-    store: Store, runner: Runner, request: RunRequest, role: str, poll: float = 1
+    store: Store,
+    runner: Runner,
+    request: RunRequest,
+    role: str,
+    *,
+    poll: float = 1,
+    started: Callable[[Session], None] | None = None,
 ) -> Iterator[RunnerEvent]:
     """Wait for an execution slot, run the attempt, and free the slot once it stops."""
     attempt = request.attempt
@@ -60,6 +66,8 @@ def run_in_slot(
         process = getattr(session, "process", None)
         if process is not None:
             store.record_runner(attempt, process.pid)
+        if started is not None:
+            started(session)
         yield from session.events()
     finally:
         if process is None or process.poll() is not None:

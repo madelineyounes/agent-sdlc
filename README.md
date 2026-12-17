@@ -56,6 +56,10 @@ To publish a new issue, give that token Issues write access to the target reposi
 
 Open a task or enter a new task title, then choose **Enhance**. The coordinator suggests existing tags and prerequisite tasks mentioned in the title. Review the preview and choose **Apply to draft** or **Decline**. Choose **Save task** to persist any applied changes.
 
+To run a task, enter the full path of a local Git checkout under **Run tasks**. It must be inside your home folder. For another place, start the server with `--checkouts` and that folder. Then choose a runner, and select **Start** on a ready card. Arachne saves the attempt, creates a worktree in a folder beside the checkout, and shows progress on the card. History survives a reload or restart. The scripted runner makes no changes, so use it to try the flow. Claude Code and Codex run as you, edit files in the worktree, and use your account. Stopping the coordinator with Ctrl+C also stops running attempts.
+
+A card moves to **In review** when its attempt succeeds, and to **Done** when you approve a verified commit. Marking it done yourself is recorded as your decision.
+
 Verify a commit from the command line. The project ID is in the workspace URL, and `tasks` lists task IDs. `run` checks out the exact commit, runs the task's approved checks, and saves the results. It also lists the test files that changed since the starting commit, so you can see whether a test was weakened. Record a check without a command with `review`. `approve` refuses a commit with a failed, missing, or unapproved check, and `launch` checks out the approved commit and prints the command that opens it.
 
 ```sh

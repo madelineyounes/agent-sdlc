@@ -174,6 +174,15 @@
           <label for="task-tag-filter">Filter by tag</label>
           <select id="task-tag-filter"></select>
           <p id="task-filter-status" class="muted" role="status"></p>
+          <form id="attempt-setup" aria-labelledby="attempt-setup-title">
+            <h3 id="attempt-setup-title">Run tasks</h3>
+            <label for="attempt-checkout">Local checkout</label>
+            <input id="attempt-checkout" name="path" maxlength="1000" required aria-describedby="attempt-checkout-help">
+            <p id="attempt-checkout-help" class="muted">Full path of the Git checkout on this computer. Each attempt starts from its latest commit in a separate worktree, so uncommitted changes are not included.</p>
+            <button class="secondary" type="submit">Save checkout</button>
+            <label for="attempt-runner">Runner</label>
+            <select id="attempt-runner" name="runner"></select>
+          </form>
           <section id="task-coverage" aria-labelledby="task-coverage-title" hidden>
             <h3 id="task-coverage-title">Criteria no task covers</h3>
             <ul></ul>

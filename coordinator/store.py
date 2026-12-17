@@ -7,9 +7,13 @@ from collections.abc import Callable
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from coordinator.github_links import GitHubLink
+
+if TYPE_CHECKING:
+    from coordinator.runners import RunnerEvent
 
 # Each entry upgrades PRAGMA user_version by one. Append new entries and never edit
 # a released one. Statements are split on ";", so keep it out of literals.
@@ -180,9 +184,35 @@ CREATE TABLE candidates (
     FOREIGN KEY (project_id, task_id) REFERENCES spec_tasks (project_id, task_id)
 )
 """,
+    """
+ALTER TABLE attempts ADD COLUMN runner TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN version TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN worktree TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN starting_commit TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN created_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN finished_at TEXT NOT NULL DEFAULT '';
+CREATE TABLE attempt_events (
+    position INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    message TEXT NOT NULL,
+    at TEXT NOT NULL,
+    FOREIGN KEY (project_id, attempt_id) REFERENCES attempts (project_id, id)
+);
+CREATE INDEX attempt_history ON attempt_events (project_id, attempt_id, position);
+CREATE TABLE checkouts (
+    project_id TEXT PRIMARY KEY NOT NULL REFERENCES projects (id),
+    path TEXT NOT NULL
+);
+ALTER TABLE tasks ADD COLUMN done_by TEXT NOT NULL DEFAULT '';
+UPDATE tasks SET done_by = 'builder' WHERE done = 1
+""",
 )
 
 MAX_EXECUTIONS = 8
+NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+RECENT_EVENTS = 20
 
 BLOCKERS = """
 SELECT 'task', prerequisite_id
@@ -230,6 +260,14 @@ class Attempt:
     task_id: str
     session_id: str
     status: str
+    runner: str = ""
+    version: str = ""
+    worktree: str = ""
+    starting_commit: str = ""
+    created_at: str = ""
+    finished_at: str = ""
+    # Kind, message, and time of the most recent events, oldest first.
+    events: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -324,6 +362,9 @@ class BoardTask:
     goal: str = ""
     criteria: tuple[str, ...] = ()
     checks: tuple[Check, ...] = ()
+    done_by: str = ""
+    attempts: tuple[Attempt, ...] = ()
+    state: str = "Ready"
 
 
 @dataclass(frozen=True)
@@ -394,6 +435,20 @@ def _number_criteria(text: str, history: list[str]) -> str:
             source = f"{mark}AC-{number}: {line}"
         lines.append(source)
     return "\n".join(lines)
+
+
+def _task_state(
+    done: bool, blockers: tuple[tuple[str, str], ...], attempts: tuple[Attempt, ...]
+) -> str:
+    """Derive a task's column from its newest attempt and its blockers."""
+    status = attempts[0].status if attempts else ""
+    if done:
+        return "Done"
+    if status in ("queued", "running"):
+        return "In progress"
+    if status == "succeeded":
+        return "In review"
+    return "Waiting" if blockers else "Ready"
 
 
 class StaleRevision(ValueError):
@@ -886,7 +941,7 @@ class Store:
             )
             if create:
                 db.execute(
-                    "INSERT INTO tasks VALUES (?, ?, ?, 0)",
+                    "INSERT INTO tasks (project_id, id, title) VALUES (?, ?, ?)",
                     (project_id, task.id, task.title),
                 )
                 db.execute(
@@ -914,8 +969,11 @@ class Store:
             )
             if task.done and self._blockers(db, project_id, task.id):
                 raise ValueError("Complete the prerequisites before marking it done.")
+            # Marking a task done by hand overrides what its evidence says.
             db.execute(
-                "UPDATE tasks SET title = ?, done = ? WHERE project_id = ? AND id = ?",
+                """UPDATE tasks SET title = ?1, done = ?2, done_by = CASE
+                       WHEN NOT ?2 THEN '' WHEN done THEN done_by ELSE 'builder' END
+                   WHERE project_id = ?3 AND id = ?4""",
                 (task.title, task.done, project_id, task.id),
             )
             return self._board_tasks(db, project_id, revision)
@@ -932,7 +990,7 @@ class Store:
     ) -> tuple[BoardTask, ...]:
         rows = db.execute(
             """SELECT tasks.id, title, tags, done, created_revision, needs_review,
-                   goal, criteria, checks
+                   goal, criteria, checks, done_by
                FROM spec_tasks JOIN tasks ON tasks.project_id = spec_tasks.project_id
                    AND tasks.id = spec_tasks.task_id
                WHERE spec_tasks.project_id = ? AND revision = ?
@@ -941,7 +999,9 @@ class Store:
         )
         results = []
         for row in rows:
-            key, title, tags, done, created, review, goal, criteria, checks = row
+            key, title, tags, done, created, review, goal, criteria, checks, by = row
+            blockers = self._blockers(db, project_id, key)
+            attempts = self._attempts(db, project_id, key)
             edges = db.execute(
                 """SELECT prerequisite_id FROM task_dependencies
                    WHERE project_id = ? AND task_id = ? ORDER BY prerequisite_id""",
@@ -954,7 +1014,7 @@ class Store:
                     tuple(json.loads(tags)),
                     tuple(prerequisite for (prerequisite,) in edges),
                     bool(done),
-                    self._blockers(db, project_id, key),
+                    blockers,
                     self._github_links(db, project_id, key),
                     self._issue_draft(db, project_id, key),
                     created,
@@ -962,6 +1022,9 @@ class Store:
                     goal,
                     tuple(json.loads(criteria)),
                     tuple(Check(**check) for check in json.loads(checks)),
+                    by,
+                    attempts,
+                    _task_state(bool(done), blockers, attempts),
                 )
             )
         return tuple(results)
@@ -992,7 +1055,8 @@ class Store:
     def complete_task(self, project_id: str, task_id: str) -> None:
         with self._transaction() as db:
             result = db.execute(
-                "UPDATE tasks SET done = 1 WHERE project_id = ? AND id = ?",
+                """UPDATE tasks SET done = 1, done_by = 'builder'
+                   WHERE project_id = ? AND id = ?""",
                 (project_id, task_id),
             )
             if result.rowcount == 0:
@@ -1031,7 +1095,8 @@ class Store:
     def save_attempt(self, project_id: str, attempt: Attempt) -> None:
         with self._transaction() as db:
             result = db.execute(
-                """INSERT INTO attempts VALUES (?, ?, ?, ?, ?)
+                """INSERT INTO attempts (project_id, id, task_id, session_id, status)
+                   VALUES (?, ?, ?, ?, ?)
                    ON CONFLICT (project_id, id) DO UPDATE SET
                    session_id = excluded.session_id, status = excluded.status
                    WHERE attempts.task_id = excluded.task_id""",
@@ -1045,6 +1110,108 @@ class Store:
             )
             if result.rowcount == 0:
                 raise ValueError("An attempt cannot move to a different task.")
+
+    def create_attempt(
+        self, project_id: str, revision: int, attempt: Attempt, owner_pid: int
+    ) -> tuple[BoardTask, SpecRevision]:
+        """Save an attempt and its place in the queue before anything launches."""
+        with self._transaction(write=True) as db:
+            self._require_approved_spec(db, project_id, revision)
+            tasks = self._board_tasks(db, project_id, revision)
+            task = next((task for task in tasks if task.id == attempt.task_id), None)
+            if task is None:
+                raise ValueError("Choose a task from this spec revision.")
+            if task.blockers:
+                raise ValueError(
+                    "Complete the prerequisites before starting this task."
+                )
+            if task.needs_review:
+                raise ValueError("Confirm this task against the new spec first.")
+            if task.state not in ("Ready", "In review"):
+                raise ValueError(f"This task is already {task.state.lower()}.")
+            db.execute(
+                f"""INSERT INTO attempts (project_id, id, task_id, session_id, status,
+                       runner, version, worktree, starting_commit, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
+                (
+                    project_id,
+                    attempt.id,
+                    attempt.task_id,
+                    attempt.session_id,
+                    attempt.status,
+                    attempt.runner,
+                    attempt.version,
+                    attempt.worktree,
+                    attempt.starting_commit,
+                ),
+            )
+            db.execute(
+                """INSERT INTO execution_slots (attempt_id, role, state, owner_pid)
+                   VALUES (?, 'worker', 'queued', ?)""",
+                (attempt.id, owner_pid),
+            )
+            spec = self._get_spec(db, project_id).approved
+            if spec is None:
+                raise StaleRevision("Reload the board for the latest approved spec.")
+            return task, spec
+
+    def record_event(self, project_id: str, event: RunnerEvent) -> None:
+        """Save one runner event and move its unfinished attempt along."""
+        working = event.kind in ("started", "progress")
+        status = "running" if working else event.kind
+        finished = "''" if working else NOW
+        with self._transaction(write=True) as db:
+            db.execute(
+                f"""INSERT INTO attempt_events
+                       (project_id, attempt_id, kind, message, at)
+                   VALUES (?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
+                (project_id, event.attempt, event.kind, event.message),
+            )
+            db.execute(
+                f"""UPDATE attempts SET status = ?, finished_at = {finished},
+                       session_id = COALESCE(?, session_id)
+                   WHERE project_id = ? AND id = ?
+                       AND status IN ('queued', 'running')""",  # nosec B608: Fixed text.
+                (status, event.native_session, project_id, event.attempt),
+            )
+
+    @staticmethod
+    def _attempts(
+        db: sqlite3.Connection, project_id: str, task_id: str
+    ) -> tuple[Attempt, ...]:
+        """List a task's attempts, newest first, with their recent events."""
+        rows = db.execute(
+            """SELECT id, task_id, session_id, status, runner, version, worktree,
+                   starting_commit, created_at, finished_at
+               FROM attempts WHERE project_id = ? AND task_id = ? ORDER BY rowid DESC""",
+            (project_id, task_id),
+        )
+        attempts = []
+        for row in rows:
+            events = db.execute(
+                """SELECT kind, message, at FROM attempt_events
+                   WHERE project_id = ? AND attempt_id = ?
+                   ORDER BY position DESC LIMIT ?""",
+                (project_id, row[0], RECENT_EVENTS),
+            )
+            attempts.append(Attempt(*row, tuple(events)[::-1]))
+        return tuple(attempts)
+
+    def save_checkout(self, project_id: str, path: str) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                """INSERT INTO checkouts VALUES (?, ?)
+                   ON CONFLICT (project_id) DO UPDATE SET path = excluded.path""",
+                (project_id, path),
+            )
+
+    def checkout(self, project_id: str) -> str:
+        """Return the local checkout that attempts start from, if one is set."""
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT path FROM checkouts WHERE project_id = ?", (project_id,)
+            ).fetchone()
+            return row[0] if row else ""
 
     def claim_slot(
         self, attempt: str, role: str, owner_pid: int, alive: Callable[[int], bool]
@@ -1098,8 +1265,8 @@ class Store:
     def _interrupt_attempt(db: sqlite3.Connection, attempt: str) -> None:
         """Mark an attempt whose process is gone. Nothing relaunches it."""
         db.execute(
-            """UPDATE attempts SET status = 'interrupted'
-               WHERE id = ? AND status IN ('queued', 'running')""",
+            f"""UPDATE attempts SET status = 'interrupted', finished_at = {NOW}
+               WHERE id = ? AND status IN ('queued', 'running')""",  # nosec B608: Fixed text.
             (attempt,),
         )
 
@@ -1319,6 +1486,11 @@ class Store:
             db.execute(
                 "INSERT OR REPLACE INTO candidates VALUES (?, ?, ?, ?)",
                 (project_id, task_id, commit, launch),
+            )
+            db.execute(
+                """UPDATE tasks SET done = 1, done_by = 'evidence'
+                   WHERE project_id = ? AND id = ?""",
+                (project_id, task_id),
             )
 
     def approved_candidate(self, project_id: str, task_id: str) -> Candidate:

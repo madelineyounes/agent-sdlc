@@ -114,6 +114,7 @@ class RunnerEvent:
 class Session(Protocol):
     def events(self) -> Iterator[RunnerEvent]: ...
     def stop(self) -> None: ...
+    def close(self) -> None: ...
 
 
 class Runner(Protocol):
@@ -136,6 +137,8 @@ class ScriptedSession:
 
     def stop(self) -> None:
         self.stopped = True
+
+    close = stop
 
 
 class ScriptedRunner:
@@ -226,6 +229,12 @@ class CliSession:
 
     def stop(self) -> None:
         raise ValueError("Stopping this live session has not been verified.")
+
+    def close(self) -> None:
+        """End the process because the coordinator is going away."""
+        if self.process.poll() is None:
+            self.stopped = True
+            self._terminate()
 
 
 def _launch(
@@ -405,6 +414,14 @@ class ClaudeCodeRunner:
         return ClaudeCodeSession(
             request.attempt, _launch(args, request, self.environment), info.stop
         )
+
+
+def local_runners() -> dict[str, Runner]:
+    return {
+        "scripted": ScriptedRunner(),
+        "claude": ClaudeCodeRunner(),
+        "codex": CodexRunner(),
+    }
 
 
 def main() -> int:

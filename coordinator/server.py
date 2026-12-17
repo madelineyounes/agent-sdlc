@@ -9,6 +9,7 @@ from socketserver import TCPServer
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
+from coordinator.attempts import Attempts, allowed_checkout
 from coordinator.github_links import (
     PUBLICATION_MARKER,
     PublishRejected,
@@ -18,7 +19,7 @@ from coordinator.github_links import (
     github_repository,
     sync_github_link,
 )
-from coordinator.runners import ClaudeCodeRunner, CodexRunner, ScriptedRunner
+from coordinator.runners import Runner, local_runners
 from coordinator.sketch_layout import ai_sketch_order
 from coordinator.slots import process_alive
 from coordinator.store import (
@@ -40,6 +41,7 @@ GITHUB_ROUTE = "/api/task-github-links"
 PUBLICATION_ROUTE = "/api/task-issue-publication"
 SKETCH_LAYOUT_ROUTE = "/api/sketch-layout"
 RUNNERS_ROUTE = "/api/runners"
+ATTEMPTS_ROUTE = "/api/attempts"
 
 
 def _project_id(value: str) -> str:
@@ -104,15 +106,27 @@ def _checks(values) -> tuple[Check, ...]:
     return checks
 
 
-class LocalServer(ThreadingHTTPServer):
+class CoordinatorServer(ThreadingHTTPServer):
+    attempts: Attempts
+
     def server_bind(self) -> None:
         # HTTPServer also looks up the host's name, which can stall startup on macOS.
         TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
+    def server_close(self) -> None:
+        super().server_close()
+        self.attempts.close()
 
-def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
+
+def create_server(
+    path: Path,
+    port: int = 8080,
+    runners: dict[str, Runner] | None = None,
+    checkouts: Path | None = None,
+) -> CoordinatorServer:
     store = Store(path)
+    attempts = Attempts(store, local_runners() if runners is None else runners)
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -141,8 +155,10 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 return
             route = urlsplit(self.path)
             if route.path == RUNNERS_ROUTE:
-                runners = (ScriptedRunner(), CodexRunner(), ClaudeCodeRunner())
-                descriptions = [asdict(runner.describe()) for runner in runners]
+                descriptions = [
+                    {"id": key, **asdict(runner.describe())}
+                    for key, runner in attempts.runners.items()
+                ]
                 self._json(HTTPStatus.OK, {"runners": descriptions})
                 return
             if route.path not in {SPEC_ROUTE, BOARD_ROUTE}:
@@ -155,6 +171,7 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                     self._json(HTTPStatus.OK, asdict(store.get_spec(project)))
                 else:
                     revision = _revision(int(query["revision"][0]))
+                    store.reconcile_slots(process_alive)
                     tasks = store.board_tasks(project, revision)
                     result = self._board(project, tasks)
                     self._json(HTTPStatus.OK, result)
@@ -171,7 +188,8 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 self.send_error(HTTPStatus.FORBIDDEN)
                 return
             routes = {SPEC_ROUTE, BOARD_ROUTE, ENHANCE_ROUTE, GITHUB_ROUTE}
-            if self.path not in routes | {PUBLICATION_ROUTE, SKETCH_LAYOUT_ROUTE}:
+            routes |= {PUBLICATION_ROUTE, SKETCH_LAYOUT_ROUTE, ATTEMPTS_ROUTE}
+            if self.path not in routes:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             try:
@@ -192,6 +210,8 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                         tasks = self._publication(body)
                     elif self.path == GITHUB_ROUTE:
                         tasks = self._sync_task_links(body)
+                    elif self.path == ATTEMPTS_ROUTE:
+                        tasks = self._attempt(body)
                     else:
                         tasks = self._write_task(body)
                     result = self._board(body["project"], tasks)
@@ -207,6 +227,7 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
         def _board(project: str, tasks: tuple[BoardTask, ...]) -> dict:
             approved = store.get_spec(project).approved
             return {
+                "checkout": store.checkout(project),
                 "criteria": spec_criteria(approved.criteria),
                 "tasks": [asdict(task) for task in tasks],
             }
@@ -233,6 +254,20 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
             if len({card["id"] for card in cards}) != len(cards):
                 raise ValueError("Sketch items must have different IDs.")
             return ai_sketch_order(cards)
+
+        def _attempt(self, body: dict) -> tuple[BoardTask, ...]:
+            project = _project_id(body["project"])
+            revision = _revision(body["revision"])
+            if body["action"] == "checkout":
+                path = _text(body["path"], limit=1_000)
+                root = checkouts or Path.home()
+                store.save_checkout(project, allowed_checkout(path, root))
+            elif body["action"] == "start":
+                task = _project_id(body["id"])
+                attempts.start(project, revision, task, _text(body["runner"], limit=40))
+            else:
+                raise ValueError("Choose checkout or start.")
+            return store.board_tasks(project, revision)
 
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:
             action = body.get("action")
@@ -363,16 +398,23 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 tuple(_source(source) for source in body["sources"]),
             )
 
-    return LocalServer(("127.0.0.1", port), Handler)
+    server = CoordinatorServer(("127.0.0.1", port), Handler)
+    server.attempts = attempts
+    return server
 
 
 def main():
     parser = argparse.ArgumentParser(description="Run the local Arachne prototype.")
     parser.add_argument("--db", type=Path, default=Path("agent-sdlc.sqlite3"))
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument(
+        "--checkouts",
+        type=Path,
+        help="Folder that holds your Git checkouts. Defaults to your home folder.",
+    )
     args = parser.parse_args()
     Store(args.db).reconcile_slots(process_alive)
-    with create_server(args.db, args.port) as server:
+    with create_server(args.db, args.port, checkouts=args.checkouts) as server:
         print(f"Open http://127.0.0.1:{server.server_port}/", flush=True)
         try:
             server.serve_forever()
