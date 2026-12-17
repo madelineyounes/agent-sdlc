@@ -10,8 +10,11 @@ from uuid import uuid4
 
 from coordinator.github_links import GitHubLink
 
-SCHEMA = """
-BEGIN;
+# Each entry upgrades PRAGMA user_version by one. Append new entries and never edit
+# a released one. Statements are split on ";", so keep it out of literals.
+# The first entry also adopts databases created before the schema was versioned.
+MIGRATIONS = (
+    """
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY NOT NULL,
     name TEXT NOT NULL,
@@ -106,8 +109,8 @@ CREATE TABLE IF NOT EXISTS issue_publications (
     PRIMARY KEY (project_id, task_id),
     FOREIGN KEY (project_id, task_id) REFERENCES spec_tasks (project_id, task_id)
 );
-COMMIT;
-"""
+""",
+)
 
 BLOCKERS = """
 SELECT 'task', prerequisite_id
@@ -226,11 +229,27 @@ class StaleRevision(ValueError):
     pass
 
 
+def _migrate(db: sqlite3.Connection) -> None:
+    db.isolation_level = None
+    db.execute("BEGIN IMMEDIATE")
+    (version,) = db.execute("PRAGMA user_version").fetchone()
+    if version > len(MIGRATIONS):
+        raise ValueError(
+            f"This database uses schema {version}. This version of Arachne supports"
+            f" up to {len(MIGRATIONS)}. Update Arachne or choose another --db file."
+        )
+    for migration in MIGRATIONS[version:]:
+        for statement in migration.split(";"):
+            db.execute(statement)
+    db.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
+    db.execute("COMMIT")
+
+
 class Store:
     def __init__(self, path: Path):
         self.path = path
         with closing(sqlite3.connect(path)) as db:
-            db.executescript(SCHEMA)
+            _migrate(db)
 
     @contextmanager
     def _transaction(self, *, write: bool = False):
