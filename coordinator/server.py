@@ -42,6 +42,7 @@ GITHUB_ROUTE = "/api/task-github-links"
 PUBLICATION_ROUTE = "/api/task-issue-publication"
 SKETCH_LAYOUT_ROUTE = "/api/sketch-layout"
 RUNNERS_ROUTE = "/api/runners"
+PROJECTS_ROUTE = "/api/projects"
 ATTEMPTS_ROUTE = "/api/attempts"
 
 
@@ -90,6 +91,58 @@ def _source(value: dict) -> Source:
         _text(value.get("claim", ""), limit=240, required=False),
         origin,
     )
+
+
+def _project(value: dict) -> Project:
+    return Project(
+        _project_id(value["id"]),
+        _text(value["name"], limit=120),
+        _url(value["repository"], optional=True),
+    )
+
+
+def _brainstorm(value: dict) -> dict:
+    notes, sources = value["notes"], value["sources"]
+    if not isinstance(notes, str) or len(notes) > 200_000:
+        raise ValueError("Keep the notes under 200,000 characters.")
+    if not isinstance(sources, list) or len(sources) > 200:
+        raise ValueError("Save up to 200 sources.")
+    return {"notes": notes, "sources": [asdict(_source(source)) for source in sources]}
+
+
+def _sketch(value: dict) -> dict:
+    def items(nodes: list) -> list[dict]:
+        if not isinstance(nodes, list) or len(nodes) > 60:
+            raise ValueError("The canvas can hold up to 60 items.")
+        saved = []
+        for node in nodes:
+            x, y, text = node["x"], node["y"], node["text"]
+            if node["kind"] not in ("note", "box", "ellipse"):
+                raise ValueError("Use a note, box, or ellipse.")
+            if type(x) is not int or type(y) is not int:
+                raise TypeError("Place sketch items at whole numbers.")
+            if not (0 <= x <= 440 and 0 <= y <= 12_000):
+                raise ValueError("Keep sketch items on the canvas.")
+            if not isinstance(text, str) or len(text) > 400:
+                raise ValueError("Use up to 400 characters for each item.")
+            key = _project_id(node["id"])
+            item = {"id": key, "kind": node["kind"], "text": text, "x": x, "y": y}
+            saved.append(item)
+        if len({item["id"] for item in saved}) != len(saved):
+            raise ValueError("Sketch items must have different IDs.")
+        return saved
+
+    nodes, undo = items(value["nodes"]), value.get("undo")
+    ids = {node["id"] for node in nodes}
+    if not isinstance(value["edges"], list) or len(value["edges"]) > 60 * 60:
+        raise ValueError("The sketch has too many connectors.")
+    edges = [{"from": edge["from"], "to": edge["to"]} for edge in value["edges"]]
+    if any(edge["from"] not in ids or edge["to"] not in ids for edge in edges):
+        raise ValueError("Connect items that are on the canvas.")
+    return {"nodes": nodes, "edges": edges, "undo": items(undo) if undo else None}
+
+
+DOCUMENTS = {"brainstorm": _brainstorm, "sketch": _sketch}
 
 
 def _checks(values) -> tuple[Check, ...]:
@@ -182,14 +235,22 @@ def create_server(
                 ]
                 self._json(HTTPStatus.OK, {"runners": descriptions})
                 return
-            if route.path not in {SPEC_ROUTE, BOARD_ROUTE}:
+            if route.path not in {SPEC_ROUTE, BOARD_ROUTE, PROJECTS_ROUTE}:
                 super().do_GET()
                 return
             try:
                 query = parse_qs(route.query)
+                if route.path == PROJECTS_ROUTE and not query:
+                    projects = [asdict(project) for project in store.projects()]
+                    self._json(HTTPStatus.OK, {"projects": projects})
+                    return
                 project = _project_id(query["project"][0])
                 if route.path == SPEC_ROUTE:
                     self._json(HTTPStatus.OK, asdict(store.get_spec(project)))
+                elif route.path == PROJECTS_ROUTE:
+                    found, documents = store.open_project(project)
+                    saved = {kind: asdict(value) for kind, value in documents.items()}
+                    self._json(HTTPStatus.OK, {"project": asdict(found), **saved})
                 else:
                     revision = _revision(int(query["revision"][0]))
                     store.reconcile_slots(process_alive)
@@ -210,6 +271,7 @@ def create_server(
                 return
             routes = {SPEC_ROUTE, BOARD_ROUTE, ENHANCE_ROUTE, GITHUB_ROUTE}
             routes |= {PUBLICATION_ROUTE, SKETCH_LAYOUT_ROUTE, ATTEMPTS_ROUTE}
+            routes.add(PROJECTS_ROUTE)
             if self.path not in routes:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
@@ -217,6 +279,8 @@ def create_server(
                 body = self._request_body()
                 if self.path == SPEC_ROUTE:
                     result = asdict(self._write_spec(body))
+                elif self.path == PROJECTS_ROUTE:
+                    result = self._write_project(body)
                 elif self.path == SKETCH_LAYOUT_ROUTE:
                     result = {"order": self._sketch_layout(body)}
                 elif self.path == ENHANCE_ROUTE:
@@ -257,8 +321,8 @@ def create_server(
         def _request_body(self) -> dict:
             size = int(self.headers.get("Content-Length", "0"))
             content_type = self.headers.get_content_type()
-            if content_type != "application/json" or not 0 < size <= 131_072:
-                raise ValueError("Send JSON up to 128 KiB.")
+            if content_type != "application/json" or not 0 < size <= 1_048_576:
+                raise ValueError("Send JSON up to 1 MiB.")
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict):
                 raise TypeError("Send a JSON object.")
@@ -418,6 +482,31 @@ def create_server(
                 checks=_checks(body["checks"]),
             )
 
+        @staticmethod
+        def _write_project(body: dict) -> dict:
+            action = body["action"]
+            if action == "create":
+                project = _project(body["project"])
+                store.create_project(project)
+                return {"project": asdict(project)}
+            if action == "import":
+                documents = {
+                    kind: check(body[kind])
+                    for kind, check in DOCUMENTS.items()
+                    if body.get(kind) is not None
+                }
+                kept = store.import_project(_project(body["project"]), documents)
+                return {"kept": kept}
+            if action not in DOCUMENTS:
+                raise ValueError("Choose create, import, brainstorm, or sketch.")
+            project, version = _project_id(body["project"]), body["version"]
+            if type(version) is not int or version < 0:
+                raise ValueError("Send the version you are changing.")
+            content = DOCUMENTS[action](body["content"])
+            store.open_project(project)
+            saved = store.save_document(project, action, version, content)
+            return {"version": saved, "content": content}
+
         def _write_spec(self, body: dict) -> SpecState:
             if body["action"] == "approve":
                 return store.approve_spec(
@@ -427,13 +516,8 @@ def create_server(
                 )
             if body["action"] != "save":
                 raise ValueError("Choose save or approve.")
-            project = body["project"]
             return store.save_spec(
-                Project(
-                    _project_id(project["id"]),
-                    _text(project["name"], limit=120),
-                    _url(project["repository"], optional=True),
-                ),
+                _project(body["project"]),
                 _revision(body["revision"], optional=True),
                 _text(body["journey"], limit=20_000, required=False),
                 _text(body["criteria"], limit=20_000, required=False),

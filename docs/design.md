@@ -22,7 +22,7 @@ An issue proposal shows the target repository, the problem, the smallest useful 
 
 ### Local pilot storage
 
-The coordinator stores the local pilot in a SQLite file. Register a browser project with its existing project ID, name, and repository link. The coordinator uses that ID to scope task dependencies, decision approvals, and attempts. Keep one write path through the coordinator.
+The coordinator stores the local pilot in a SQLite file. Projects, notes, sources, and sketches are saved there too. Notes and sketches carry a version, so an edit based on an older copy is refused. The coordinator uses that ID to scope task dependencies, decision approvals, and attempts. Keep one write path through the coordinator.
 
 Tasks, decisions, and attempts use separate tables. An approval references the decision that names the exact revision. Adding a task and its prerequisite edges commits in one transaction. On restart, load the project by ID, recover each attempt's session ID, and recheck its runner before dispatching work. A test closes and reopens the database and checks recovery, blockers, and the tasks an approval releases. [SQLite foreign keys](https://www.sqlite.org/foreignkeys.html)
 

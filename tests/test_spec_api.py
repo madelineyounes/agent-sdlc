@@ -383,6 +383,64 @@ class SpecTests(unittest.TestCase):
             status, board = self.request(client, body, "/api/attempts")
             self.assertEqual((status, board["limits"]), (200, limits))
 
+    def test_a_second_browser_sees_projects_and_cannot_overwrite_newer_work(self):
+        route = "/api/projects"
+        ids = [str(uuid4()) for _ in range(2)]
+        nodes = [
+            {"id": key, "kind": "box", "text": "Café", "x": 16, "y": 16} for key in ids
+        ]
+        sketch = {"nodes": nodes, "edges": [{"from": ids[0], "to": ids[1]}]}
+        notes = {"notes": "Idea\n", "sources": []}
+        project = PROJECT["id"]
+
+        def save(action, version, content):
+            body = {"action": action, "project": project, "version": version}
+            return self.request(client, {**body, "content": content}, route)
+
+        with self.client() as client:
+            self.assertEqual(save("brainstorm", 0, notes)[0], 400)
+            create = {"action": "create", "project": PROJECT}
+            self.assertEqual(self.request(client, create, route)[0], 200)
+            self.assertEqual(self.request(client, create, route)[0], 400)
+            self.assertEqual(save("brainstorm", 0, notes)[1]["version"], 1)
+            self.assertEqual(save("sketch", 0, sketch)[1]["version"], 1)
+            self.assertEqual(save("brainstorm", 1, {**notes, "notes": "B"})[0], 200)
+            self.assertEqual(save("brainstorm", 1, notes)[0], 409)
+            for change in (
+                {"nodes": nodes[:1]},
+                {"nodes": [nodes[0], nodes[0]]},
+                {"nodes": [{**nodes[0], "x": 9_999}, nodes[1]]},
+                {"nodes": [{**nodes[0], "text": "x" * 401}, nodes[1]]},
+                {"nodes": [{**nodes[0], "kind": "script"}, nodes[1]]},
+            ):
+                status = save("sketch", 1, {**sketch, **change})[0]
+                self.assertEqual(status, 400, change)
+        with self.client() as client:
+            client.request("GET", route)
+            listed = json.load(client.getresponse())
+            self.assertEqual(listed, {"projects": [PROJECT]})
+            status, found = self.request(client, None, route)
+            self.assertEqual((status, found["project"]), (200, PROJECT))
+            self.assertEqual(found["brainstorm"]["content"]["notes"], "B")
+            self.assertEqual(found["sketch"]["content"], {**sketch, "undo": None})
+
+    def test_importing_keeps_what_the_coordinator_already_has(self):
+        route = "/api/projects"
+        body = {"action": "import", "project": PROJECT, "sketch": None}
+        old = {"notes": "Old", "sources": []}
+        with self.client() as client:
+            self.request(client, self.draft())
+            result = self.request(client, {**body, "brainstorm": old}, route)
+            self.assertEqual(result, (200, {"kept": []}))
+            result = self.request(client, {**body, "brainstorm": old}, route)
+            self.assertEqual(result[1], {"kept": []})
+            newer = {**old, "notes": "Other"}
+            result = self.request(client, {**body, "brainstorm": newer}, route)
+            self.assertEqual(result[1], {"kept": ["brainstorm"]})
+            found = self.request(client, None, route)[1]
+            self.assertEqual(found["brainstorm"]["content"], old)
+            self.assertNotIn("sketch", found)
+
     def test_an_answer_needs_a_choice_and_a_reason(self):
         ids = {"project": PROJECT["id"], "revision": 1, "attempt": str(uuid4())}
         body = {"action": "answer", **ids, "answer": "Blue", "reason": "It fits."}

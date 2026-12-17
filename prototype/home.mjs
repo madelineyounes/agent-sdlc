@@ -1,4 +1,6 @@
-import { createProject, listProjects, readBrainstorm, readProject, saveBrainstorm } from "./projects.mjs";
+import {
+  checkBrainstorm, importBrowserProjects, listProjects, loadProject, newProject, removeImportedProjects, saveProject,
+} from "./projects.mjs";
 import { openSpec } from "./spec.mjs";
 import { openSketch } from "./sketch.mjs";
 
@@ -13,14 +15,20 @@ const addSource = document.querySelector("#add-source");
 const topicFilter = document.querySelector("#research-topic-filter");
 const brainstormError = document.querySelector("#brainstorm-error");
 const brainstormStatus = document.querySelector("#brainstorm-status");
+const imported = document.querySelector("#browser-projects");
+let brainstormVersion = 0;
+let shownProjects;
 
 function projectUrl(id) {
   return `?${new URLSearchParams({ project: id })}`;
 }
 
-function showProjects() {
+async function showProjects() {
   try {
-    const projects = listProjects(window.localStorage);
+    const projects = await listProjects();
+    // Replacing unchanged links could swallow the click that focused the window.
+    if (JSON.stringify(projects) === shownProjects) return;
+    shownProjects = JSON.stringify(projects);
     list.replaceChildren(...projects.map((project) => {
       const item = document.createElement("li");
       const link = document.createElement("a");
@@ -35,9 +43,31 @@ function showProjects() {
       return item;
     }));
     status.textContent = projects.length === 0 ? "No saved projects yet." : "";
-  } catch {
-    status.textContent = "Saved projects are unavailable in this browser.";
+  } catch (failure) {
+    status.textContent = failure.message;
   }
+}
+
+function importText({ name, kept, error }) {
+  if (error) return `${name} was not copied. ${error}`;
+  if (kept.length) return `${name} was copied, but the coordinator already had a different ${kept.join(" and ")} and kept its own.`;
+  return `${name} was copied.`;
+}
+
+async function importProjects() {
+  let results = [];
+  try {
+    results = await importBrowserProjects(window.localStorage);
+  } catch {
+    // A browser that blocks storage has no older projects to copy.
+  }
+  imported.hidden = !results.length;
+  imported.querySelector("ul").replaceChildren(...results.map(result => {
+    const item = document.createElement("li");
+    item.textContent = importText(result);
+    return item;
+  }));
+  imported.querySelector("button").hidden = results.every(({ error }) => error);
 }
 
 function filterSources() {
@@ -76,14 +106,10 @@ function appendSource({ title = "", url = "", topic = "", claim = "", origin = "
   return titleInput;
 }
 
-function openProject(id) {
+async function openProject(id) {
   if (id === null) return;
   try {
-    const project = readProject(window.localStorage, id);
-    if (project === null) {
-      status.textContent = "This project could not be found in this browser.";
-      return;
-    }
+    const { project, brainstorm: saved, sketch } = await loadProject(id);
     document.querySelector("#opened-project-name").textContent = project.name;
     const repository = document.querySelector("#opened-project-repository");
     if (project.repository) {
@@ -94,20 +120,13 @@ function openProject(id) {
     document.querySelector("#project-view").hidden = false;
     document.title = `${project.name} · Arachne`;
     openSpec(project);
-    openSketch(project.id);
-  } catch {
-    status.textContent = "This saved project could not be opened.";
-    return;
-  }
-
-  try {
-    const { notes, sources } = readBrainstorm(window.localStorage, id);
-    brainstorm.elements.notes.value = notes;
-    sources.forEach(appendSource);
+    openSketch(project.id, sketch);
+    brainstormVersion = saved?.version ?? 0;
+    brainstorm.elements.notes.value = saved?.content.notes ?? "";
+    for (const source of saved?.content.sources ?? []) appendSource(source);
     refreshTopics();
-  } catch {
-    brainstormError.textContent = "Saved brainstorm data could not be opened.";
-    for (const control of brainstorm.elements) control.disabled = true;
+  } catch (failure) {
+    status.textContent = failure.message;
   }
 }
 
@@ -122,7 +141,7 @@ sourceList.addEventListener("change", event => {
 brainstorm.addEventListener("input", () => {
   brainstormStatus.textContent = "";
 });
-brainstorm.addEventListener("submit", (event) => {
+brainstorm.addEventListener("submit", async (event) => {
   event.preventDefault();
   brainstormError.textContent = "";
   const fields = new FormData(brainstorm);
@@ -131,22 +150,28 @@ brainstorm.addEventListener("submit", (event) => {
       name, group.querySelector(`[name="source-${name}"]`).value,
     ]),
   ));
+  brainstorm.inert = true;
   try {
-    saveBrainstorm(window.localStorage, projectId, { notes: fields.get("notes"), sources });
+    const content = checkBrainstorm({ notes: fields.get("notes"), sources });
+    ({ version: brainstormVersion } = await saveProject(
+      { action: "brainstorm", project: projectId, version: brainstormVersion, content }));
     brainstormStatus.textContent = "Brainstorm saved.";
   } catch (failure) {
     topicFilter.value = "";
     filterSources();
     brainstormStatus.textContent = "";
     brainstormError.textContent = failure.message;
+  } finally {
+    brainstorm.inert = false;
+    event.submitter?.focus();
   }
 });
 
-form.addEventListener("submit", (event) => {
+form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const fields = Object.fromEntries(new FormData(form));
   try {
-    const project = createProject(window.localStorage, fields);
+    const { project } = await saveProject({ action: "create", project: newProject(fields) });
     window.location.assign(projectUrl(project.id));
   } catch (failure) {
     error.textContent = failure.message;
@@ -154,6 +179,11 @@ form.addEventListener("submit", (event) => {
   }
 });
 
-window.addEventListener("storage", showProjects);
-showProjects();
+imported.querySelector("button").addEventListener("click", () => {
+  removeImportedProjects(window.localStorage);
+  importProjects();
+});
+window.addEventListener("focus", showProjects);
+await importProjects();
+await showProjects();
 openProject(projectId);

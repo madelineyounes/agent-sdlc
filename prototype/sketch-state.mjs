@@ -7,9 +7,12 @@ export function sketchPosition(x, y) {
   return { x: Math.min(440, Math.max(8, Math.round(x))), y: Math.min(12_000, Math.max(8, Math.round(y))) };
 }
 
+export const emptySketch = { nodes: [], edges: [], undo: null };
+
+// Reads the copy that older versions kept in the browser.
 export function readSketch(storage, project) {
   const stored = storage.getItem(key(project));
-  if (stored === null) return { nodes: [], edges: [], undo: null };
+  if (stored === null) return emptySketch;
   const sketch = JSON.parse(stored);
   if (!Array.isArray(sketch?.nodes) || !Array.isArray(sketch.edges)) throw new Error("Invalid saved sketch.");
   const ids = new Set(sketch.nodes.map(node => node.id));
@@ -17,10 +20,6 @@ export function readSketch(storage, project) {
     throw new Error("Invalid saved sketch connections.");
   }
   return sketch;
-}
-
-export function saveSketch(storage, project, sketch) {
-  storage.setItem(key(project), JSON.stringify(sketch));
 }
 
 export function addSketchNodes(sketch, items, id = () => crypto.randomUUID()) {

@@ -19,7 +19,7 @@
         <header class="workstream project-intro">
           <div>
             <h1>What are we building?</h1>
-            <p class="muted">Start a project or reopen one saved in this browser.</p>
+            <p class="muted">Start a project or reopen a saved one.</p>
           </div>
         </header>
         <div class="workspace project-grid">
@@ -38,6 +38,12 @@
             <h2 id="saved-projects-title">Saved projects</h2>
             <p id="project-list-status" class="muted" role="status"></p>
             <ul class="project-list" id="project-list"></ul>
+            <section id="browser-projects" aria-labelledby="browser-projects-title" hidden>
+              <h3 id="browser-projects-title">Projects from this browser</h3>
+              <p class="muted">Projects are now saved by the coordinator. Check your copied projects, then remove the old browser copies.</p>
+              <ul></ul>
+              <button class="secondary" type="button">Remove browser copies</button>
+            </section>
           </section>
         </div>
         <figure class="project-art">

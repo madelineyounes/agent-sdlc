@@ -1,4 +1,4 @@
-import { readBrainstorm } from "./projects.mjs";
+import { loadProject } from "./projects.mjs";
 import { coordinatorRequest } from "./coordinator-api.mjs";
 import { setupTaskBoard } from "./task-board.mjs";
 
@@ -81,13 +81,13 @@ export async function openSpec(project) {
   draft.addEventListener("submit", async event => {
     event.preventDefault();
     try {
-      const { sources } = readBrainstorm(window.localStorage, project.id);
+      const { brainstorm } = await loadProject(project.id);
       await save({
         action: "save",
         project,
         journey: draft.elements.journey.value,
         criteria: draft.elements.criteria.value,
-        sources,
+        sources: brainstorm?.content.sources ?? [],
       });
     } catch (failure) {
       error.textContent = failure.message;
