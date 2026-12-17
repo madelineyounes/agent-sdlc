@@ -13,6 +13,17 @@ function matchesTag(task, tag) {
   return !tag || task.tags.some(value => value.toLowerCase() === tag);
 }
 
+export function parseChecks(text) {
+  return text.split("\n").map(line => line.trim()).filter(Boolean).map(line => {
+    const [name, ...command] = line.split(": ");
+    return { name, command: command.join(": ") };
+  });
+}
+
+export function formatChecks(checks) {
+  return checks.map(({ name, command }) => command ? `${name}: ${command}` : name).join("\n");
+}
+
 function element(tag, text, className) {
   const item = document.createElement(tag);
   if (text) item.textContent = text;
@@ -86,6 +97,8 @@ export function setupTaskBoard(project) {
   const graph = document.querySelector("#project-task-graph");
   const editor = document.querySelector("#task-editor");
   const choices = document.querySelector("#task-prerequisites");
+  const criteriaChoices = document.querySelector("#task-criteria");
+  const coverage = document.querySelector("#task-coverage");
   const newTask = document.querySelector("#new-task");
   const error = document.querySelector("#task-error");
   const filter = document.querySelector("#task-tag-filter");
@@ -102,6 +115,7 @@ export function setupTaskBoard(project) {
   const githubStatus = document.querySelector("#task-github-status");
   let revision;
   let tasks = [];
+  let criteria = {};
   let editing;
   let newId;
   let tags = [];
@@ -164,17 +178,25 @@ export function setupTaskBoard(project) {
       githubEditor.elements[kind].value = task?.github_links.find(link => link.kind === kind)?.url ?? "";
     }
     githubEditor.elements.issue.readOnly = ["pending", "published"].includes(task?.issue_draft?.state);
-    const options = tasks.filter(candidate => candidate.id !== editing).map(candidate => {
+    editor.elements.goal.value = task?.goal ?? "";
+    editor.elements.checks.value = formatChecks(task?.checks ?? []);
+    const option = (name, value, text, checked) => {
       const label = element("label", null, "task-option");
       const choice = document.createElement("input");
       choice.type = "checkbox";
-      choice.name = "prerequisite";
-      choice.value = candidate.id;
-      choice.checked = task?.prerequisites.includes(candidate.id) ?? false;
-      label.append(choice, candidate.title);
+      choice.name = name;
+      choice.value = value;
+      choice.checked = checked ?? false;
+      label.append(choice, text);
       return label;
-    });
-    choices.replaceChildren(...options);
+    };
+    const lines = Object.entries(criteria);
+    criteriaChoices.replaceChildren(...(lines.length ? lines.map(([key, line]) =>
+      option("criterion", key, `${key}: ${line}`, task?.criteria.includes(key))) : [
+      element("p", "Save and approve the spec again to number its criteria.", "muted"),
+    ]));
+    choices.replaceChildren(...tasks.filter(candidate => candidate.id !== editing).map(({ id, title }) =>
+      option("prerequisite", id, title, task?.prerequisites.includes(id))));
   }
 
   function taskDraft() {
@@ -187,6 +209,9 @@ export function setupTaskBoard(project) {
       title: input.get("title"),
       tags: pendingTag && !included ? [...tags, pendingTag] : tags,
       prerequisites: input.getAll("prerequisite"),
+      goal: input.get("goal"),
+      criteria: input.getAll("criterion"),
+      checks: parseChecks(input.get("checks")),
       done: input.has("done"),
     };
   }
@@ -196,6 +221,11 @@ export function setupTaskBoard(project) {
     const visible = tasks.filter(task => matchesTag(task, tag));
     filterStatus.textContent = tag ? `${visible.length} of ${tasks.length} tasks` : "";
     const names = new Map(tasks.map(task => [task.id, task.title]));
+    const covered = new Set(tasks.flatMap(task => task.criteria));
+    const uncovered = Object.entries(criteria).filter(([key]) => !covered.has(key));
+    coverage.hidden = !uncovered.length;
+    coverage.querySelector("ul").replaceChildren(
+      ...uncovered.map(([key, line]) => element("li", `${key}: ${line}`)));
     board.replaceChildren(...statuses.map(status => {
       const lane = element("section", null, "column");
       lane.dataset.status = status;
@@ -212,14 +242,27 @@ export function setupTaskBoard(project) {
         });
         card.append(button);
         if (task.needs_review) {
-          const confirm = element("button", "Confirm", "pill");
-          confirm.type = "button";
-          confirm.setAttribute("aria-label", `Confirm ${task.title} for revision ${revision}`);
-          confirm.addEventListener("click", () => confirmTask(task.id));
           const note = `Created in revision ${task.created_revision}. Review it against revision ${revision}. `;
-          const line = element("small", note);
-          line.append(confirm);
-          card.append(line);
+          card.append(actionLine(note, "Confirm", `Confirm ${task.title} for revision ${revision}`,
+            { action: "confirm", id: task.id }));
+        }
+        if (task.goal) card.append(element("small", task.goal));
+        for (const key of task.criteria) {
+          card.append(element("small", key in criteria
+            ? `Meets ${key}: ${criteria[key]}`
+            : `${key} is no longer in the approved spec.`));
+        }
+        for (const check of task.checks) {
+          card.append(element("small", check.command
+            ? `Check: ${check.name} (${check.command})`
+            : `Review: ${check.name}`));
+        }
+        if (!task.checks.length) {
+          card.append(element("small", "No required check yet."));
+        } else if (task.checks.some(check => !check.approved)) {
+          card.append(actionLine("These checks need your approval. ", "Approve checks",
+            `Approve checks for ${task.title}`,
+            { action: "approve-checks", id: task.id, checks: task.checks }));
         }
         if (task.tags.length) card.append(element("small", task.tags.join(", ")));
         for (const link of task.github_links) {
@@ -244,12 +287,12 @@ export function setupTaskBoard(project) {
     renderGraph(graph, tasks, tag);
   }
 
-  async function confirmTask(id) {
+  async function act(body) {
     error.textContent = "";
     section.inert = true;
     const currentRevision = revision;
     try {
-      const data = await coordinatorRequest(endpoint, { action: "confirm", project, revision, id });
+      const data = await coordinatorRequest(endpoint, { project, revision, ...body });
       if (revision === currentRevision) render(data, false);
     } catch (failure) {
       error.textContent = failure.message;
@@ -258,8 +301,19 @@ export function setupTaskBoard(project) {
     }
   }
 
+  function actionLine(note, label, description, body) {
+    const button = element("button", label, "pill");
+    button.type = "button";
+    button.setAttribute("aria-label", description);
+    button.addEventListener("click", () => act(body));
+    const line = element("small", note);
+    line.append(button);
+    return line;
+  }
+
   function render(data, resetEditor = true) {
     tasks = data.tasks;
+    criteria = data.criteria;
     const previousFilter = filter.value;
     const options = new Map();
     for (const task of tasks) {

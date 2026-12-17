@@ -22,11 +22,13 @@ from coordinator.runners import ClaudeCodeRunner, CodexRunner, ScriptedRunner
 from coordinator.sketch_layout import ai_sketch_order
 from coordinator.store import (
     BoardTask,
+    Check,
     Project,
     Source,
     SpecState,
     StaleRevision,
     Store,
+    spec_criteria,
 )
 
 PROTOTYPE = Path(__file__).resolve().parents[1] / "prototype"
@@ -86,6 +88,21 @@ def _source(value: dict) -> Source:
     )
 
 
+def _checks(values) -> tuple[Check, ...]:
+    if not isinstance(values, list) or len(values) > 20:
+        raise ValueError("Send up to 20 required checks.")
+    checks = tuple(
+        Check(
+            _text(value["name"], limit=120),
+            _text(value["command"], limit=500, required=False),
+        )
+        for value in values
+    )
+    if len({check.name.lower() for check in checks}) != len(checks):
+        raise ValueError("Give each required check a different name.")
+    return checks
+
+
 class LocalServer(ThreadingHTTPServer):
     def server_bind(self) -> None:
         # HTTPServer also looks up the host's name, which can stall startup on macOS.
@@ -138,7 +155,7 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 else:
                     revision = _revision(int(query["revision"][0]))
                     tasks = store.board_tasks(project, revision)
-                    result = {"tasks": [asdict(task) for task in tasks]}
+                    result = self._board(project, tasks)
                     self._json(HTTPStatus.OK, result)
             except StaleRevision as error:
                 self._json(HTTPStatus.CONFLICT, {"error": str(error)})
@@ -176,7 +193,7 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                         tasks = self._sync_task_links(body)
                     else:
                         tasks = self._write_task(body)
-                    result = {"tasks": [asdict(task) for task in tasks]}
+                    result = self._board(body["project"], tasks)
                 self._json(HTTPStatus.OK, result)
             except StaleRevision as error:
                 self._json(HTTPStatus.CONFLICT, {"error": str(error)})
@@ -184,6 +201,14 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             except sqlite3.Error:
                 self._unavailable()
+
+        @staticmethod
+        def _board(project: str, tasks: tuple[BoardTask, ...]) -> dict:
+            approved = store.get_spec(project).approved
+            return {
+                "criteria": spec_criteria(approved.criteria),
+                "tasks": [asdict(task) for task in tasks],
+            }
 
         def _request_body(self) -> dict:
             size = int(self.headers.get("Content-Length", "0"))
@@ -209,10 +234,16 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
             return ai_sketch_order(cards)
 
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:
-            if body.get("action") == "confirm":
+            action = body.get("action")
+            if action in ("confirm", "approve-checks"):
                 project = _project_id(body["project"])
                 revision = _revision(body["revision"])
-                store.confirm_task(project, revision, _project_id(body["id"]))
+                task = _project_id(body["id"])
+                if action == "confirm":
+                    store.confirm_task(project, revision, task)
+                else:
+                    checks = _checks(body["checks"])
+                    store.approve_checks(project, revision, task, checks)
                 return store.board_tasks(project, revision)
             create = body["create"]
             if not isinstance(create, bool):
@@ -287,8 +318,11 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 raise TypeError("Send the done state as a boolean.")
             tags = body["tags"]
             prerequisites = body["prerequisites"]
-            if not isinstance(tags, list) or not isinstance(prerequisites, list):
-                raise TypeError("Send tags and prerequisites as lists.")
+            criteria = body["criteria"]
+            if not all(
+                isinstance(value, list) for value in (tags, prerequisites, criteria)
+            ):
+                raise TypeError("Send tags, prerequisites, and criteria as lists.")
             known_tags = {}
             for value in tags:
                 tag = _text(value, limit=40)
@@ -299,6 +333,11 @@ def create_server(path: Path, port: int = 8080) -> ThreadingHTTPServer:
                 tuple(known_tags.values()),
                 tuple(dict.fromkeys(_project_id(item) for item in prerequisites)),
                 body["done"],
+                goal=_text(body["goal"], limit=2_000, required=False),
+                criteria=tuple(
+                    dict.fromkeys(_text(item, limit=20) for item in criteria)
+                ),
+                checks=_checks(body["checks"]),
             )
 
         def _write_spec(self, body: dict) -> SpecState:
