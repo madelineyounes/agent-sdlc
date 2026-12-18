@@ -1,6 +1,6 @@
 # Arachne product specification
 
-This draft sets the product direction. The current board prototype uses sample data. See the [delivery roadmap](roadmap.md) for implementation order.
+This draft sets the product direction. The [mockups](mockups/README.md) show each screen, and the [delivery roadmap](roadmap.md) sets the order.
 
 ## The problem
 
@@ -36,18 +36,32 @@ flowchart TD
 | Design | Turn selected notes into an editable spec revision with a problem statement, user flow, acceptance criteria, formal diagrams, open decisions, and supporting documents. The builder can approve a revision or request edits. A new revision shows which planned or active tasks it affects before changes are applied. |
 | Roadmap | Show the same tasks in Kanban and dependency views. Each task carries its goal, acceptance criteria, tags, prerequisites, and linked GitHub issue when published. The graph shows exactly what is blocking a task. **Enhance** previews proposed edits to a human-written task, including tags, dependencies, checks, or a split into smaller tasks. Apply changes when the builder accepts them. |
 | Agents | Show each attempt's task, runner, model, execution host, worktree or workspace, status, and trace. Open the session to inspect events and artifacts, send guidance, or request a pause. Display controls supported by that runner. |
-| Needs you | Highlight requests that require a person. Each decision shows the question, evidence, recommendation, alternatives if relevant, and the tasks that are waiting. Record the response and its rationale, then resume the affected work. Independent tasks can continue. |
+| Needs you | Highlight requests that require a person. Each decision shows the question, evidence, recommendation, alternatives if relevant, and the tasks that are waiting. No answer is preselected, and a reason is required. Record both, then resume the affected work. Independent tasks can continue. |
 | Learn | Explain a concept or design choice in the context of this project. Link the explanation to decisions, spec revisions, files or commits, and research sources. Identify inferred rationale when the decision record contains no explanation. |
+
+### Later views
+
+These views extend the workspaces above. They use the same records and show missing data as unknown.
+
+| View | Required behavior |
+| --- | --- |
+| Timeline, in Roadmap | Show actual dates for past work and mark later bars as estimates. Never place a task before its prerequisites are approved. |
+| Cost estimates, in Roadmap and Needs you | Show a range, its confidence, and how many past attempts it uses. With too little history, say so and give no number. Keep measured spend separate. Show how each answer to a decision would change time or cost when that is known. |
+| Live build, in Agents | Show the changed files, current diff, and activity of each running attempt. Run the preview apart from the coordinator, and label it unchecked until its required checks pass. |
+| Code map, in Agents | Show which files use which, and mark files being edited, new, or planned. Warn when two attempts change the same file. Offer the same information as a list. |
+| Agent health, in Agents | For each combination of runner, model, and host, show attempts, first-time passes, median time, cost per verified task, and how often it asked a question. Warn that routes ran different tasks, and link to comparisons of the same task. Pausing a route or changing its fallback is the builder's choice. |
+| Library, across projects | Keep tools, patterns, prompts, and check commands for reuse. Arachne can propose an item and must say where it came from. Save it only when the builder agrees. |
+| UI specs, in Design | Link each frame to acceptance criteria and version it with the spec revision. Show which tasks an edit affects before it applies. Offer themes from an earlier project, a library, a photo, or a description, and let the builder choose. Give an attempt the frames for its criteria. |
 
 ## How the factory runs
 
 ### Plan, verify, and publish
 
-- An approved spec revision supplies the scope for a build. Each task points to one or more acceptance criteria and names the check or review that will prove them. Templates can propose task and check definitions. The builder confirms what gates the build.
+- An approved spec revision supplies the scope for a build. Each task points to one or more acceptance criteria and names the check or review that will prove them. Templates can propose task and check definitions. The builder confirms what gates the build. A revision cannot be approved while a decision it depends on is open.
 - The coordinator uses deterministic code for dependency validation, task eligibility, GitHub synchronization, policy checks, retry deduplication, and verification gates. Use models for work that requires interpretation, drafting, design judgment, or code generation.
 - GitHub owns issue and PR state. Arachne owns the local plan, scheduling state, and decisions. Approve a proposed issue before publishing it. Create or attach an issue-linked branch for published work. Use a closing link when the PR completes the issue and a reference for partial work. Show stale sync state and reconcile a timed-out publication before retrying.
-- Run each attempt from a recorded starting commit in its own worktree or cloud workspace. Parallel workers may take independent tasks. A dependent task starts after the approved prerequisite changes are in its starting commit. An integration conflict becomes a visible blocker.
-- Run the agreed checks against the candidate commit. Use tests, builds, or scripted user journeys for behavior that can be checked directly. Use Pomona to evaluate captured agent behavior where the relevant evidence exists. Keep agent claims, test results, and evaluation scores visible as separate evidence. A failing or missing required check prevents approval. A new candidate commit needs its own verification.
+- Run each attempt from a recorded starting commit in its own worktree or cloud workspace. Parallel workers may take independent tasks. A dependent task waits until its prerequisites are approved and their changes are in its starting commit. An integration conflict becomes a visible blocker.
+- Run the agreed checks against the candidate commit. Use tests, builds, or scripted user journeys for behavior that can be checked directly. Use Pomona to evaluate captured agent behavior where the relevant evidence exists. Keep agent claims, test results, and evaluation scores visible as separate evidence. A failing or missing required check prevents approval. A new candidate commit needs its own verification. The builder confirms every merge.
 - The first pilot ends when the builder can open or launch the verified prototype and inspect the matching diff, logs, and acceptance results. GitHub Actions or deployment can become a gate when the project requires it. [Repository quality checks](quality-checks.md) · [Pomona](https://github.com/madelineyounes/agent-eval-harness)
 
 ### Route, pause, and recover
@@ -62,7 +76,7 @@ flowchart TD
 
 The coordinator owns the project record. A spec revision links to sources and decisions. A task links to the spec, acceptance criteria, prerequisites, and its GitHub issue. An attempt records its runner, route, starting commit, and trace. A candidate links to an exact commit, its check results, any Pomona report, and the prototype launch instructions. Keep full transcripts and build outputs as artifacts identified by their producing revision or attempt.
 
-The pilot can use one transactional local store for those records and files for larger artifacts. The [runtime design draft](design.md) describes a Neo4j and Redis option for later graph queries and handoff delivery. Choose storage and cache tooling after testing the pilot's dependency and restart requirements. Omnigent is a candidate runner adapter. Evaluate its session history, trace fidelity, workspace controls, and failure recovery before relying on it. [Omnigent programmatic API](https://omnigent.ai/docs/programmatic)
+The pilot keeps those records in one local SQLite file. The [runtime design](design.md) describes it, what agents and checks may access, and when to reconsider other storage. Omnigent is a candidate runner adapter. Evaluate its session history, trace fidelity, workspace controls, and failure recovery before relying on it. [Omnigent programmatic API](https://omnigent.ai/docs/programmatic)
 
 ## First pilot acceptance
 

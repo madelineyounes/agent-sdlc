@@ -4,6 +4,8 @@ These are the 21 screens of the Arachne mockup, one file per screen. Each screen
 
 ## Open it
 
+The [delivery roadmap](../roadmap.md#which-milestone-delivers-each-screen) links every screen and says which milestone builds it.
+
 Open `index.html` in a browser to see every screen on one page, or open a single screen such as `Review.dc.html`. Links between screens work, and nothing loads from the network.
 
 If your browser blocks local fonts, serve the folder and open `http://127.0.0.1:8090`:
@@ -33,7 +35,7 @@ Git keeps the versions, so file names never carry a version number. Edit the scr
 | --- | --- | --- |
 | 2.1 | 17 December 2026 | **Ready to merge** shows the caps used by the run beside the acceptance checks. |
 | 2 | 17 December 2026 | Riso print look and new logos. Decisions have no preselected answer. The screens match the product spec. |
-| 1 | 14 December 2026 | First upload, in commit `5a7d0c6`. |
+| 1 | 14 December 2026 | First upload, in commit `5a7d0c6`. Replaced by version 2. |
 
 To get version 1 back, including its mat color PDF, restore its files from that commit:
 

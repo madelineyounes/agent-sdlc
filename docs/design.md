@@ -1,10 +1,45 @@
 # Arachne runtime design draft
 
-This draft describes how the coordinator can run work from the [product specification](spec.md). The first pilot is local. Two workers take separate Git worktrees, exchange a handoff, and bring a decision back to the builder. The board shows which work can continue while they decide. Neo4j and Redis describe one persistence and delivery option. The [delivery roadmap](roadmap.md) starts by testing the local requirements.
+This draft describes how the coordinator can run work from the [product specification](spec.md). The first pilot is local. Two workers take separate Git worktrees, exchange a handoff, and bring a decision back to the builder. The board shows which work can continue while they decide. The [delivery roadmap](roadmap.md) orders the work, and the [mockups](mockups/README.md) show the planned screens.
+
+## The pilot as built
+
+```mermaid
+flowchart LR
+    You["You"] <-->|"Specs, tasks, decisions"| App["Browser app"]
+    App <-->|"127.0.0.1 only"| Coord["Coordinator"]
+    Coord <--> Store["SQLite file"]
+    Coord <-->|"Issues, pull requests"| GitHub["GitHub"]
+    Coord <-->|"Brief, events, questions"| Runners["Agent runners"]
+    Runners --> Trees["Git worktrees"]
+    Coord -->|"Candidate and integration branches"| Repo["Your local checkout"]
+    Coord -->|"Exact commit"| Checks["Approved checks"]
+    Trees --> Repo
+    Repo --> Checks
+```
+
+One Python process serves the app, starts the runners, and owns every write to the SQLite file. Each attempt works in its own Git worktree. [Coordinator measurements](coordinator-speed.md)
+
+### What each part may access
+
+| Part | Can reach | Limits |
+| --- | --- | --- |
+| Coordinator | The SQLite file, your chosen checkout, and GitHub when you set `AGENT_SDLC_GITHUB_TOKEN`. Choosing **Preview AI layout** sends sketch text to OpenAI. | Accepts requests only from this computer. A checkout must be inside your home folder, or the folder given with `--checkouts`. It pushes a branch only when you choose **Push and open draft PR**, and never changes `main`. |
+| Agents | Their worktree, plus the files, commands, and network access their runner's own settings allow. They run as you and use your runner account. | They get an [allowlist of environment variables](runners.md#what-a-runner-can-read-from-the-environment), so the coordinator's keys and tokens stay out. Codex runs with its `workspace-write` sandbox. Claude Code may edit files, and other tools need an allow rule in its settings. |
+| Checks | A separate checkout of the exact commit. They run as you. | Only commands you approved can run, without a shell, for up to 15 minutes each. They get the same basic variables as a runner and no credentials. |
+
+A worktree keeps parallel edits apart. It is not a security boundary: an agent or check can read other files that your user account can read. Run only runners and repositories you trust. A stronger boundary is needed before work runs on a shared or cloud host.
 
 ## Decisions and proposals
 
-A decision card asks one question. It shows the agent's recommendation, at most two next-best options, the practical effect of each option, and which tasks are waiting. Link to the current design and evidence. Include a small diagram when the choice changes a workflow or data relationship.
+A decision card asks one question. It shows the agent's recommendation, the other options, the practical effect of each option, and which tasks are waiting. Link to the current design and evidence. Include a small diagram when the choice changes a workflow or data relationship.
+
+These rules apply to every decision:
+
+- **No answer is preselected.** A recommendation is labeled, and the builder still has to choose.
+- **A reason is required.** It is saved with the answer.
+- **Open decisions hold up the spec.** A revision cannot be approved while a decision it depends on is open. The coordinator does not enforce this yet, because specs do not link to open decisions.
+- **Every merge is confirmed.** Passing checks make a commit ready. The builder approves that exact commit, and a new commit needs its own checks and approval.
 
 > **Should workers post follow-up issues automatically?**
 >
@@ -22,46 +57,29 @@ An issue proposal shows the target repository, the problem, the smallest useful 
 
 ### Local pilot storage
 
-The coordinator stores the local pilot in a SQLite file. Projects, notes, sources, and sketches are saved there too. Notes and sketches carry a version, so an edit based on an older copy is refused. The coordinator uses that ID to scope task dependencies, decision approvals, and attempts. Keep one write path through the coordinator.
+The coordinator stores the local pilot in a SQLite file. Projects, notes, sources, and sketches are saved there too. Notes and sketches carry a version, so an edit based on an older copy is refused. Each project's ID scopes its task dependencies, decision approvals, and attempts. Keep one write path through the coordinator.
 
 Tasks, decisions, and attempts use separate tables. An approval references the decision that names the exact revision. Adding a task and its prerequisite edges commits in one transaction. On restart, load the project by ID, recover each attempt's session ID, and recheck its runner before dispatching work. A test closes and reopens the database and checks recovery, blockers, and the tasks an approval releases. [SQLite foreign keys](https://www.sqlite.org/foreignkeys.html)
 
 SQLite's `user_version` records the schema version. Opening a database applies the missing entries from `MIGRATIONS` in `coordinator/store.py` in one transaction, so a failed upgrade leaves the file as it was. An older coordinator refuses a database from a newer one. To change the schema, append an entry.
 
-Handoffs use the same file. The coordinator stores the message and one delivery per recipient in a transaction, then writes each recipient's pending messages to `agent-sdlc-inboxes/<recipient>.json`. Those files are a cache. Delete them and `python -m coordinator.handoffs inbox <recipient>` writes them again. A recipient runs `start` before acting and `ack` when finished. After a restart, a message marked `started` tells the recipient to check the evidence before repeating anything. This covers local delivery without Redis.
+Handoffs use the same file. The coordinator stores the message and one delivery per recipient in a transaction, then writes each recipient's pending messages to `agent-sdlc-inboxes/<recipient>.json`. Those files are a cache. Delete them and `python -m coordinator.handoffs inbox <recipient>` writes them again. A recipient runs `start` before acting and `ack` when finished. After a restart, a message marked `started` tells the recipient to check the evidence before repeating anything. Agent text and imported issue content can propose actions. Scheduling, approvals, and publication need an explicit command.
 
-The Neo4j proposal below represents dependencies as graph relationships and uses transactions for durable writes. SQLite covers the pilot's direct blocker and release queries with joins and needs no database service. If the coordinator later needs a shared database across hosts, or deeper graph queries become a bottleneck, benchmark the same restart and dependency fixture in Neo4j. To migrate, preserve project, task, decision, revision, and attempt IDs. Compare recovered records and query results before switching the coordinator's write path. [Neo4j transactions](https://neo4j.com/docs/operations-manual/current/database-internals/concurrent-data-access/)
+### Candidates and dependent work
 
-### Graph and cache proposal
+A candidate can be approved after its required checks pass on the recorded commit. A dependent task waits until its prerequisites are approved, and then starts from a commit that contains them. An integration conflict goes into **Needs you** with the blocked task and the conflicting files.
 
-```mermaid
-flowchart LR
-    Human["You"] <-->|"Decisions, board, activity"| App["Local workstream UI"]
-    App <--> Coord["Coordinator"]
-    Coord <-->|"Issues and PR status"| GitHub["GitHub"]
-    Coord <-->|"Sessions, evidence, approvals"| Graph["Neo4j"]
-    Coord <-->|"Publish and consume handoffs"| Cache["Redis inboxes and context cache"]
-    Coord <-->|"Assignments, handoffs, and progress"| Workers["Agent sessions in Git worktrees"]
-```
+### When to reconsider Neo4j and Redis
 
-| Component | Owns |
-| --- | --- |
-| Graph database | Workstreams, tasks, dependencies, GitHub links, agent identities, sessions, attempts, model choices, handoffs, decisions, execution slots, and verification records. |
-| Redis | Cached context snapshots and inbox notices. Each addressed agent gets a notice. A team handoff fans out to its recipients. |
-| Artifact storage | Full transcripts, designs, patches, and logs. The graph records where to find them and which revision produced them. |
-| GitHub | Issue and PR content, links, and open or closed state. The app owns its own workflow columns. |
+An earlier draft proposed Neo4j for the project graph and Redis for agent inboxes. The pilot uses neither. SQLite answers its dependency queries with joins, and handoffs survive a restart without a second service.
 
-An agent identity can have many sessions. A task can have many attempts, each with a worktree, starting SHA, and resolved model route. A handoff links sender and recipients to the task and supporting artifacts. A decision links the approved design or issue draft to the tasks it releases. A verifier result links directly to the tested commit. These relationships let you answer questions such as “Which decision is blocking this issue?” or “Who used the design that just changed?” Keep one durable write path through the coordinator. Use unique IDs and transactions to claim work. [Neo4j concurrency documentation](https://neo4j.com/docs/operations-manual/current/database-internals/concurrent-data-access/)
+Reconsider them when one of these is true:
 
-Move a candidate into review after its configured check passes on the recorded SHA. A changed candidate needs fresh evidence and review. For a dependent task, require a starting commit that contains the reviewed prerequisite commits. An integration conflict goes into **Needs you** with the blocked task and conflict details.
+- Coordinators on more than one host must share the same records.
+- Dependency or history queries become slow on real projects.
+- Handoffs must reach agents on another host sooner than polling allows.
 
-### What passes from cache to cache
-
-An agent publishes a short note, finding, question, or handoff through the coordinator. The message includes a stable ID, author, recipients, workstream, task, and links to evidence. The coordinator stores the message and a delivery record in one graph transaction, then queues a Redis notice. Recipients use the notice to refresh their cached context and record receipt by message ID. Duplicate deliveries are safe. Code or design changes create a new revision so recipients can tell when a handoff has gone stale.
-
-An inbox can be rebuilt from durable pending messages after a restart, and context can be rebuilt from the graph and artifacts after cache eviction. The alternative of treating a shared cache as the only message store is simpler to prototype, but losing the cache could lose a decision or handoff. This draft uses application-level messages that work across model providers. Model prompt caches remain internal to the runner. [Redis Streams delivery and acknowledgment](https://redis.io/docs/latest/develop/use-cases/streaming/)
-
-Scope inbox reads and artifact links to authorized workstreams. Agent text and imported issue content can propose actions. Scheduling, approvals, and publication require explicit application commands.
+Before switching, run the same restart and dependency tests on both. Keep project, task, decision, revision, and attempt IDs, and compare the recovered records. Any cache must be rebuildable from the durable store, so losing it cannot lose a decision or handoff. [Neo4j transactions](https://neo4j.com/docs/operations-manual/current/database-internals/concurrent-data-access/) · [Redis Streams delivery](https://redis.io/docs/latest/develop/use-cases/streaming/)
 
 ## GitHub board
 
@@ -75,7 +93,7 @@ Connect Cline, Codex, and Claude Code through the shared [coding runner adapter 
 
 The global cap is eight live executions, including the lead when it is running. Configure a lower cap and optional per-model limits for local hardware. Queue work when a limit is reached. A worker waiting on you releases its slot only after the runner confirms it has stopped executing. A lost heartbeat alone cannot free the slot. On restart, reconcile active sessions and existing worktrees before starting replacements.
 
-The configuration below is illustrative. Enter your own provider and model IDs. The router validates that a model supports the task's required tools and context size before dispatch. Use a small model for summaries and issue drafts, and choose local or hosted models for planning, coding, or review. You can override a role for the next attempt. Each attempt records its chosen route, model, configuration revision, and any fallback reason.
+The configuration below is illustrative, and the pilot does not read it yet. Today you choose the runner when you start a task. Enter your own provider and model IDs. The router validates that a model supports the task's required tools and context size before dispatch. Use a small model for summaries and issue drafts, and choose local or hosted models for planning, coding, or review. You can override a role for the next attempt. Each attempt records its chosen route, model, configuration revision, and any fallback reason.
 
 ```toml
 [execution]
@@ -112,7 +130,7 @@ implementation = ["local_coding"]
 review = ["local_coding"]
 ```
 
-Repository routes override the default for that role. Ordered routes can name fallback models. Filter them against repository policies before selecting a model. If a local-only repo has no eligible route, show why it is waiting and ask for a local route. Keep credentials outside the graph and cache. Ollama is the proposed local adapter. [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling)
+Repository routes override the default for that role. Ordered routes can name fallback models. Filter them against repository policies before selecting a model. If a local-only repo has no eligible route, show why it is waiting and ask for a local route. Keep credentials out of the database and handoff files. Ollama is the proposed local adapter. [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling)
 
 ## Runtime acceptance cases
 
