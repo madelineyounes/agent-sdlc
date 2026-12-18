@@ -26,6 +26,7 @@ Git keeps the versions, so file names never carry a version number. Edit the scr
 | The sidebar on every screen | `assets/Nav.js` |
 | Colors, mats, and print texture | `assets/arachne.css` |
 | Fonts | `assets/fonts.css` |
+| What a change affects on the code map | `assets/impact.js` |
 
 `assets/dc-runtime.js` and the React files are generated or third-party code. Leave them as they are. Keep `assets/FONT-LICENSES.txt` with the fonts.
 
@@ -33,6 +34,7 @@ Git keeps the versions, so file names never carry a version number. Edit the scr
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 2.2 | 18 December 2026 | **Ready to merge** has a **What this affects** panel. **Code map** shows what a change to any file could reach. |
 | 2.1 | 17 December 2026 | **Ready to merge** shows the caps used by the run beside the acceptance checks. |
 | 2 | 17 December 2026 | Riso print look and new logos. Decisions have no preselected answer. The screens match the product spec. |
 | 1 | 14 December 2026 | First upload, in commit `5a7d0c6`. Replaced by version 2. |
