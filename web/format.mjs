@@ -1,0 +1,83 @@
+export const statuses = ["Ready", "In progress", "Waiting", "In review", "Done"];
+export const active = ["queued", "running"];
+
+export function parseChecks(text) {
+  return text.split("\n").map(line => line.trim()).filter(Boolean).map(line => {
+    const [name, ...command] = line.split(": ");
+    return { name, command: command.join(": ") };
+  });
+}
+
+export function formatChecks(checks) {
+  return checks.map(({ name, command }) => command ? `${name}: ${command}` : name).join("\n");
+}
+
+export function parseTags(text) {
+  const tags = new Map();
+  for (const tag of text.split(",").map(value => value.trim()).filter(Boolean)) {
+    if (!tags.has(tag.toLowerCase())) tags.set(tag.toLowerCase(), tag);
+  }
+  return [...tags.values()];
+}
+
+export function waitingOn(tasks, id) {
+  const found = new Set([id]);
+  for (const key of found) {
+    for (const task of tasks) if (task.prerequisites.includes(key)) found.add(task.id);
+  }
+  return tasks.filter(task => found.has(task.id) && task.id !== id && !task.done);
+}
+
+// Number a project's attempts in the order they started, newest first in the list.
+export function numberedAttempts(tasks) {
+  const all = tasks.flatMap(task => task.attempts.map((attempt, index) => ({ task, attempt, index })));
+  all.sort((one, two) => one.attempt.created_at.localeCompare(two.attempt.created_at) || two.index - one.index);
+  return all.map((row, index) => ({ ...row, number: index + 1 })).reverse();
+}
+
+export function shortCommit(commit) {
+  return commit.slice(0, 7);
+}
+
+export function duration(from, to = new Date().toISOString()) {
+  const minutes = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 60000));
+  if (minutes < 1) return "under a minute";
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+export function clock(time) {
+  return new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+export function money(dollars) {
+  if (dollars === null || dollars === undefined) return "Unknown";
+  return `$${dollars.toFixed(dollars > 0 && dollars < 1 ? 4 : 2)}`;
+}
+
+export function checkSummary({ checks }) {
+  const passed = checks.filter(({ status }) => status === "passed").length;
+  const failed = checks.filter(({ status }) => status === "failed").length;
+  if (failed) return `${failed} of ${checks.length} required checks failed`;
+  return checks.length ? `${passed} of ${checks.length} required checks passed` : "No required check yet";
+}
+
+export function mergeable(review) {
+  return review.checks.length > 0 && review.checks.every(({ status }) => status === "passed");
+}
+
+// Place each task one column after its last prerequisite.
+export function graphColumns(tasks) {
+  const known = new Map(tasks.map(task => [task.id, task]));
+  const depths = new Map();
+  const depth = task => {
+    if (!depths.has(task.id)) {
+      depths.set(task.id, 0);
+      const before = task.prerequisites.filter(id => known.has(id)).map(id => depth(known.get(id)));
+      depths.set(task.id, before.length ? Math.max(...before) + 1 : 0);
+    }
+    return depths.get(task.id);
+  };
+  const columns = [];
+  for (const task of tasks) (columns[depth(task)] ??= []).push(task);
+  return columns;
+}

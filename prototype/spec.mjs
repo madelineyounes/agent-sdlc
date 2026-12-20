@@ -1,7 +1,7 @@
 import { loadProject } from "./projects.mjs";
-import { coordinatorRequest } from "./coordinator-api.mjs";
+import { coordinatorRequest } from "../web/api.mjs";
 import { showSources } from "./sources.mjs";
-import { setupTaskBoard } from "./task-board.mjs";
+import { setupLearn } from "./learn.mjs";
 
 const endpoint = "/api/spec";
 
@@ -13,8 +13,20 @@ export async function openSpec(project) {
   const sources = document.querySelector("#spec-sources");
   const status = document.querySelector("#spec-status");
   const error = document.querySelector("#spec-error");
-  const showTaskBoard = setupTaskBoard(project.id);
+  const learnError = document.querySelector("#learn-error");
+  const showLearn = setupLearn(body => learn({ project: project.id, revision: learned, ...body }));
+  let learned;
   let latest = null;
+
+  async function learn(body) {
+    const query = new URLSearchParams({ project: project.id, revision: learned });
+    learnError.textContent = "";
+    try {
+      showLearn(await coordinatorRequest(body ? "/api/tasks" : `/api/tasks?${query}`, body));
+    } catch (failure) {
+      learnError.textContent = failure.message;
+    }
+  }
 
   function render(state) {
     latest = state.latest;
@@ -34,7 +46,8 @@ export async function openSpec(project) {
       ? `Revision ${latest.number} · ${latest.rationale === null ? "Draft" : "Approved"}`
       : "No saved spec yet.";
     approved.hidden = !state.approved;
-    showTaskBoard(state.approved?.number);
+    learned = state.approved?.number;
+    if (learned) learn();
     if (state.approved) {
       approved.querySelector("summary").textContent = `Approved revision ${state.approved.number}`;
       approved.querySelector("[data-journey]").textContent = state.approved.journey;

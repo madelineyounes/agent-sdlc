@@ -1,4 +1,4 @@
-import { coordinatorRequest } from "./coordinator-api.mjs";
+import { coordinatorRequest } from "../web/api.mjs";
 
 // Turn a select into a menu that inserts one saved Library item at a time.
 export async function fillLibraryChoices(select, wanted, insert) {

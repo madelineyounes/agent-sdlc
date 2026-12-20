@@ -282,6 +282,15 @@ CREATE TABLE library_items (
     state TEXT NOT NULL CHECK (state IN ('saved', 'declined'))
 )
 """,
+    """
+ALTER TABLE attempts ADD COLUMN changes TEXT NOT NULL DEFAULT ''
+""",
+    """
+CREATE TABLE github_plans (
+    project_id TEXT PRIMARY KEY NOT NULL REFERENCES projects (id),
+    content TEXT NOT NULL
+)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -418,6 +427,8 @@ class Attempt:
     runner_id: str = ""
     # The attempt whose worktree and decision this one carries on from.
     continues: str = ""
+    # What the builder asked to change in the task's previous candidate.
+    changes: str = ""
     decision: Decided | None = None
 
 
@@ -720,6 +731,21 @@ class Store:
                 (project_id, kind, expected + 1, json.dumps(content)),
             )
             return expected + 1
+
+    def github_plan(self, project_id: str) -> dict | None:
+        """Return the plan last read from the project's repository."""
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT content FROM github_plans WHERE project_id = ?", (project_id,)
+            ).fetchone()
+            return json.loads(row[0]) if row else None
+
+    def save_github_plan(self, project_id: str, plan: dict) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO github_plans VALUES (?, ?)",
+                (project_id, json.dumps(plan)),
+            )
 
     def import_project(
         self, project: Project, documents: dict[str, dict]
@@ -1485,8 +1511,8 @@ class Store:
             db.execute(
                 f"""INSERT INTO attempts (project_id, id, task_id, session_id, status,
                        runner, version, worktree, starting_commit, retry,
-                       runner_id, continues, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
+                       runner_id, continues, changes, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
                 (
                     project_id,
                     attempt.id,
@@ -1500,6 +1526,7 @@ class Store:
                     attempt.retry,
                     attempt.runner_id,
                     attempt.continues,
+                    attempt.changes,
                 ),
             )
             db.execute(
@@ -1553,7 +1580,8 @@ class Store:
         rows = db.execute(
             """SELECT id, task_id, session_id, status, runner, version, worktree,
                    starting_commit, created_at, finished_at,
-                   retry, dollars, input_tokens, output_tokens, runner_id, continues
+                   retry, dollars, input_tokens, output_tokens, runner_id, continues,
+                   changes
                FROM attempts WHERE project_id = ? AND task_id = ? ORDER BY rowid DESC""",
             (project_id, task_id),
         )
@@ -2036,6 +2064,17 @@ class Store:
                 """UPDATE tasks SET done = 1, done_by = 'evidence'
                    WHERE project_id = ? AND id = ?""",
                 (project_id, task_id),
+            )
+
+    def launch_commands(self, project_id: str) -> dict[str, str]:
+        """Map each approved task to the command that opens it, newest last."""
+        with self._transaction() as db:
+            return dict(
+                db.execute(
+                    """SELECT task_id, launch FROM candidates
+                       WHERE project_id = ? ORDER BY rowid""",
+                    (project_id,),
+                )
             )
 
     def approved_candidate(self, project_id: str, task_id: str) -> Candidate:

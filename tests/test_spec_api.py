@@ -105,6 +105,55 @@ class SpecTests(unittest.TestCase):
         ):
             self.assertGreater(server.server_port, 0)
 
+    def page(self, client, path):
+        client.request("GET", path)
+        response = client.getresponse()
+        response.read()
+        return response.status, response.getheader("Location")
+
+    def test_only_pages_meant_for_a_browser_are_served(self):
+        with self.client() as client:
+            for path in ("/web/index.html", "/web/theme.css", "/prototype/plan.html"):
+                self.assertEqual(self.page(client, path)[0], 200, path)
+            for path in (
+                "/README.md",
+                "/coordinator/server.py",
+                "/.git/config",
+                "/web/",
+                "/web/../README.md",
+                "/web/%2e%2e/README.md",
+                "/web/missing.html",
+            ):
+                self.assertEqual(self.page(client, path)[0], 404, path)
+            self.assertEqual(self.page(client, "/"), (302, "/web/index.html"))
+            saved = f"?project={PROJECT['id']}"
+            workspace = (302, f"/web/project.html{saved}")
+            self.assertEqual(self.page(client, f"/{saved}"), workspace)
+
+    def test_the_overview_says_what_waits_in_each_project(self):
+        with self.client() as client:
+            self.request(client, self.draft())
+            _, overview = self.request(client, path="/api/overview")
+        (project,) = overview["projects"]
+        self.assertEqual((project["name"], project["revision"]), ("Notes", None))
+        self.assertEqual([need["kind"] for need in project["needs"]], ["spec"])
+
+    def test_attaching_a_repository_saves_its_plan(self):
+        plan = {"repository": "example/pantry", "issues": [], "documents": []}
+        plan["url"] = "https://github.com/example/pantry"
+        body = {"action": "attach", "id": PROJECT["id"], "repository": "example/pantry"}
+        with self.client() as client, patch("coordinator.server.read_plan") as read:
+            read.side_effect = ValueError("GitHub could not find that repository.")
+            status, answer = self.request(client, body, "/api/plan")
+            self.assertEqual((status, answer), (400, {"error": str(read.side_effect)}))
+            _, listed = self.request(client, path="/api/overview")
+            self.assertEqual(listed["projects"], [])
+            read.side_effect, read.return_value = None, plan
+            status, answer = self.request(client, body, "/api/plan")
+            self.assertEqual((status, answer["project"]["name"]), (200, "pantry"))
+            saved = self.request(client, path="/api/plan")
+            self.assertEqual(saved, (200, {"plan": plan}))
+
     def test_a_very_long_criterion_is_read_quickly(self):
         # A pattern that backtracks takes minutes on these lines.
         spaces, digits = " " * 200_000, "9" * 200_000
@@ -294,7 +343,10 @@ class SpecTests(unittest.TestCase):
                 self.request(client, draft)[1]["carries"],
                 [["Setup", False], ["Verify", True]],
             )
-            self.assertEqual(self.request(client, path="/api/tasks"), (200, board))
+            status, now = self.request(client, path="/api/tasks")
+            waiting = [need["kind"] for need in now.pop("needs")]
+            self.assertEqual((status, waiting), (200, ["spec"]))
+            self.assertEqual(now, {k: v for k, v in board.items() if k != "needs"})
             status, approved = self.request(client, self.approval(2))
             self.assertEqual((status, approved["carries"]), (200, []))
             self.assertEqual(self.request(client, path="/api/tasks")[0], 409)

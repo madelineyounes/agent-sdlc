@@ -212,6 +212,31 @@ class ScriptedRunner:
         return ScriptedSession(request.attempt, session)
 
 
+def _signal_group(process: subprocess.Popen, name: str) -> None:
+    with suppress(ProcessLookupError, PermissionError):
+        if sys.platform == "win32":
+            system = os.environ.get("SYSTEMROOT", r"C:\Windows")
+            taskkill = os.path.join(system, "System32", "taskkill.exe")
+            subprocess.run(  # nosec B603: Fixed tool and our own process ID.
+                [taskkill, "/T", "/F", "/PID", str(process.pid)],
+                capture_output=True,
+                check=False,
+            )
+        else:
+            os.killpg(process.pid, getattr(signal, name))
+
+
+def end_process(process: subprocess.Popen) -> None:
+    """Stop a process that leads its own session, and everything it started."""
+    if process.poll() is not None:
+        return
+    _signal_group(process, "SIGTERM")
+    with suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=5)
+    _signal_group(process, "SIGKILL")
+    process.wait()
+
+
 class CliSession:
     """Read one CLI process as events. Subclasses translate its JSON lines."""
 
@@ -302,30 +327,9 @@ class CliSession:
             finished.set()
             self._terminate()
 
-    def _signal(self, name: str) -> None:
-        with suppress(ProcessLookupError, PermissionError):
-            if sys.platform == "win32":
-                system = os.environ.get("SYSTEMROOT", r"C:\Windows")
-                taskkill = os.path.join(system, "System32", "taskkill.exe")
-                subprocess.run(  # nosec B603: Fixed tool and our own process ID.
-                    [taskkill, "/T", "/F", "/PID", str(self.process.pid)],
-                    capture_output=True,
-                    check=False,
-                )
-            else:
-                os.killpg(self.process.pid, getattr(signal, name))
-
     def _terminate(self) -> None:
         """Stop the runner and the commands it started."""
-        if self.process.poll() is not None:
-            return
-        self._signal("SIGTERM")
-        try:
-            self.process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
-        self._signal("SIGKILL")
-        self.process.wait()
+        end_process(self.process)
 
     def stop(self) -> None:
         raise ValueError("Stopping this live session has not been verified.")

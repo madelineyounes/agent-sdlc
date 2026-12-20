@@ -1,4 +1,4 @@
-import { coordinatorRequest } from "./coordinator-api.mjs";
+import { coordinatorRequest } from "../web/api.mjs";
 import { loadProject, saveProject } from "./projects.mjs";
 import { addSketchNodes, emptySketch, previewSketchLayout, sketchPosition, undoSketchLayout } from "./sketch-state.mjs";
 
