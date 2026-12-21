@@ -94,6 +94,8 @@ After the spec is approved, open the **Task board**.
 
 When you approve a later spec revision, its tasks carry forward with their status, links, and issue drafts. A task whose criteria changed is marked for review until you choose **Confirm**.
 
+**Timeline and estimates.** The Roadmap's **Timeline** tab shows past attempts at the times they ran, and striped estimate bars for the work left. A task's bar never starts before its prerequisites finish. Estimates come from finished tasks: a range, its confidence, and how many tasks it uses. With fewer than three finished tasks, Arachne says so and gives no number. The work-left table's rows add up to its total. **Measured spend** shows only what runners reported, and counts attempts with no reported cost as unknown. In **Needs you**, an agent's question shows what the waiting work may take once answered.
+
 **Linking to GitHub.** Open a saved task to attach an issue or pull request, and choose **Sync GitHub links** to refresh its status. To publish a new issue, save the issue draft, approve it, and choose **Publish on GitHub**. If GitHub doesn't confirm, **Check GitHub** looks for the original request, and the publication stays pending until the issue is found.
 
 ### 3. Run agents

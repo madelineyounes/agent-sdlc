@@ -6,14 +6,14 @@ import { active } from "./format.mjs";
 import { mergeView } from "./merge.mjs";
 import { needsView } from "./needs.mjs";
 import { planView } from "./plan.mjs";
-import { dependenciesView, roadmapView } from "./roadmap.mjs";
+import { dependenciesView, roadmapView, timelineView } from "./roadmap.mjs";
 import { save, saved, settingsView } from "./settings.mjs";
 import { emptyState, loadingState, sidebar } from "./shell.mjs";
 import { uiView } from "./ui.mjs";
 
 const views = new Map(Object.entries({
-  roadmap: roadmapView, dependencies: dependenciesView, agents: agentsView, build: buildView,
-  needs: needsView, merge: mergeView, plan: planView, settings: settingsView, ui: uiView,
+  roadmap: roadmapView, dependencies: dependenciesView, timeline: timelineView, agents: agentsView,
+  build: buildView, needs: needsView, merge: mergeView, plan: planView, settings: settingsView, ui: uiView,
 }));
 const id = new URLSearchParams(location.search).get("project");
 const app = document.querySelector("#app");
@@ -74,7 +74,7 @@ function paint(finished = "") {
   const heading = h("div", {}, h("h1", { tabindex: -1 }, view.title), view.lead && h("p", { class: "muted" }, view.lead));
   document.title = `${view.title} · ${project.name} · Arachne`;
   replaceView(app, [
-    sidebar(project, name === "dependencies" ? "roadmap" : name, {
+    sidebar(project, ["dependencies", "timeline"].includes(name) ? "roadmap" : name, {
       running: tasks.filter(({ state }) => state === "In progress").length,
       needs: needs.length,
       ready: needs.filter(({ kind }) => kind === "merge").length,

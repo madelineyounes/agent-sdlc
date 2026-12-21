@@ -1,11 +1,12 @@
 import { h, webLink } from "./dom.mjs";
-import { checkSummary, duration, graphColumns, numberedAttempts, shortCommit, statuses, waitingOn } from "./format.mjs";
+import { checkSummary, duration, graphColumns, money, numberedAttempts, shortCommit, statuses, waitingOn } from "./format.mjs";
 import { emptyState, svg } from "./shell.mjs";
 import { taskPanel } from "./task.mjs";
+import { breakdown, estimate, history, minutesText, schedule, ticks } from "./timeline.mjs";
 
 function tabs(current) {
   return h("nav", { class: "tabs", "aria-label": "Roadmap views" },
-    [["roadmap", "Board"], ["dependencies", "Dependencies"]].map(([view, text]) =>
+    [["roadmap", "Board"], ["timeline", "Timeline"], ["dependencies", "Dependencies"]].map(([view, text]) =>
       h("a", { href: `#${view}`, "aria-current": view === current && "page" }, text)));
 }
 
@@ -202,5 +203,93 @@ export function dependenciesView(context) {
       h("details", { class: "card", "data-key": "graph-list" }, h("summary", {}, "View as a list"),
         h("ul", {}, tasks.map(each => h("li", {}, `${each.title} (${each.state.toLowerCase()})`,
           each.prerequisites.length > 0 && ` needs ${names(tasks, each.prerequisites)}`))))),
+  ] };
+}
+
+const when = (at, step) => new Date(at).toLocaleString(undefined, step < 86_400_000
+  ? { hour: "numeric", minute: "2-digit" } : { weekday: "short", day: "numeric", month: "short" });
+const exact = at => new Date(at).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+function rangeText(range, format) {
+  if (!range.enough) return null;
+  return `${format(range.low)} to ${format(range.high)}, usually ${format(range.mid)}`;
+}
+
+function estimateLine(label, range, format, unit) {
+  return [h("dt", {}, label), h("dd", {}, range.enough
+    ? [rangeText(range, format), h("br"), h("span", { class: "small muted" },
+      `${range.confidence[0].toUpperCase()}${range.confidence.slice(1)} confidence · from ${range.count} finished ${range.count === 1 ? "task" : "tasks"}`)]
+    : `Not enough history: ${range.count} finished ${range.count === 1 ? "task" : "tasks"}${unit}. Arachne gives a number after 3.`)];
+}
+
+function bar(from, to, { start, end }, style, label) {
+  const span = to - from;
+  const left = ((start - from) / span) * 100;
+  const width = Math.max(((end - start) / span) * 100, 0.6);
+  return h("span", { class: `tl-bar ${style}`, style: `left:${left}%;width:${Math.min(width, 100 - left)}%`, title: label },
+    h("span", { class: "visually-hidden" }, label));
+}
+
+const running = status => ["queued", "running"].includes(status);
+
+export function timelineView(context) {
+  const { board } = context;
+  const view = { title: "Roadmap", mat: true, tabs: tabs("timeline"),
+    lead: "Solid bars are past work, at the times it ran. Striped bars are estimates, and a task never starts before its prerequisites finish." };
+  if (!board?.tasks.length) return { ...view, body: [noTasks(context)] };
+  const { tasks } = board;
+  const now = Date.now();
+  const past = history(tasks);
+  const minutes = estimate(past.minutes);
+  const dollars = estimate(past.dollars);
+  const plan = schedule(tasks, now, minutes);
+  const { rows, total } = breakdown(tasks, minutes, dollars);
+  const { step, marks } = ticks(plan.from, plan.to);
+  const at = value => `left:${((value - plan.from) / (plan.to - plan.from)) * 100}%`;
+  const axis = h("div", { class: "timeline-row axis", "aria-hidden": "true" }, h("span", {}),
+    h("div", { class: "track" }, marks.filter(mark => Math.abs(mark - now) > (plan.to - plan.from) * 0.07)
+      .map(mark => h("span", { class: "tick", style: at(mark) }, when(mark, step))),
+      h("span", { class: "now", style: at(now) }, "Now")));
+  const lines = plan.rows.map(({ task, bars, planned, note }) => h("div", { class: "timeline-row" },
+    h("a", { href: `#roadmap/${task.id}` }, task.title),
+    h("div", { class: "track" },
+      bars.map(item => bar(plan.from, plan.to, item, running(item.status) ? "run" : "past",
+        `${task.title}: ran ${exact(item.start)} to ${running(item.status) ? "now" : exact(item.end)}`)),
+      planned && bar(plan.from, plan.to, planned, "estimate", `${task.title}: estimate, ${exact(planned.start)} to ${exact(planned.end)}`),
+      note && h("span", { class: "small muted track-note" }, note))));
+  const cost = past.attempts - past.reported;
+  return { ...view, body: [
+    h("section", { class: "card timeline", "aria-labelledby": "timeline-title" },
+      h("h2", { id: "timeline-title" }, "Timeline"),
+      h("div", { class: "timeline-scroll", "data-scroll": "timeline" }, axis, lines),
+      h("p", { class: "small muted" }, plan.finish ? `Estimated to finish around ${exact(plan.finish)}.` : "No finish date until every open task has an estimate.",
+        " Assumes tasks run at the same time when their prerequisites allow, and take as long as past tasks did.")),
+    h("div", { class: "columns" },
+      h("section", { class: "card", "aria-labelledby": "estimate-title" },
+        h("h2", { id: "estimate-title" }, "Estimates"),
+        h("dl", { class: "facts" },
+          estimateLine("Agent time per task", minutes, minutesText, ""),
+          estimateLine("Cost per task", dollars, money, past.minutes.length > past.dollars.length ? " with reported cost" : "")),
+        rows.length > 0 && (total.minutes || total.dollars) && h("table", {},
+          h("caption", {}, "Work left, by task"),
+          h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Task"), h("th", { scope: "col" }, "Agent time"), h("th", { scope: "col" }, "Cost"))),
+          h("tbody", {}, rows.map(row => h("tr", {}, h("th", { scope: "row" }, row.task.title),
+            h("td", {}, row.minutes ? `${minutesText(row.minutes.low)} to ${minutesText(row.minutes.high)}` : "Not known"),
+            h("td", {}, row.dollars ? `${money(row.dollars.low)} to ${money(row.dollars.high)}` : "Not known")))),
+          h("tfoot", {}, h("tr", {}, h("th", { scope: "row" }, "Total"),
+            h("td", {}, total.minutes ? `${minutesText(total.minutes.low)} to ${minutesText(total.minutes.high)}` : "Not known"),
+            h("td", {}, total.dollars ? `${money(total.dollars.low)} to ${money(total.dollars.high)}` : "Not known")))),
+        rows.length > 0 && !total.minutes && !total.dollars && h("p", { class: "muted" }, `${rows.length} ${rows.length === 1 ? "task is" : "tasks are"} left, with no estimate yet.`)),
+      h("section", { class: "card", "aria-labelledby": "spent-title" },
+        h("h2", { id: "spent-title" }, "Measured spend"),
+        h("p", { class: "big" }, money(past.spent)),
+        h("p", {}, `Reported by ${past.reported} of ${past.attempts} finished ${past.attempts === 1 ? "attempt" : "attempts"}.`),
+        cost > 0 && h("p", { class: "note pink" }, `${cost} ${cost === 1 ? "attempt" : "attempts"} did not report cost, so that spend is unknown and not counted.`),
+        h("p", { class: "small muted" }, "Measured spend is what runners reported. It is never mixed with estimates."))),
+    h("details", { class: "card", "data-key": "timeline-list" }, h("summary", {}, "View as a list"),
+      h("table", {}, h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Task"), h("th", { scope: "col" }, "Ran"), h("th", { scope: "col" }, "Estimate"))),
+        h("tbody", {}, plan.rows.map(({ task, bars, planned, note }) => h("tr", {}, h("th", { scope: "row" }, task.title),
+          h("td", {}, bars.length ? bars.map(item => `${exact(item.start)} to ${running(item.status) ? "now" : exact(item.end)}`).join("; ") : "Not run"),
+          h("td", {}, planned ? `${exact(planned.start)} to ${exact(planned.end)}${note ? `. ${note}` : ""}` : note || (task.done ? "Done" : "Finished, waiting for review"))))))),
   ] };
 }

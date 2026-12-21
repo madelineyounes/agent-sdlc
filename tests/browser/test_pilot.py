@@ -4,6 +4,7 @@ This needs Playwright and an installed Google Chrome, so CI runs it as its own s
 python -m unittest tests.browser.test_pilot -v
 """
 
+import sqlite3
 import struct
 import subprocess  # nosec B404: Tests use a disposable Git repository.
 import sys
@@ -467,13 +468,65 @@ class PilotTests(unittest.TestCase):
             with self.subTest(mat=mat):
                 self.assertEqual(self.page.evaluate(CONTRAST), [])
 
+    def finished(self, project):
+        """Save three finished tasks that took one, two, and three hours."""
+        for hours, dollars in ((1, 1.0), (2, 2.0), (3, None)):
+            key = str(uuid4())
+            task = BoardTask(key, f"Done in {hours} h", (), (), False)
+            self.store.save_board_task(project.id, 1, task, create=True)
+            self.store.complete_task(project.id, key)
+            with sqlite3.connect(self.db) as db:
+                db.execute(
+                    """INSERT INTO attempts (project_id, id, task_id, session_id, status,
+                       created_at, finished_at, dollars) VALUES (?, ?, ?, '', 'succeeded',
+                       '2026-12-01T09:00:00Z', ?, ?)""",
+                    (
+                        project.id,
+                        str(uuid4()),
+                        key,
+                        f"2026-12-01T{9 + hours:02}:00:00Z",
+                        dollars,
+                    ),
+                )
+
+    def test_the_timeline_estimates_from_past_work_and_keeps_spend_apart(self):
+        project, _ = self.pantry()
+        self.finished(project)
+        page = self.page
+        self.open(f"/web/project.html?project={project.id}#timeline")
+        expect(page.get_by_role("heading", name="Timeline", exact=True)).to_be_visible()
+        estimates = page.get_by_role("region", name="Estimates")
+        expect(estimates).to_contain_text("1 h 30 min to 2 h 30 min, usually 2 h")
+        expect(estimates).to_contain_text("from 3 finished tasks")
+        expect(estimates).to_contain_text(
+            "Not enough history: 2 finished tasks with reported cost"
+        )
+        work = estimates.get_by_role("table", name="Work left, by task")
+        expect(work.get_by_role("row", name="Reminders")).to_contain_text(
+            "1 h 30 min to 2 h 30 min"
+        )
+        expect(work.get_by_role("row", name="Total")).to_contain_text(
+            "4 h 30 min to 7 h 30 min"
+        )
+        spent = page.get_by_role("region", name="Measured spend")
+        expect(spent).to_contain_text("$3.00")
+        expect(spent).to_contain_text("1 attempt did not report cost")
+        page.get_by_text("View as a list").click()
+        rows = page.locator("details").get_by_role("row")
+        expect(
+            rows.filter(
+                has=page.get_by_role("rowheader", name="Done in 2 h", exact=True)
+            )
+        ).to_contain_text("Done")
+        self.assertEqual(self.problems, [])
+
     def test_text_stays_readable_on_every_mat(self):
         project, _ = self.pantry()
         self.open(f"/web/project.html?project={project.id}")
         self.click("Start: Expiry dates")
         self.click("Start: Item list")
         expect(self.lane("In review")).to_contain_text("Item list")
-        views = ("roadmap", "dependencies", "agents", "build", "build/map")
+        views = ("roadmap", "timeline", "dependencies", "agents", "build", "build/map")
         views += ("needs", "merge", "settings", "ui", "ui/theme", "ui/frame/new")
         for mat in ("green", "black", "blue", "cream"):
             self.page.evaluate(
@@ -496,6 +549,7 @@ class PilotTests(unittest.TestCase):
             f"/web/project.html?project={project.id}#settings",
             f"/web/project.html?project={project.id}#ui/theme",
             f"/web/project.html?project={project.id}#ui/frame/new",
+            f"/web/project.html?project={project.id}#timeline",
             f"/prototype/plan.html?project={project.id}",
         ):
             self.open(path)
