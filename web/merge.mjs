@@ -65,7 +65,7 @@ function usage({ attempt }, { limits }) {
     h("p", { class: "small muted" }, "Compared with the current limits. They are not proof the change works."));
 }
 
-function diffLines(text) {
+export function diffLines(text) {
   return text.split("\n").map(line => {
     const style = /^(\+\+\+|---)/.test(line) ? "" : line.startsWith("+") ? "add" : line.startsWith("-") ? "cut" : "";
     return h("span", { class: style }, `${line}\n`);

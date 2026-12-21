@@ -7,6 +7,7 @@ python -m unittest tests.browser.test_pilot -v
 import struct
 import subprocess  # nosec B404: Tests use a disposable Git repository.
 import sys
+import time
 import unittest
 import zlib
 from pathlib import Path
@@ -111,6 +112,30 @@ class PantryRunner(ScriptedRunner):
         return session
 
 
+class HoldingSession(ScriptedSession):
+    """Write some files, then keep working until stopped, like a slow agent."""
+
+    def events(self):
+        yield RunnerEvent("started", self.attempt, self.session)
+        store = self.directory / "store.py"
+        if "Item list" in self.brief:
+            store.write_text("items = []\nnames = []\n", encoding="utf-8")
+            (self.directory / "items.py").write_text("import store\n", encoding="utf-8")
+        else:
+            store.write_text("items = ()\n", encoding="utf-8")
+        yield RunnerEvent("progress", self.attempt, self.session, "Writing the store")
+        while not self.stopped:
+            time.sleep(0.05)
+        yield RunnerEvent("stopped", self.attempt, self.session)
+
+
+class HoldingRunner(ScriptedRunner):
+    def start(self, request, resume=None):
+        session = HoldingSession(request.attempt, resume or str(uuid4()))
+        session.brief, session.directory = request.brief, request.directory()
+        return session
+
+
 class PilotTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -134,7 +159,7 @@ class PilotTests(unittest.TestCase):
     def serve(self, port=0):
         runners = {"scripted": PantryRunner(self.started)}
         server = create_server(self.db, port, runners=runners)
-        self.port = server.server_port
+        self.server, self.port = server, server.server_port
         worker = Thread(target=server.serve_forever)
         worker.start()
 
@@ -380,14 +405,76 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(latest.frames[0]["criteria"], ["AC-1"])
         self.assertEqual(self.problems, [])
 
+    def test_live_build_and_the_code_map_show_work_as_it_happens(self):
+        project, ids = self.pantry()
+        for name, text in (
+            ("store.py", "items = []\n"),
+            ("page.py", "import store\n"),
+            ("main.py", "import page\n"),
+        ):
+            (self.root / "pantry" / name).write_text(text, encoding="utf-8")
+        self.git("add", ".")
+        self.git("commit", "-m", "Code")
+        self.server.attempts.runners["holding"] = HoldingRunner()
+        for title in ("Item list", "Expiry dates"):
+            self.server.attempts.start(project.id, 1, ids[title], "holding")
+        page = self.page
+        self.open(f"/web/project.html?project={project.id}#build")
+        expect(
+            page.get_by_role("status").filter(has_text="are both changing store.py")
+        ).to_be_visible()
+        page.get_by_role("link", name="· Item list").click()
+        files = page.get_by_role("list", name="Changed files")
+        expect(files).to_contain_text("items.py")
+        files.get_by_role("button", name="store.py").click()
+        expect(page.locator("pre.diff")).to_contain_text("+names = []")
+        expect(page.locator("pre.diff")).not_to_contain_text("items.py")
+        expect(page.get_by_text("Unchecked", exact=True)).to_be_visible()
+        launch = f'"{PYTHON}" -c "import time; {SERVE}"'
+        page.get_by_label("Command").fill(launch)
+        self.click("Start preview")
+        expect(
+            page.get_by_role("link", name="Open http://127.0.0.1:9/")
+        ).to_be_visible()
+        self.assertEqual(self.page.evaluate(CONTRAST), [])
+
+        page.get_by_role("link", name="Code map").click()
+        page.locator('a.node[title="store.py"]').click()
+        panel = page.get_by_role("complementary")
+        expect(panel).to_contain_text("Uses it directly")
+        expect(panel.get_by_role("link", name="page.py")).to_be_visible()
+        expect(panel.get_by_role("link", name="items.py")).to_be_visible()
+        expect(panel.get_by_role("link", name="main.py")).to_be_visible()
+        expect(panel).to_contain_text("are both changing this file")
+        page.get_by_text("View as a list").click()
+        name = page.get_by_role("rowheader", name="items.py", exact=True)
+        row = page.get_by_role("row").filter(has=name)
+        expect(row).to_contain_text("new")
+        self.assertEqual(self.page.evaluate(CONTRAST), [])
+        self.assertEqual(self.problems, [])
+
+    def test_an_empty_code_map_stays_readable_on_every_mat(self):
+        project, _ = self.pantry()
+        self.open(f"/web/project.html?project={project.id}#build/map")
+        empty = self.page.get_by_text("No Python or JavaScript files yet")
+        expect(empty).to_be_visible()
+        for mat in ("green", "black", "blue", "cream"):
+            self.page.evaluate(
+                "mat => { localStorage.setItem('arachne:mat', mat);"
+                " dispatchEvent(new Event('arachne:appearance')); }",
+                mat,
+            )
+            with self.subTest(mat=mat):
+                self.assertEqual(self.page.evaluate(CONTRAST), [])
+
     def test_text_stays_readable_on_every_mat(self):
         project, _ = self.pantry()
         self.open(f"/web/project.html?project={project.id}")
         self.click("Start: Expiry dates")
         self.click("Start: Item list")
         expect(self.lane("In review")).to_contain_text("Item list")
-        views = ("roadmap", "dependencies", "agents", "needs", "merge", "settings")
-        views += ("ui", "ui/theme", "ui/frame/new")
+        views = ("roadmap", "dependencies", "agents", "build", "build/map")
+        views += ("needs", "merge", "settings", "ui", "ui/theme", "ui/frame/new")
         for mat in ("green", "black", "blue", "cream"):
             self.page.evaluate(
                 "mat => { localStorage.setItem('arachne:mat', mat);"

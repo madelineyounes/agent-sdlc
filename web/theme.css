@@ -225,6 +225,8 @@ pre.diff { white-space: pre; overflow-wrap: normal; }
 .pick strong, .pick span { display: block; }
 .empty { display: grid; justify-items: center; gap: 12px; padding: 32px 20px; border: 1px dashed var(--line2); border-radius: var(--radius); background: var(--surface); color: var(--ink); text-align: center; }
 .empty .logo { width: 180px; }
+/* An empty state is a light card, even when it sits straight on a dark mat. */
+.on-mat .empty h2 { color: var(--ink); }
 .block { height: 20px; border-radius: 4px; background: var(--muted); }
 
 /* Forms */
@@ -265,6 +267,23 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); }
 .graph .node[data-state="In review"] { background: var(--good50); border-color: var(--good); }
 .graph .node[data-state="Waiting"] { border-style: dashed; border-color: var(--bad); }
 .graph .node[aria-current] { box-shadow: 0 0 0 3px var(--mat-acc); }
+.code-map .node { width: 170px; }
+.on-mat .note { color: var(--ink); }
+.code-map .node[data-file="editing"], .legend [data-file="editing"]::before { background: var(--warn); border-color: var(--ink); }
+.code-map .node[data-file="new"], .legend [data-file="new"]::before { border-style: dashed; border-color: var(--ink); }
+.code-map .node[data-file="planned"], .legend [data-file="planned"]::before { border-style: dashed; background: var(--muted); }
+.code-map .node[data-reach="direct"], .legend [data-reach="direct"]::before { box-shadow: inset 0 0 0 3px var(--warn); }
+.code-map .node[data-reach="reached"], .legend [data-reach="reached"]::before { border-style: dotted; border-color: var(--ink); border-width: 3px; }
+.code-map .node[data-reach="self"] { border-color: var(--acc900); border-width: 3px; }
+.legend { gap: 14px; font-size: var(--small); }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.legend li::before { content: ""; width: 18px; height: 12px; border: 2px solid var(--line2); border-radius: 3px; background: var(--surface); }
+.map-split { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1600px) { .map-split { grid-template-columns: minmax(0, 1fr) minmax(0, 300px); } }
+.build { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.build pre.diff { max-height: 420px; overflow: auto; }
+.pick[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+@media (max-width: 900px) { .build { grid-template-columns: minmax(0, 1fr); } }
 
 /* Welcome */
 .welcome { width: min(1080px, calc(100% - 48px)); }

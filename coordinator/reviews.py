@@ -37,6 +37,8 @@ class Prototype:
     directory: Path
     process: subprocess.Popen
     log: IO[bytes]
+    # A live preview runs in an attempt's own worktree, which stays when it stops.
+    owned: bool = True
 
     def describe(self) -> dict:
         size = self.log.seek(0, 2)
@@ -52,6 +54,16 @@ class Prototype:
             # A server that listens everywhere is opened through this computer.
             "url": re.sub(r"0\.0\.0\.0|\[::\]", "localhost", found[0]) if found else "",
         }
+
+
+def _command(launch: str) -> list[str]:
+    try:
+        command = shlex.split(launch)
+    except ValueError as error:
+        raise ValueError(f"The command could not be read: {error}") from error
+    if not command:
+        raise ValueError("Enter the command that opens the prototype.")
+    return command
 
 
 class Reviews:
@@ -145,16 +157,45 @@ class Reviews:
     ) -> None:
         """Run the builder's command in a fresh checkout of one commit."""
         self._candidate(project, revision, key, commit)
-        try:
-            command = shlex.split(launch)
-        except ValueError as error:
-            raise ValueError(f"The command could not be read: {error}") from error
-        if not command:
-            raise ValueError("Enter the command that opens the prototype.")
+        command = _command(launch)
         self.stop(project, key)
         repository = self._repository(project)
         root = repository.parent / f"{repository.name}-attempts"
         directory = allocate_worktree(repository, root, uuid4(), commit)
+        self._launch(project, key, command, commit, directory, owned=True)
+
+    def preview(self, project: str, attempt: Attempt, launch: str) -> None:
+        """Run the builder's command in a running attempt's worktree, unchecked."""
+        command = _command(launch)
+        directory = Path(attempt.worktree)
+        if not directory.is_dir():
+            raise ValueError("This attempt has no worktree to preview.")
+        key = f"live:{attempt.id}"
+        self.stop(project, key)
+        self._launch(
+            project, key, command, attempt.starting_commit, directory, owned=False
+        )
+
+    def live(self, project: str) -> dict[str, dict]:
+        """Describe each live preview by its attempt."""
+        with self.lock:
+            found = {
+                key[1].removeprefix("live:"): prototype.describe()
+                for key, prototype in self.prototypes.items()
+                if key[0] == project and key[1].startswith("live:")
+            }
+        return found
+
+    def _launch(
+        self,
+        project: str,
+        key: str,
+        command: list[str],
+        commit: str,
+        directory: Path,
+        *,
+        owned: bool,
+    ) -> None:
         log = TemporaryFile()  # noqa: SIM115 - Stays open while the prototype runs.
         try:
             process = subprocess.Popen(  # nosec B603: The builder's command, no shell.
@@ -168,10 +209,12 @@ class Reviews:
             )
         except OSError as error:
             log.close()
-            self._discard(project, directory)
+            if owned:
+                self._discard(project, directory)
             raise ValueError(f"The prototype did not start: {error}") from error
+        found = Prototype(commit, directory, process, log, owned)
         with self.lock:
-            self.prototypes[(project, key)] = Prototype(commit, directory, process, log)
+            self.prototypes[(project, key)] = found
 
     def stop(self, project: str, key: str) -> None:
         with self.lock:
@@ -179,7 +222,8 @@ class Reviews:
         if prototype:
             end_process(prototype.process)
             prototype.log.close()
-            self._discard(project, prototype.directory)
+            if prototype.owned:
+                self._discard(project, prototype.directory)
 
     def _discard(self, project: str, directory: Path) -> None:
         with suppress(OSError, ValueError):

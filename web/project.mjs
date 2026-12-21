@@ -1,5 +1,6 @@
 import { agentsView } from "./agents.mjs";
 import { coordinatorRequest } from "./api.mjs";
+import { buildView } from "./build.mjs";
 import { h, replaceView } from "./dom.mjs";
 import { active } from "./format.mjs";
 import { mergeView } from "./merge.mjs";
@@ -11,7 +12,7 @@ import { emptyState, loadingState, sidebar } from "./shell.mjs";
 import { uiView } from "./ui.mjs";
 
 const views = new Map(Object.entries({
-  roadmap: roadmapView, dependencies: dependenciesView, agents: agentsView,
+  roadmap: roadmapView, dependencies: dependenciesView, agents: agentsView, build: buildView,
   needs: needsView, merge: mergeView, plan: planView, settings: settingsView, ui: uiView,
 }));
 const id = new URLSearchParams(location.search).get("project");
@@ -22,7 +23,7 @@ let timer;
 let shown = "";
 
 const context = {
-  local: {}, runners: [], library: [], board: null, plan: null, needs: [],
+  local: {}, runners: [], library: [], board: null, plan: null, needs: [], build: null,
   request: (url, body) => coordinatorRequest(url, { project: id, revision: context.board?.spec.number, ...body }),
   query: (url, values) => coordinatorRequest(`${url}?${new URLSearchParams({ project: id, revision: context.board.spec.number, ...values })}`),
   fail: error => { failure.textContent = error.message; },
@@ -93,12 +94,14 @@ async function load() {
     query.set("revision", spec.approved.number);
     context.board = await coordinatorRequest(`/api/tasks?${query}`);
     context.needs = context.board.needs;
+    // Reading worktrees costs more than the board, so only Build asks for it.
+    context.build = route()[0] === "build" ? await coordinatorRequest(`/api/build?${query}`) : null;
   } else {
     const { projects } = await coordinatorRequest("/api/overview");
     context.board = null;
     context.needs = projects.find(project => project.id === id)?.needs ?? [];
   }
-  const now = JSON.stringify([context.spec, context.board, context.needs]);
+  const now = JSON.stringify([context.spec, context.board, context.needs, context.build]);
   if (now !== shown || !context.route) {
     shown = now;
     paint();
@@ -110,7 +113,8 @@ function watch() {
   clearTimeout(timer);
   const { tasks = [], reviews = {} } = context.board ?? {};
   const busy = tasks.some(({ attempts: [latest] }) => active.includes(latest?.status))
-    || Object.values(reviews).some(review => review.busy || review.prototype?.running);
+    || Object.values(reviews).some(review => review.busy || review.prototype?.running)
+    || Object.values(context.build?.previews ?? {}).some(preview => preview.running);
   timer = setTimeout(refresh, busy ? 2000 : 15000);
 }
 
@@ -135,6 +139,7 @@ addEventListener("hashchange", () => {
   failure.textContent = "";
   const [before, part] = context.route ?? [];
   paint();
+  if (context.route[0] === "build" && before !== "build") refresh();
   const [name, selected] = context.route;
   // Move to what was opened, so a keyboard or screen reader starts there.
   if (name === "roadmap" && selected && selected !== part) {

@@ -128,7 +128,7 @@ jobs:
         if: ${{ needs.changes.outputs.code == 'true' }}
         run: |
           for file in web/*.js web/*.mjs prototype/*.mjs; do node --check "$file"; done
-          node --experimental-test-coverage --test-coverage-include=web/format.mjs --test-coverage-include=prototype/projects.mjs --test-coverage-include=web/uispec.mjs \
+          node --experimental-test-coverage --test-coverage-include=web/format.mjs --test-coverage-include=prototype/projects.mjs --test-coverage-include=web/uispec.mjs --test-coverage-include=web/codemap.mjs \
             --test-coverage-lines=80 --test-coverage-branches=70 --test-coverage-functions=80 \
             --test tests/web.test.mjs tests/projects.test.mjs tests/sketch.test.mjs
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0

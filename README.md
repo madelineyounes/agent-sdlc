@@ -106,6 +106,8 @@ When you approve a later spec revision, its tasks carry forward with their statu
 
 Each attempt runs in its own worktree, in a folder beside the checkout. Progress shows on the card, and history survives a reload or restart.
 
+**Watch the work in Build.** **Live build** shows each running attempt's changed files, its diff so far, and its activity. **Start preview** runs your command in that attempt's worktree, apart from Arachne, and labels it **Unchecked** until the attempt finishes and its required checks pass. **Code map** shows which files import which, read from Python and JavaScript imports, and marks files being edited, new, or mentioned by a task that hasn't started. Pick a file to see what a change to it could reach and which running attempts rely on it. Both views warn when two attempts change the same file, and the map has a list view. Imports can miss links through an API, database, or settings, so the map never approves or blocks work.
+
 **Limits.** By default an attempt stops after 60 minutes, or after 15 minutes without output. Change this under **Limits for each attempt**, where you can also set automatic retries and a spend limit (Claude Code only). The card says which limit was hit, and the worktree is kept. Cost and tokens show as unknown when the runner doesn't report them.
 
 **When an agent needs you.** The agent ends its turn and its question appears under **Needs you**, with a recommendation, the options, and the tasks waiting on it. Other tasks keep running. Pick an answer and give a reason, and Arachne continues in the same worktree. If it doesn't restart, choose **Continue** on the card.

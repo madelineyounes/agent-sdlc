@@ -4,7 +4,7 @@ The goal is to take one personal project from a sketch to a verified prototype. 
 
 ## Starting point
 
-The app saves projects, specs, tasks, attempts, and decisions through the coordinator, and can run a task with a live agent. Welcome, Roadmap, Agents, Needs you, Ready to merge, and Settings follow the [v2 mockups](mockups/README.md). Brainstorm, Sketch, Spec, Learn, and Library keep their earlier layout in the new colors until milestone 4 rebuilds them. An existing GitHub repository can be attached to build on what it already plans. [Pilot screens #67](https://github.com/madelineyounes/agent-sdlc/issues/67)
+The app saves projects, specs, tasks, attempts, and decisions through the coordinator, and can run a task with a live agent. Welcome, Roadmap, Agents, Needs you, Ready to merge, and Settings follow the [v2 mockups](mockups/README.md). Brainstorm, Sketch, Spec, Learn, and Library keep their earlier layout in the new colors until milestone 4 rebuilds them. An existing GitHub repository can be attached to build on what it already plans. [Pilot screens #67](https://github.com/madelineyounes/agent-sdlc/issues/67) Build shows live work and the Code map ahead of the rest of milestone 4. [Live build and Code map #70](https://github.com/madelineyounes/agent-sdlc/issues/70)
 
 ## Milestones
 

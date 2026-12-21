@@ -132,6 +132,22 @@ class SpecTests(unittest.TestCase):
             encoded = (302, "/web/project.html?project=a%0D%0Ab")
             self.assertEqual(self.page(client, "/?project=a%0d%0ab"), encoded)
 
+    def test_build_says_what_it_needs_and_previews_only_running_work(self):
+        with self.client() as client:
+            self.request(client, self.draft())
+            self.request(client, self.approval(1))
+            status, build = self.request(client, path="/api/build")
+            self.assertEqual(status, 200)
+            self.assertFalse(build["available"])
+            self.assertEqual(build["previews"], {})
+            preview = {"project": PROJECT["id"], "revision": 1, "action": "preview"}
+            preview |= {"attempt": str(uuid4()), "launch": "python -m http.server"}
+            status, refused = self.request(client, preview, "/api/build")
+            self.assertEqual(status, 400)
+            self.assertIn("still running", refused["error"])
+            status, _ = self.request(client, {**preview, "action": "go"}, "/api/build")
+            self.assertEqual(status, 400)
+
     def test_the_overview_says_what_waits_in_each_project(self):
         with self.client() as client:
             self.request(client, self.draft())
