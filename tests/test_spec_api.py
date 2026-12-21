@@ -129,6 +129,8 @@ class SpecTests(unittest.TestCase):
             saved = f"?project={PROJECT['id']}"
             workspace = (302, f"/web/project.html{saved}")
             self.assertEqual(self.page(client, f"/{saved}"), workspace)
+            encoded = (302, "/web/project.html?project=a%0D%0Ab")
+            self.assertEqual(self.page(client, "/?project=a%0d%0ab"), encoded)
 
     def test_the_overview_says_what_waits_in_each_project(self):
         with self.client() as client:

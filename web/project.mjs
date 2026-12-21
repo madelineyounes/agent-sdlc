@@ -59,7 +59,7 @@ async function act(url, body, form = "") {
 
 function route() {
   const [view, ...rest] = location.hash.slice(1).split("/");
-  return views[view] ? [view, ...rest] : ["roadmap"];
+  return Object.hasOwn(views, view) ? [view, ...rest] : ["roadmap"];
 }
 
 function paint(finished = "") {

@@ -6,7 +6,7 @@ from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import TCPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 from uuid import UUID
 
 from coordinator.attempts import Attempts, allowed_checkout
@@ -267,6 +267,8 @@ def create_server(
         def _redirect_home(self, query: str) -> None:
             """Send / to Welcome, and an older project address to its workspace."""
             page = "project.html" if "project" in parse_qs(query) else "index.html"
+            # Rebuild the query so only encoded text reaches the header.
+            query = urlencode(parse_qsl(query))
             self.send_response(HTTPStatus.FOUND)
             self.send_header(
                 "Location", f"/web/{page}" + (f"?{query}" if query else "")
