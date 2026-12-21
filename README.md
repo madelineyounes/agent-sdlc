@@ -8,9 +8,11 @@ Arachne is a design tool and code factory for personal projects and rapid protot
 
 ## Why "Arachne"?
 
-In Greek myth, Arachne was a weaver so skilled that she challenged the goddess Athena to a contest. Her tapestry was flawless, and every thread in it told a story. Athena turned her into a spider, so she could keep weaving for ever.
+In Greek myth, Arachne was a mortal weaver who boasted that she was better than Athena, the goddess of weaving, and challenged her to a contest. Her tapestry was flawless, and every thread in it told a story. But she had dared to rival a god, and for that hubris Athena turned her into a spider, doomed to weave for ever.
 
-The tool does the same kind of work:
+Building an agentic software lifecycle is a similar kind of hubris. It assumes a mortal builder, armed with a handful of coding agents, can match a whole engineering team. We may well share Arachne's fate, spinning threads for ever and never quite finishing. The name is a reminder to stay humble: keep a person making the decisions, and demand evidence before trusting the weave.
+
+Arachne also does the same kind of work its namesake did:
 
 - **It weaves many threads into one piece.** Specs, sources, decisions, tasks, GitHub issues, agent sessions, and commits are separate strands. Arachne ties them together into one project record.
 - **The weave tells the story.** Every commit links back to the task, spec criteria, decisions, and sources behind it, so you can read why the code exists, not just what it does.
