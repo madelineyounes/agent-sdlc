@@ -65,7 +65,8 @@ function route() {
 function paint(finished = "") {
   context.route = route();
   const [name] = context.route;
-  const view = views.get(name)(context);
+  const show = views.has(name) ? views.get(name) : roadmapView;
+  const view = show(context);
   const { board, project, needs } = context;
   const tasks = board?.tasks ?? [];
   const heading = h("div", {}, h("h1", { tabindex: -1 }, view.title), view.lead && h("p", { class: "muted" }, view.lead));
