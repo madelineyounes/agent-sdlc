@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from coordinator.github_links import GitHubLink
+from coordinator.ui_spec import changed_criteria, clean_frames, clean_theme
 
 if TYPE_CHECKING:
     from coordinator.runners import RunnerEvent
@@ -291,6 +292,10 @@ CREATE TABLE github_plans (
     content TEXT NOT NULL
 )
 """,
+    """
+ALTER TABLE spec_revisions ADD COLUMN frames TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE spec_revisions ADD COLUMN theme TEXT NOT NULL DEFAULT 'null'
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -491,6 +496,9 @@ class SpecRevision:
     criteria: str
     sources: tuple[Source, ...]
     rationale: str | None
+    # Screens of the app being built, each linked to criteria, and its look.
+    frames: tuple[dict, ...] = ()
+    theme: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -874,7 +882,7 @@ class Store:
     @staticmethod
     def _get_spec(db: sqlite3.Connection, project_id: str) -> SpecState:
         revisions = db.execute(
-            """SELECT number, journey, criteria, sources, rationale
+            """SELECT number, journey, criteria, sources, rationale, frames, theme
                FROM spec_revisions AS revisions
                LEFT JOIN approvals AS approvals ON approvals.project_id = revisions.project_id
                    AND approvals.decision_id = revisions.decision_id
@@ -884,18 +892,20 @@ class Store:
         )
         latest = None
         carries = ()
-        for number, journey, criteria, sources, rationale in revisions:
+        for number, journey, criteria, sources, rationale, frames, theme in revisions:
             revision = SpecRevision(
                 number,
                 journey,
                 criteria,
                 tuple(Source(**source) for source in json.loads(sources)),
                 rationale,
+                tuple(json.loads(frames)),
+                json.loads(theme),
             )
             if latest is None:
                 latest = revision
                 if rationale is None:
-                    rows = Store._carried_tasks(db, project_id, criteria)
+                    rows = Store._carried_tasks(db, project_id, revision)
                     carries = tuple((title, changed) for _, title, changed in rows)
             if rationale is not None:
                 return SpecState(latest, revision, carries)
@@ -903,11 +913,12 @@ class Store:
 
     @staticmethod
     def _carried_tasks(
-        db: sqlite3.Connection, project_id: str, criteria: str
+        db: sqlite3.Connection, project_id: str, draft: SpecRevision
     ) -> list[tuple[str, str, bool]]:
-        """List each task and whether these criteria change one that it links to."""
+        """List each task and whether this draft changes a criterion or frame it uses."""
         rows = db.execute(
-            """SELECT tasks.id, title, spec_tasks.criteria, spec_revisions.criteria
+            """SELECT tasks.id, title, spec_tasks.criteria, spec_revisions.criteria,
+                   spec_revisions.frames, spec_revisions.theme
                FROM spec_tasks
                JOIN tasks ON tasks.project_id = spec_tasks.project_id
                    AND tasks.id = spec_tasks.task_id
@@ -916,13 +927,64 @@ class Store:
                WHERE spec_tasks.project_id = ? ORDER BY title, tasks.id""",
             (project_id,),
         )
-        new = spec_criteria(criteria)
+        new = spec_criteria(draft.criteria)
         result = []
-        for task_id, title, linked, previous in rows:
+        for task_id, title, linked, previous, frames, theme in rows:
             old = spec_criteria(previous)
-            changed = any(old.get(key) != new.get(key) for key in json.loads(linked))
-            result.append((task_id, title, changed))
+            looks = changed_criteria(
+                json.loads(frames), draft.frames, json.loads(theme), draft.theme
+            )
+            keys = json.loads(linked)
+            changed = any(old.get(key) != new.get(key) for key in keys)
+            result.append((task_id, title, changed or bool(looks & set(keys))))
         return result
+
+    def frame_effects(
+        self, project_id: str, expected: int, frames: list, theme: dict | None
+    ) -> list[dict]:
+        """The tasks whose screens or look an edit to the latest revision changes."""
+        with self._transaction() as db:
+            latest = self._get_spec(db, project_id).latest
+            if latest is None or latest.number != expected:
+                raise StaleRevision("The spec changed. Reload it before editing.")
+            frames = clean_frames(frames, spec_criteria(latest.criteria))
+            theme = clean_theme(theme)
+            changed = changed_criteria(latest.frames, frames, latest.theme, theme)
+            rows = db.execute(
+                """SELECT title, spec_tasks.criteria FROM spec_tasks
+                   JOIN tasks ON tasks.project_id = spec_tasks.project_id
+                       AND tasks.id = spec_tasks.task_id
+                   WHERE spec_tasks.project_id = ? AND tasks.done = 0
+                   ORDER BY title""",
+                (project_id,),
+            )
+            effects = []
+            for title, linked in rows:
+                keys = sorted(
+                    changed & set(json.loads(linked)), key=lambda k: int(k[3:])
+                )
+                if keys:
+                    effects.append({"title": title, "criteria": keys})
+            return effects
+
+    def earlier_themes(self, project_id: str) -> list[dict]:
+        """The newest theme of each other project, to use again."""
+        with self._transaction() as db:
+            rows = db.execute(
+                """SELECT name, theme FROM spec_revisions
+                   JOIN projects ON projects.id = spec_revisions.project_id
+                   WHERE project_id != ? AND theme != 'null'
+                   ORDER BY name, number DESC""",
+                (project_id,),
+            )
+            themes, seen = [], set()
+            for name, theme in rows:
+                if name not in seen:
+                    seen.add(name)
+                    themes.append(
+                        {**json.loads(theme), "source": f"Used before: {name}"}
+                    )
+            return themes
 
     def save_spec(
         self,
@@ -931,7 +993,10 @@ class Store:
         journey: str,
         criteria: str,
         sources: tuple[Source, ...],
+        frames: list | None = None,
+        theme: dict | None | str = "keep",
     ) -> SpecState:
+        """Save a draft revision. Frames and theme carry over unless given."""
         with self._transaction(write=True) as db:
             current = self._get_spec(db, project.id)
             latest = current.latest
@@ -944,8 +1009,24 @@ class Store:
                 (project.id,),
             )
             criteria = _number_criteria(criteria, [text for (text,) in history])
-            draft = (journey, criteria, sources)
-            if latest and (latest.journey, latest.criteria, latest.sources) == draft:
+            if frames is None:
+                frames = list(latest.frames) if latest else []
+            if theme == "keep":
+                theme = latest.theme if latest else None
+            frames = clean_frames(frames, spec_criteria(criteria))
+            theme = clean_theme(theme)
+            draft = (journey, criteria, sources, frames, theme)
+            if (
+                latest
+                and (
+                    latest.journey,
+                    latest.criteria,
+                    latest.sources,
+                    latest.frames,
+                    latest.theme,
+                )
+                == draft
+            ):
                 return current
             self._save_project(db, project)
             number = (number or 0) + 1
@@ -956,7 +1037,7 @@ class Store:
                 (project.id, decision_id, str(number), question),
             )
             db.execute(
-                "INSERT INTO spec_revisions VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO spec_revisions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     project.id,
                     number,
@@ -964,6 +1045,8 @@ class Store:
                     journey,
                     criteria,
                     json.dumps([asdict(source) for source in sources]),
+                    json.dumps(frames),
+                    json.dumps(theme),
                 ),
             )
             return self._get_spec(db, project.id)
@@ -984,7 +1067,7 @@ class Store:
                 (project_id, f"spec:{number}", rationale),
             )
             # Every revision, so tasks stranded by earlier approvals come back too.
-            carried = self._carried_tasks(db, project_id, current.latest.criteria)
+            carried = self._carried_tasks(db, project_id, current.latest)
             db.executemany(
                 """UPDATE spec_tasks SET revision = ?, needs_review = needs_review OR ?
                    WHERE project_id = ? AND task_id = ?""",

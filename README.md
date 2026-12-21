@@ -71,6 +71,7 @@ Plan  →  Break into tasks  →  Run agents  →  Review and verify  →  Learn
 - **Sketch canvas.** Add notes, boxes, ellipses, and connectors. Changes save as you go. **Preview** a tidy layout before applying it, and **Undo layout** to go back.
 - **Library.** Keep reusable tools, patterns, prompts, and check commands, linked from the home page. Choose **Insert from Library** in Brainstorm to add one to a project. Arachne also suggests Library entries from approved specs and passing checks, but saves one only when you choose **Save to Library**.
 - **Spec.** Save a spec draft. It copies the saved sources and links each cited claim to its source. Each acceptance criterion gets a number, such as `AC-3`. To approve a revision, enter a rationale and choose **Approve saved revision**.
+- **UI specs.** Sketch each screen of the app as a frame, and link it to the criteria it meets. Write one line per element, such as `# Pantry`, `[Add an item]`, or `- Milk | 3 days`. Under **Theme**, make theme options from a photo, a description, another project's theme, or a starter theme. Before a frame or theme is saved, Arachne lists the tasks it changes. Each save makes a new spec draft. Once you approve it, an agent's brief includes the frames for its task's criteria, and the theme.
 
 > **Tip:** Keep a criterion's number when you reword it, so its tasks stay linked. If your spec was approved before criteria had numbers, save and approve it again.
 

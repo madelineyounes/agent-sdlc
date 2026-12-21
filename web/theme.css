@@ -290,8 +290,30 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); }
 .swatches i { width: 56px; height: 56px; border: 1px solid var(--line2); border-radius: 10px; background-color: var(--mat-bg); }
 .swatches :checked + i { outline: 3px solid var(--ink); outline-offset: 3px; }
 
+/* UI specs: frames are drawn in the app's own theme, not Arachne's */
+.frames, .theme-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+.frame-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--surface); color: var(--ink); text-decoration: none; }
+.frame-card:hover { border-color: var(--ink); }
+.phone { display: flex; flex-direction: column; gap: 10px; min-height: 300px; max-width: 260px; padding: 22px 16px; border: 6px solid #222; border-radius: 26px; background: var(--f-page); color: var(--f-text); font: 14px/1.35 var(--f-font); overflow: hidden; }
+.phone .f-heading { font-size: 18px; }
+.phone .f-button { margin-top: auto; padding: 10px; border-radius: var(--f-corners); background: var(--f-primary); color: var(--f-on); font-weight: 600; text-align: center; }
+.phone .f-button + .f-button { margin-top: 0; }
+.phone .f-notice { padding: 8px 10px; border-left: 4px solid var(--f-accent); border-radius: var(--f-corners); background: color-mix(in srgb, var(--f-accent) 14%, var(--f-page)); }
+.phone .f-row, .phone .f-field { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--f-line); }
+.phone .f-field { flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--f-line); border-radius: var(--f-corners); }
+.phone .f-label, .phone .f-value { font-size: 12px; opacity: .8; }
+.frame-editor { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; align-items: start; }
+.frame-editor fieldset { border: 0; padding: 0; }
+.theme-colours { display: flex; flex-wrap: wrap; gap: 16px; }
+.theme-colours li { display: grid; justify-items: center; gap: 4px; font-size: var(--small); }
+.theme-colours i { width: 48px; height: 48px; border: 1px solid var(--line2); border-radius: 10px; }
+.theme-option .phone { min-height: 240px; }
+.add-theme { align-items: end; gap: 24px; }
+.problem { color: var(--bad); font-weight: 600; }
+.pending { border-width: 2px; border-color: var(--ink); }
+
 @media (max-width: 860px) {
-  .shell, .split { grid-template-columns: minmax(0, 1fr); }
+  .shell, .split, .frame-editor { grid-template-columns: minmax(0, 1fr); }
   .sidebar { display: grid; grid-template-columns: 1fr 1fr; padding-bottom: 16px; border-right: 0; }
   .sidebar .count { margin-left: 0; }
   .sheet { width: calc(100% - 24px); padding: 24px 18px; }

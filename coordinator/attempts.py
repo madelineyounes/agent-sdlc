@@ -24,6 +24,7 @@ from coordinator.store import (
     Store,
     spec_criteria,
 )
+from coordinator.ui_spec import frames_brief
 from coordinator.verification import integration_commit
 from coordinator.worktrees import allocate_worktree, contains, git
 
@@ -115,6 +116,10 @@ def task_brief(task: BoardTask, spec: SpecRevision) -> str:
         ("Task", [task.title]),
         ("Goal", [task.goal] if task.goal else []),
         ("Acceptance criteria", met),
+        (
+            "Screens for these criteria",
+            frames_brief(spec.frames, spec.theme, task.criteria),
+        ),
         ("Checks that will run on your work", checks),
         ("User journey for the whole project", [spec.journey]),
         ("Limits", ["Work only in this directory. Do not push or open pull requests."]),

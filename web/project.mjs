@@ -8,10 +8,11 @@ import { planView } from "./plan.mjs";
 import { dependenciesView, roadmapView } from "./roadmap.mjs";
 import { save, saved, settingsView } from "./settings.mjs";
 import { emptyState, loadingState, sidebar } from "./shell.mjs";
+import { uiView } from "./ui.mjs";
 
 const views = new Map(Object.entries({
   roadmap: roadmapView, dependencies: dependenciesView, agents: agentsView,
-  needs: needsView, merge: mergeView, plan: planView, settings: settingsView,
+  needs: needsView, merge: mergeView, plan: planView, settings: settingsView, ui: uiView,
 }));
 const id = new URLSearchParams(location.search).get("project");
 const app = document.querySelector("#app");

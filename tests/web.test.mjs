@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { explainChoice } from "../prototype/learn.mjs";
 import { checkSummary, duration, formatChecks, graphColumns, mergeable, money, numberedAttempts, parseChecks, parseTags, waitingOn } from "../web/format.mjs";
 import { markdownBlocks } from "../web/markdown.mjs";
+import { contrast, frameId, onColour, parseLines, photoTheme, readability } from "../web/uispec.mjs";
 
 test("required checks keep commands that contain colons", () => {
   const text = "Unit tests: python -m unittest\nDocs: curl http://localhost: 80\nDesign review";
@@ -86,4 +87,39 @@ test("planning documents are split into headings, steps, tables, and code", () =
     { kind: "table", rows: [["A", "B"], ["1", "2"]] },
     { kind: "code", text: "# not a heading" },
   ]);
+});
+
+test("a frame's lines become headings, buttons, fields, rows, and notices", () => {
+  const parts = parseLines("# Pantry\n\n[ Save ]\nName: Milk\n- Eggs | 6 days\n* Rice\n! Milk expires soon\nPoint at the barcode");
+  assert.deepEqual(parts.map(({ kind }) => kind), ["heading", "button", "field", "row", "row", "notice", "text"]);
+  assert.deepEqual(parts[1], { kind: "button", text: "Save" });
+  assert.deepEqual(parts[2], { kind: "field", text: "Name", value: "Milk" });
+  assert.deepEqual(parts[3], { kind: "row", text: "Eggs", value: "6 days" });
+  assert.deepEqual(parts[4], { kind: "row", text: "Rice", value: "" });
+  assert.equal(frameId("Confirm item!", ["confirm-item", "confirm-item-2"]), "confirm-item-3");
+  assert.equal(frameId("???", []), "frame");
+});
+
+test("a theme warns when its text or buttons are hard to read", () => {
+  assert.equal(Math.round(contrast("#000000", "#ffffff")), 21);
+  assert.equal(onColour("#1565a8"), "#ffffff");
+  assert.equal(onColour("#ffe34d"), "#111111");
+  const theme = { page: "#ffffff", text: "#1a1a1a", primary: "#2f5bd3" };
+  assert.deepEqual(readability(theme), []);
+  assert.equal(readability({ ...theme, text: "#cccccc", primary: "#eeeeee" }).length, 2);
+});
+
+test("a photo's common colours make a readable theme", () => {
+  const pixels = [];
+  const paint = (rgb, count) => { for (let i = 0; i < count; i += 1) pixels.push(...rgb, 255); };
+  paint([240, 230, 210], 60); paint([40, 30, 20], 20); paint([250, 220, 0], 15); paint([30, 90, 200], 10); paint([9, 9, 9], 0);
+  pixels.push(255, 0, 0, 0);
+  const theme = photoTheme(Uint8ClampedArray.from(pixels), "stall.jpg");
+  assert.equal(theme.source, "From a photo: stall.jpg");
+  assert.deepEqual(readability(theme), []);
+  assert.ok(contrast(theme.accent, theme.page) >= 3);
+  assert.notEqual(theme.primary, theme.accent);
+  assert.equal(photoTheme(Uint8ClampedArray.from([1, 2, 3, 0])), null);
+  const grey = photoTheme(Uint8ClampedArray.from([200, 200, 200, 255, 120, 120, 120, 255]), "grey.png");
+  assert.match(grey.page, /^#[0-9a-f]{6}$/);
 });
