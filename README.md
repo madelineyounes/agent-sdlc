@@ -10,7 +10,7 @@ Arachne is a design tool and code factory for personal projects and rapid protot
 
 In Greek myth, Arachne was a mortal weaver who boasted that she was better than Athena, the goddess of weaving, and challenged her to a contest. Her tapestry was flawless, and every thread in it told a story. But she had dared to rival a god, and for that hubris Athena turned her into a spider, doomed to weave for ever.
 
-Building an agentic software lifecycle is a similar kind of hubris. It assumes a mortal builder, armed with a handful of coding agents, can match a whole engineering team. We may well share Arachne's fate, spinning threads for ever and never quite finishing. The name is a reminder to stay humble: keep a person making the decisions, and demand evidence before trusting the weave.
+Handing software development to AI agents is a similar kind of hubris. It assumes one person with a few coding agents can do the work of a whole engineering team. We may well share Arachne's fate, spinning threads for ever and never quite finishing. The name is a reminder to stay humble: keep a person making the decisions, and demand evidence before trusting the weave.
 
 Arachne also does the same kind of work its namesake did:
 
