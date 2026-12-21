@@ -21,6 +21,7 @@ jobs:
     permissions:
       actions: write
       contents: write
+      issues: write
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -48,7 +49,14 @@ jobs:
           gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json author,body > "$RUNNER_TEMP/agent-sdlc-pr.json"
           python3 -m scripts.check_issue_links "$RUNNER_TEMP/agent-sdlc-pr.json"
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$pr/files" --jq '.[].filename')
+          # GitHub does not close linked issues when the Actions token merges, so close them here.
+          issues=$(gh pr view "$pr" --repo "$GITHUB_REPOSITORY" --json closingIssuesReferences |
+            jq -r --arg repo "$GITHUB_REPOSITORY" '.closingIssuesReferences[] |
+              select("\(.repository.owner.login)/\(.repository.name)" | ascii_downcase == ($repo | ascii_downcase)) | .number')
           gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$HEAD_SHA"
+          for issue in $issues; do
+            gh issue close "$issue" --repo "$GITHUB_REPOSITORY" --reason completed --comment "Closed by #$pr."
+          done
           if grep -Fxq -e .github/roadmap-dependencies.json -e .github/workflows/roadmap.yml <<< "$files"; then
             gh workflow run roadmap.yml --repo "$GITHUB_REPOSITORY" --ref main
           fi

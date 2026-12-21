@@ -17,7 +17,7 @@ When a change touches only documentation (Markdown files and anything under `doc
 
 Run the page tests locally with `node --test tests/*.test.mjs`. With the CI requirements and Google Chrome installed, run the browser tests with `python -m unittest tests.browser.test_pilot`. Keep Python application dependencies in `requirements.txt` so CI installs and audits them. Add build and integration tests to the required check as those features land.
 
-Ready PRs from branches in this repository are squash-merged after `ci-required` passes for the current head commit. Drafts wait until they are marked ready, which starts a fresh CI run. Fork PRs use manual review and merging. GitHub's branch rules still apply to automatic merges.
+Ready PRs from branches in this repository are squash-merged after `ci-required` passes for the current head commit. Drafts wait until they are marked ready, which starts a fresh CI run. Fork PRs use manual review and merging. GitHub's branch rules still apply to automatic merges. After an automatic merge, the workflow closes the issues the PR names with `Closes #N`, because GitHub does not close them for merges made by the Actions token.
 
 The merge workflow runs from the default branch and uses GitHub metadata to resolve the PR and checked commit. It checks the current PR description using the validator from the default branch before merging. Use `Closes #N` for completed issue work, `Refs #N` for partial work, or `No issue:` with a reason. Dependabot PRs skip this check. Create issue-backed branches from the issue's **Development** section.
 
