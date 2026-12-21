@@ -4,9 +4,11 @@ This needs Playwright and an installed Google Chrome, so CI runs it as its own s
 python -m unittest tests.browser.test_pilot -v
 """
 
+import struct
 import subprocess  # nosec B404: Tests use a disposable Git repository.
 import sys
 import unittest
+import zlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -55,6 +57,26 @@ CONTRAST = """() => {
   }
   return found;
 }"""
+
+
+def picture(width=8, height=8):
+    """A small PNG: a cream top half and a red bottom half."""
+    rows = b"".join(
+        b"\x00" + bytes((240, 230, 210) if y < height // 2 else (200, 40, 30)) * width
+        for y in range(height)
+    )
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
 
 
 class PantrySession(ScriptedSession):
@@ -315,6 +337,49 @@ class PilotTests(unittest.TestCase):
         expect(page.get_by_text("1 criterion has no task")).to_be_visible()
         self.assertEqual(self.problems, [])
 
+    def test_a_frame_and_a_theme_are_checked_then_saved_to_the_spec(self):
+        project, _ = self.pantry()
+        page = self.page
+        self.open(f"/web/project.html?project={project.id}#ui")
+        expect(page.get_by_role("link", name="Frames · 0")).to_be_visible()
+        self.click("Add a frame", "link")
+        page.get_by_label("Screen name").fill("Pantry list")
+        page.get_by_role("checkbox", name="AC-1").check()
+        page.get_by_label("Layout").fill("# Pantry\n- Milk | 3 days\n[Add an item]")
+        preview = page.locator(".frame-preview")
+        expect(preview.get_by_text("3 days")).to_be_visible()
+        self.click("Check what this changes")
+        pending = page.get_by_role("region", name="Before you save: add Pantry list")
+        expect(pending).to_contain_text("Item list")
+        expect(pending).not_to_contain_text("Reminders")
+        # Nothing is saved until the builder says so.
+        self.assertEqual(self.store.get_spec(project.id).latest.number, 1)
+        self.click("Save to the spec draft")
+        expect(page.get_by_role("link", name="Edit Pantry list")).to_be_visible()
+        expect(page.get_by_text("Revision 2 is a draft")).to_be_visible()
+
+        self.click("Theme", "link")
+        page.get_by_label("A description").fill("warm and friendly")
+        self.click("Make theme options")
+        described = page.get_by_role("region", name="From your description")
+        expect(described).to_contain_text("Warm")
+        described.get_by_role("button", name="Use this theme").click()
+        expect(
+            page.get_by_role("region", name="Before you save: use the Warm theme")
+        ).to_contain_text("Item list")
+        self.click("Save to the spec draft")
+        expect(page.get_by_role("heading", name="App theme: Warm")).to_be_visible()
+        page.locator("input[type=file]").set_input_files(
+            {"name": "stall.png", "mimeType": "image/png", "buffer": picture()}
+        )
+        expect(page.get_by_role("region", name="From a photo")).to_contain_text(
+            "From stall.png"
+        )
+        latest = self.store.get_spec(project.id).latest
+        self.assertEqual((latest.number, latest.theme["name"]), (3, "Warm"))
+        self.assertEqual(latest.frames[0]["criteria"], ["AC-1"])
+        self.assertEqual(self.problems, [])
+
     def test_text_stays_readable_on_every_mat(self):
         project, _ = self.pantry()
         self.open(f"/web/project.html?project={project.id}")
@@ -322,6 +387,7 @@ class PilotTests(unittest.TestCase):
         self.click("Start: Item list")
         expect(self.lane("In review")).to_contain_text("Item list")
         views = ("roadmap", "dependencies", "agents", "needs", "merge", "settings")
+        views += ("ui", "ui/theme", "ui/frame/new")
         for mat in ("green", "black", "blue", "cream"):
             self.page.evaluate(
                 "mat => { localStorage.setItem('arachne:mat', mat);"
@@ -341,6 +407,8 @@ class PilotTests(unittest.TestCase):
             "/web/index.html",
             f"/web/project.html?project={project.id}",
             f"/web/project.html?project={project.id}#settings",
+            f"/web/project.html?project={project.id}#ui/theme",
+            f"/web/project.html?project={project.id}#ui/frame/new",
             f"/prototype/plan.html?project={project.id}",
         ):
             self.open(path)

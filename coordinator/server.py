@@ -44,6 +44,7 @@ from coordinator.store import (
     Store,
     spec_criteria,
 )
+from coordinator.ui_spec import STARTERS, described_themes
 
 ROOT = Path(__file__).resolve().parents[1]
 # The only folders a browser can read. Each URL matches its path in the repository.
@@ -61,6 +62,7 @@ ATTEMPTS_ROUTE = "/api/attempts"
 REVIEWS_ROUTE = "/api/reviews"
 OVERVIEW_ROUTE = "/api/overview"
 PLAN_ROUTE = "/api/plan"
+UI_ROUTE = "/api/ui"
 
 
 def _project_id(value: str) -> str:
@@ -316,6 +318,7 @@ def create_server(
                 REVIEWS_ROUTE,
                 OVERVIEW_ROUTE,
                 PLAN_ROUTE,
+                UI_ROUTE,
             }:
                 super().do_GET()
                 return
@@ -341,6 +344,9 @@ def create_server(
                 elif route.path == PLAN_ROUTE:
                     plan = store.github_plan(project)
                     self._json(HTTPStatus.OK, {"plan": plan})
+                elif route.path == UI_ROUTE:
+                    description = query.get("description", [""])[0][:500]
+                    self._json(HTTPStatus.OK, self._themes(project, description))
                 elif route.path == REVIEWS_ROUTE:
                     revision = _revision(int(query["revision"][0]))
                     task, commit = _project_id(query["task"][0]), query["commit"][0]
@@ -367,6 +373,7 @@ def create_server(
             routes = {SPEC_ROUTE, BOARD_ROUTE, ENHANCE_ROUTE, GITHUB_ROUTE}
             routes |= {PUBLICATION_ROUTE, SKETCH_LAYOUT_ROUTE, ATTEMPTS_ROUTE}
             routes |= {PROJECTS_ROUTE, LIBRARY_ROUTE, REVIEWS_ROUTE, PLAN_ROUTE}
+            routes |= {UI_ROUTE}
             if self.path not in routes:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
@@ -380,6 +387,8 @@ def create_server(
                     result = self._write_library(body)
                 elif self.path == PLAN_ROUTE:
                     result = self._write_plan(body)
+                elif self.path == UI_ROUTE:
+                    result = self._write_ui(body)
                 elif self.path == SKETCH_LAYOUT_ROUTE:
                     result = {"order": self._sketch_layout(body)}
                 elif self.path == ENHANCE_ROUTE:
@@ -726,6 +735,42 @@ def create_server(
             store.open_project(project)
             saved = store.save_document(project, action, version, content)
             return {"version": saved, "content": content}
+
+        @staticmethod
+        def _themes(project: str, description: str) -> dict:
+            described, note = described_themes(description) if description else ([], "")
+            return {
+                "earlier": store.earlier_themes(project),
+                "starters": [
+                    {**theme, "source": "Arachne starter themes"} for theme in STARTERS
+                ],
+                "described": described,
+                "note": note,
+            }
+
+        def _write_ui(self, body: dict) -> dict:
+            """Show what a frame or theme edit changes, or save it to a new draft."""
+            project = _project_id(body["project"])
+            revision = _revision(body["revision"])
+            frames, theme = body["frames"], body["theme"]
+            if body["action"] == "affects":
+                return {"tasks": store.frame_effects(project, revision, frames, theme)}
+            if body["action"] != "save":
+                raise ValueError("Choose affects or save.")
+            latest = store.get_spec(project).latest
+            if latest is None:
+                raise ValueError("Write acceptance criteria in Specs first.")
+            found, _ = store.open_project(project)
+            saved = store.save_spec(
+                found,
+                revision,
+                latest.journey,
+                latest.criteria,
+                latest.sources,
+                frames,
+                theme,
+            )
+            return asdict(saved)
 
         def _write_spec(self, body: dict) -> SpecState:
             if body["action"] == "approve":
