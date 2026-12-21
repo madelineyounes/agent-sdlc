@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 from uuid import UUID
 
 from coordinator.attempts import Attempts, allowed_checkout
+from coordinator.build import LIVE, Build
 from coordinator.existing_plan import (
     add_tasks,
     add_to_draft,
@@ -63,6 +64,7 @@ REVIEWS_ROUTE = "/api/reviews"
 OVERVIEW_ROUTE = "/api/overview"
 PLAN_ROUTE = "/api/plan"
 UI_ROUTE = "/api/ui"
+BUILD_ROUTE = "/api/build"
 
 
 def _project_id(value: str) -> str:
@@ -243,6 +245,7 @@ def create_server(
     store = Store(path)
     attempts = Attempts(store, local_runners() if runners is None else runners)
     reviews = Reviews(store)
+    build = Build()
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -319,6 +322,7 @@ def create_server(
                 OVERVIEW_ROUTE,
                 PLAN_ROUTE,
                 UI_ROUTE,
+                BUILD_ROUTE,
             }:
                 super().do_GET()
                 return
@@ -347,6 +351,9 @@ def create_server(
                 elif route.path == UI_ROUTE:
                     description = query.get("description", [""])[0][:500]
                     self._json(HTTPStatus.OK, self._themes(project, description))
+                elif route.path == BUILD_ROUTE:
+                    revision = _revision(int(query["revision"][0]))
+                    self._json(HTTPStatus.OK, self._build(project, revision))
                 elif route.path == REVIEWS_ROUTE:
                     revision = _revision(int(query["revision"][0]))
                     task, commit = _project_id(query["task"][0]), query["commit"][0]
@@ -374,6 +381,7 @@ def create_server(
             routes |= {PUBLICATION_ROUTE, SKETCH_LAYOUT_ROUTE, ATTEMPTS_ROUTE}
             routes |= {PROJECTS_ROUTE, LIBRARY_ROUTE, REVIEWS_ROUTE, PLAN_ROUTE}
             routes |= {UI_ROUTE}
+            routes |= {BUILD_ROUTE}
             if self.path not in routes:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
@@ -389,6 +397,8 @@ def create_server(
                     result = self._write_plan(body)
                 elif self.path == UI_ROUTE:
                     result = self._write_ui(body)
+                elif self.path == BUILD_ROUTE:
+                    result = self._write_build(body)
                 elif self.path == SKETCH_LAYOUT_ROUTE:
                     result = {"order": self._sketch_layout(body)}
                 elif self.path == ENHANCE_ROUTE:
@@ -431,6 +441,46 @@ def create_server(
                 "spec": asdict(approved),
                 "tasks": [asdict(task) for task in tasks],
             }
+
+        @staticmethod
+        def _build(project: str, revision: int) -> dict:
+            """Describe live work and the file map, and end previews of finished work."""
+            tasks = store.board_tasks(project, revision)
+            live = {
+                attempt.id
+                for task in tasks
+                for attempt in task.attempts
+                if attempt.status in LIVE
+            }
+            previews = reviews.live(project)
+            for attempt in previews.keys() - live:
+                reviews.stop(project, f"live:{attempt}")
+                del previews[attempt]
+            result = build.describe(store.checkout(project), project, tasks)
+            return {**result, "previews": previews}
+
+        def _write_build(self, body: dict) -> dict:
+            """Start or stop the unchecked preview of a running attempt."""
+            project = _project_id(body["project"])
+            revision, action = _revision(body["revision"]), body["action"]
+            key = _project_id(body["attempt"])
+            if action == "preview":
+                found = [
+                    attempt
+                    for task in store.board_tasks(project, revision)
+                    for attempt in task.attempts
+                    if attempt.id == key and attempt.status in LIVE
+                ]
+                if not found:
+                    raise ValueError(
+                        "Only an attempt that is still running can preview."
+                    )
+                reviews.preview(project, found[0], _text(body["launch"], limit=500))
+            elif action == "stop":
+                reviews.stop(project, f"live:{key}")
+            else:
+                raise ValueError("Choose preview or stop.")
+            return self._build(project, revision)
 
         @staticmethod
         def _overview() -> dict:

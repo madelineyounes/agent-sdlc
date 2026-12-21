@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { explainChoice } from "../prototype/learn.mjs";
+import { fileName, focus, impact, layers, usersOf } from "../web/codemap.mjs";
 import { checkSummary, duration, formatChecks, graphColumns, mergeable, money, numberedAttempts, parseChecks, parseTags, waitingOn } from "../web/format.mjs";
 import { markdownBlocks } from "../web/markdown.mjs";
 import { contrast, frameId, onColour, parseLines, photoTheme, readability } from "../web/uispec.mjs";
@@ -122,4 +123,34 @@ test("a photo's common colours make a readable theme", () => {
   assert.equal(photoTheme(Uint8ClampedArray.from([1, 2, 3, 0])), null);
   const grey = photoTheme(Uint8ClampedArray.from([200, 200, 200, 255, 120, 120, 120, 255]), "grey.png");
   assert.match(grey.page, /^#[0-9a-f]{6}$/);
+});
+
+const mapFile = (path, uses = [], state = "") => ({ path, uses, state, attempts: [], planned: [], from: [] });
+const pantry = [
+  mapFile("pages/Home.jsx", ["ui/List.jsx"]), mapFile("ui/List.jsx", ["api/search.js", "api/store.js"]),
+  mapFile("api/search.js", ["api/store.js"]), mapFile("api/store.js"), mapFile("api/lookup.js"),
+  mapFile("api/loop.js", ["api/cycle.js"]), mapFile("api/cycle.js", ["api/loop.js"]),
+];
+
+test("a change reaches the files that use it, then the files that use those", () => {
+  assert.deepEqual(impact(pantry, "api/store.js"), { direct: ["api/search.js", "ui/List.jsx"], reached: ["pages/Home.jsx"] });
+  assert.deepEqual(impact(pantry, "api/lookup.js"), { direct: [], reached: [] });
+  assert.deepEqual(impact(pantry, "api/loop.js"), { direct: ["api/cycle.js"], reached: [] });
+  assert.deepEqual(usersOf(pantry).get("api/store.js"), ["ui/List.jsx", "api/search.js"]);
+});
+
+test("files that use others sit left of what they use, even in a cycle", () => {
+  const columns = layers(pantry.slice(0, 5)).map(column => column.map(({ path }) => path));
+  assert.deepEqual(columns, [["pages/Home.jsx"], ["ui/List.jsx"], ["api/search.js"], ["api/lookup.js", "api/store.js"]]);
+  assert.equal(layers(pantry.slice(5)).flat().length, 2);
+  assert.equal(fileName("api/store.js"), "store.js");
+});
+
+test("the map draws live work and what a selected change reaches", () => {
+  const live = pantry.map(file => file.path === "api/search.js" ? { ...file, state: "editing" } : file);
+  const near = focus(live, "").map(({ path }) => path);
+  assert.deepEqual(near, ["ui/List.jsx", "api/search.js", "api/store.js"]);
+  const chosen = focus(pantry, "api/store.js").map(({ path }) => path);
+  assert.deepEqual(chosen, ["pages/Home.jsx", "ui/List.jsx", "api/search.js", "api/store.js"]);
+  assert.equal(focus(pantry, "", 3).length, 3);
 });
