@@ -21,8 +21,53 @@ defaults:
     shell: bash
 
 jobs:
+  changes:
+    name: Find what changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check whether anything besides documentation changed
+        id: files
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          QUEUE_HEAD: ${{ github.event.merge_group.head_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) range="$PR_BASE...$PR_HEAD" ;;
+            merge_group) range="$QUEUE_BASE...$QUEUE_HEAD" ;;
+            push) range="$PUSH_BEFORE..$GITHUB_SHA" ;;
+            *) range="" ;;
+          esac
+          # Run everything when the range is unknown, such as a scheduled run or a new branch.
+          if [[ -z "$range" ]] || ! files=$(git diff --name-only "$range" 2>/dev/null); then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf 'Changed:\n%s\n' "$files"
+          # Documentation is Markdown anywhere and everything under docs/.
+          code=$(grep -Ev '(\.md$|^docs/)' <<< "$files" | head -n 1 || true)
+          if [[ -n "$code" || -z "$files" ]]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   python:
     name: Python (${{ matrix.os }})
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     permissions:
@@ -64,6 +109,7 @@ jobs:
 
   repository:
     name: Workflow security and secret scanning
+    needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -74,10 +120,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: ${{ needs.changes.outputs.code == 'true' }}
         with:
           node-version: "22"
           package-manager-cache: false
       - name: Check the pages' JavaScript
+        if: ${{ needs.changes.outputs.code == 'true' }}
         run: |
           for file in web/*.js web/*.mjs prototype/*.mjs; do node --check "$file"; done
           node --experimental-test-coverage --test-coverage-include=web/format.mjs --test-coverage-include=prototype/projects.mjs \
@@ -95,18 +143,26 @@ jobs:
           python -m scripts.check_commit_messages "$BASE_SHA" "$HEAD_SHA"
           python -m scripts.check_issue_links "$GITHUB_EVENT_PATH"
           git diff --check "$BASE_SHA...$HEAD_SHA"
+      - name: Check the documentation's links and examples
+        if: ${{ needs.changes.outputs.code != 'true' }}
+        run: python -m unittest tests.test_design -v
       - name: Install security tools
         env:
           GOBIN: ${{ runner.temp }}/ci-bin
           GOTOOLCHAIN: auto
+          CODE_CHANGED: ${{ needs.changes.outputs.code }}
         run: |
-          python -m pip install -r requirements-ci.txt
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.11
           go install github.com/zricethezav/gitleaks/v8@v8.30.0
+          if [[ "$CODE_CHANGED" == true ]]; then
+            python -m pip install -r requirements-ci.txt
+            go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.11
+          fi
           printf '%s\n' "$GOBIN" >> "$GITHUB_PATH"
       - name: Follow the main path in Chrome
+        if: ${{ needs.changes.outputs.code == 'true' }}
         run: python -m unittest tests.browser.test_pilot -v
       - name: Lint and audit workflows
+        if: ${{ needs.changes.outputs.code == 'true' }}
         run: |
           actionlint
           zizmor --offline .
@@ -119,7 +175,7 @@ jobs:
     name: ci-required
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [python, repository, codeql]
+    needs: [changes, python, repository, codeql]
     if: ${{ always() }}
     permissions:
       actions: read
@@ -129,13 +185,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          CODE_CHANGED: ${{ needs.changes.outputs.code }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
           PYTHON_RESULT: ${{ needs.python.result }}
           REPOSITORY_RESULT: ${{ needs.repository.result }}
           CODEQL_RESULT: ${{ needs.codeql.result }}
         run: |
           printf 'Python: %s\nRepository: %s\nCodeQL: %s\n' "$PYTHON_RESULT" "$REPOSITORY_RESULT" "$CODEQL_RESULT"
-          [[ "$REPOSITORY_RESULT" == success && "$CODEQL_RESULT" == success ]] || exit 1
+          [[ "$CHANGES_RESULT" == success && "$REPOSITORY_RESULT" == success && "$CODEQL_RESULT" == success ]] || exit 1
           if [[ "$PYTHON_RESULT" == success ]]; then exit 0; fi
+          # Only documentation changed, so the Python jobs were not needed.
+          if [[ "$CODE_CHANGED" == false && "$PYTHON_RESULT" == skipped ]]; then exit 0; fi
 
           # A local pass counts only when GitHub never assigned a Mac (runner_id 0), not when the job ran and failed.
           failed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest" \
