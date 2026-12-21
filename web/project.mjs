@@ -9,10 +9,10 @@ import { dependenciesView, roadmapView } from "./roadmap.mjs";
 import { save, saved, settingsView } from "./settings.mjs";
 import { emptyState, loadingState, sidebar } from "./shell.mjs";
 
-const views = {
+const views = new Map(Object.entries({
   roadmap: roadmapView, dependencies: dependenciesView, agents: agentsView,
   needs: needsView, merge: mergeView, plan: planView, settings: settingsView,
-};
+}));
 const id = new URLSearchParams(location.search).get("project");
 const app = document.querySelector("#app");
 const failure = document.querySelector("#failure");
@@ -59,13 +59,13 @@ async function act(url, body, form = "") {
 
 function route() {
   const [view, ...rest] = location.hash.slice(1).split("/");
-  return Object.hasOwn(views, view) ? [view, ...rest] : ["roadmap"];
+  return views.has(view) ? [view, ...rest] : ["roadmap"];
 }
 
 function paint(finished = "") {
   context.route = route();
   const [name] = context.route;
-  const view = views[name](context);
+  const view = views.get(name)(context);
   const { board, project, needs } = context;
   const tasks = board?.tasks ?? [];
   const heading = h("div", {}, h("h1", { tabindex: -1 }, view.title), view.lead && h("p", { class: "muted" }, view.lead));
