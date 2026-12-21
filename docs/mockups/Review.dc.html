@@ -30,6 +30,16 @@
 .meter{display:block;height:6px;margin:5px 0 4px;border-radius:99px;background:var(--muted);box-shadow:inset 0 0 0 1px var(--line2);overflow:hidden}
 .meter i{display:block;height:100%;background:var(--ink2)}.meter.at i{background:var(--warn);box-shadow:inset 0 0 0 1px var(--ink)}
 .meter.unknown{background:repeating-linear-gradient(135deg,var(--line2) 0 3px,transparent 3px 8px)}
+.affects{display:flex;flex-direction:column;gap:18px;padding:24px;font:400 0.9375rem/1.45 'Source Serif 4',Georgia,serif}
+.affects h3{margin:0 0 10px;font:600 0.9375rem/1.3 'Source Serif 4',Georgia,serif}
+.affects .chip{padding:3px 9px;border-radius:99px;background:var(--warn);color:#1A1A1A;font:600 0.875rem/1.3 'Source Serif 4',Georgia,serif}
+.ripple{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:20px 44px}
+.ripple>div{position:relative}.ripple>div+div::before{content:"\2190";position:absolute;left:-32px;top:38px;font:600 1.25rem/1 'Source Serif 4',Georgia,serif;color:var(--ink2)}
+.ripple .f{display:block;box-sizing:border-box;padding:9px 12px;margin-bottom:8px;border:1px solid var(--line2);border-radius:8px}
+.ripple .f b,.others b{font:600 0.875rem/1.4 ui-monospace,Menlo,monospace}.ripple .f small{display:block;font:400 0.875rem/1.4 'Source Serif 4',Georgia,serif;color:var(--ink2)}
+.ripple .chg{border:2px solid var(--ink)}.ripple .use{background:var(--warn);color:#1A1A1A}.ripple .use small{color:#1A1A1A}.ripple .none{border-style:dashed;color:var(--ink2)}
+.others{list-style:none;margin:0;padding:0}.others li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;padding:9px 0;border-top:1px solid var(--line)}
+@media(max-width:900px){.ripple>div+div::before{display:none}}
 </style>
 </helmet>
 <div class="th paper riso {{matClass}} {{rx}}" style="display: flex; flex-wrap: wrap; align-items: stretch; min-height: 960px; background-color: var(--bg); font-family: 'Source Serif 4', Georgia, serif; color: var(--ink)">
@@ -117,6 +127,22 @@
           <p>Limits on the run, not proof the change works.</p>
         </section>
       </div>
+
+      <section class="affects" aria-labelledby="affects-title" style="background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px"><h2 id="affects-title" style="margin: 0; font: 600 1.375rem/1.25 'Fraunces', Georgia, serif">What this affects</h2><span class="chip">1 file outside the diff</span></div>
+        <div class="ripple">
+          <div><h3>Changed in this commit</h3><span class="f chg"><b>BarcodeScanner</b><small>component</small></span><span class="f chg"><b>lookup.ts</b><small>logic</small></span></div>
+          <div><h3>Uses them directly</h3><span class="f use"><b>ScanPage</b><small>Scan then save journey passed</small></span></div>
+          <div><h3>Reached through those</h3><span class="f none">Nothing else</span></div>
+        </div>
+        <div><h3>Other work running now</h3>
+          <ul class="others">
+            <li><span>#13 · T-06 Item list API, editing <b>items.ts</b></span><span style="color: var(--goodtext); font-weight: 500">No overlap</span></li>
+            <li><span>#15 · T-10 Pantry search, editing <b>PantryList</b></span><span style="color: var(--goodtext); font-weight: 500">No overlap</span></li>
+          </ul>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px"><span style="flex: 1 1 360px; color: var(--ink2)">Read from the imports in a41f9c2. It can miss links through an API, database, or settings, so it never decides approval.</span><a href="BuildCode.dc.html#lookup" style="font-weight: 500">See it on the code map</a></div>
+      </section>
 
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px">
         <section style="display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px">
