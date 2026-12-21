@@ -1,14 +1,11 @@
-import {
-  checkBrainstorm, importBrowserProjects, listProjects, loadProject, newProject, removeImportedProjects, saveProject,
-} from "./projects.mjs";
+import { checkBrainstorm, loadProject, saveProject } from "./projects.mjs";
 import { fillLibraryChoices } from "./library-choices.mjs";
 import { openSpec } from "./spec.mjs";
 import { openSketch } from "./sketch.mjs";
+import { coordinatorRequest } from "../web/api.mjs";
+import { sidebar } from "../web/shell.mjs";
 
-const form = document.querySelector("#new-project");
 const error = document.querySelector("#project-error");
-const status = document.querySelector("#project-list-status");
-const list = document.querySelector("#project-list");
 const projectId = new URLSearchParams(window.location.search).get("project");
 const brainstorm = document.querySelector("#brainstorm");
 const sourceList = document.querySelector("#brainstorm-sources");
@@ -16,59 +13,20 @@ const addSource = document.querySelector("#add-source");
 const topicFilter = document.querySelector("#research-topic-filter");
 const brainstormError = document.querySelector("#brainstorm-error");
 const brainstormStatus = document.querySelector("#brainstorm-status");
-const imported = document.querySelector("#browser-projects");
 let brainstormVersion = 0;
-let shownProjects;
 
-function projectUrl(id) {
-  return `?${new URLSearchParams({ project: id })}`;
+let counts = {};
+
+async function countWaiting(project) {
+  const { projects } = await coordinatorRequest("/api/overview");
+  const found = projects.find(({ id }) => id === project.id);
+  counts = { running: found.running, needs: found.needs.length, ready: found.needs.filter(({ kind }) => kind === "merge").length };
+  showSidebar(project);
 }
 
-async function showProjects() {
-  try {
-    const projects = await listProjects();
-    // Replacing unchanged links could swallow the click that focused the window.
-    if (JSON.stringify(projects) === shownProjects) return;
-    shownProjects = JSON.stringify(projects);
-    list.replaceChildren(...projects.map((project) => {
-      const item = document.createElement("li");
-      const link = document.createElement("a");
-      link.href = projectUrl(project.id);
-      link.textContent = project.name;
-      item.append(link);
-      if (project.repository) {
-        const source = document.createElement("small");
-        source.textContent = project.repository;
-        item.append(source);
-      }
-      return item;
-    }));
-    status.textContent = projects.length === 0 ? "No saved projects yet." : "";
-  } catch (failure) {
-    status.textContent = failure.message;
-  }
-}
-
-function importText({ name, kept, error }) {
-  if (error) return `${name} was not copied. ${error}`;
-  if (kept.length) return `${name} was copied, but the coordinator already had a different ${kept.join(" and ")} and kept its own.`;
-  return `${name} was copied.`;
-}
-
-async function importProjects() {
-  let results = [];
-  try {
-    results = await importBrowserProjects(window.localStorage);
-  } catch {
-    // A browser that blocks storage has no older projects to copy.
-  }
-  imported.hidden = !results.length;
-  imported.querySelector("ul").replaceChildren(...results.map(result => {
-    const item = document.createElement("li");
-    item.textContent = importText(result);
-    return item;
-  }));
-  imported.querySelector("button").hidden = results.every(({ error }) => error);
+function showSidebar(project) {
+  const section = { "#spec-title": "specs", "#learn": "learn" }[window.location.hash] ?? "brainstorm";
+  document.querySelector("#sidebar").replaceChildren(sidebar(project, section, counts));
 }
 
 function filterSources() {
@@ -110,7 +68,6 @@ function appendSource({ title = "", url = "", topic = "", claim = "", origin = "
 }
 
 async function openProject(id) {
-  if (id === null) return;
   try {
     const { project, brainstorm: saved, sketch } = await loadProject(id);
     document.querySelector("#opened-project-name").textContent = project.name;
@@ -119,10 +76,16 @@ async function openProject(id) {
       repository.href = project.repository;
       repository.hidden = false;
     }
-    document.querySelector("#project-home").hidden = true;
+    showSidebar(project);
+    // The counts are extra, so the page still works without them.
+    countWaiting(project).catch(() => {});
+    window.addEventListener("hashchange", () => showSidebar(project));
     document.querySelector("#project-view").hidden = false;
     document.title = `${project.name} · Arachne`;
-    openSpec(project);
+    // The page fills in after it loads, so go to the linked section once it is there.
+    openSpec(project).then(() => {
+      if (window.location.hash) document.querySelector(window.location.hash)?.scrollIntoView();
+    });
     openSketch(project.id, sketch);
     brainstormVersion = saved?.version ?? 0;
     brainstorm.elements.notes.value = saved?.content.notes ?? "";
@@ -134,7 +97,7 @@ async function openProject(id) {
       appendSource({ ...item, topic: topicFilter.value, claim: item.detail.slice(0, 240), origin: "builder", library: item.id }).focus();
     }).catch(failure => { brainstormError.textContent = failure.message; });
   } catch (failure) {
-    status.textContent = failure.message;
+    error.textContent = failure.message;
   }
 }
 
@@ -175,23 +138,4 @@ brainstorm.addEventListener("submit", async (event) => {
   }
 });
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const fields = Object.fromEntries(new FormData(form));
-  try {
-    const { project } = await saveProject({ action: "create", project: newProject(fields) });
-    window.location.assign(projectUrl(project.id));
-  } catch (failure) {
-    error.textContent = failure.message;
-    error.hidden = false;
-  }
-});
-
-imported.querySelector("button").addEventListener("click", () => {
-  removeImportedProjects(window.localStorage);
-  importProjects();
-});
-window.addEventListener("focus", showProjects);
-await importProjects();
-await showProjects();
-openProject(projectId);
+openProject(projectId ?? "");

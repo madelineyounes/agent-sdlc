@@ -6,10 +6,16 @@ from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import TCPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 from uuid import UUID
 
 from coordinator.attempts import Attempts, allowed_checkout
+from coordinator.existing_plan import (
+    add_tasks,
+    add_to_draft,
+    read_plan,
+    repository_name,
+)
 from coordinator.github_links import (
     PUBLICATION_MARKER,
     PublishRejected,
@@ -19,6 +25,8 @@ from coordinator.github_links import (
     github_repository,
     sync_github_link,
 )
+from coordinator.needs import needs_you
+from coordinator.reviews import Reviews
 from coordinator.runners import Runner, local_runners
 from coordinator.sketch_layout import ai_sketch_order
 from coordinator.slots import process_alive
@@ -26,6 +34,7 @@ from coordinator.store import (
     LIBRARY_KINDS,
     BoardTask,
     Check,
+    CheckResult,
     LibraryItem,
     Project,
     RunLimits,
@@ -36,7 +45,9 @@ from coordinator.store import (
     spec_criteria,
 )
 
-PROTOTYPE = Path(__file__).resolve().parents[1] / "prototype"
+ROOT = Path(__file__).resolve().parents[1]
+# The only folders a browser can read. Each URL matches its path in the repository.
+PAGES = (ROOT / "web", ROOT / "prototype")
 SPEC_ROUTE = "/api/spec"
 BOARD_ROUTE = "/api/tasks"
 ENHANCE_ROUTE = "/api/task-enhancements"
@@ -47,6 +58,9 @@ RUNNERS_ROUTE = "/api/runners"
 PROJECTS_ROUTE = "/api/projects"
 LIBRARY_ROUTE = "/api/library"
 ATTEMPTS_ROUTE = "/api/attempts"
+REVIEWS_ROUTE = "/api/reviews"
+OVERVIEW_ROUTE = "/api/overview"
+PLAN_ROUTE = "/api/plan"
 
 
 def _project_id(value: str) -> str:
@@ -195,8 +209,17 @@ def _run_limits(body: dict) -> RunLimits:
     )
 
 
+def _numbers(values) -> list[int]:
+    if not isinstance(values, list) or len(values) > 500:
+        raise ValueError("Send up to 500 issue numbers.")
+    if any(type(value) is not int for value in values):
+        raise TypeError("Send issue numbers as whole numbers.")
+    return values
+
+
 class CoordinatorServer(ThreadingHTTPServer):
     attempts: Attempts
+    reviews: Reviews
 
     def server_bind(self) -> None:
         # HTTPServer also looks up the host's name, which can stall startup on macOS.
@@ -206,6 +229,7 @@ class CoordinatorServer(ThreadingHTTPServer):
     def server_close(self) -> None:
         super().server_close()
         self.attempts.close()
+        self.reviews.close()
 
 
 def create_server(
@@ -216,10 +240,41 @@ def create_server(
 ) -> CoordinatorServer:
     store = Store(path)
     attempts = Attempts(store, local_runners() if runners is None else runners)
+    reviews = Reviews(store)
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
-            super().__init__(*args, directory=str(PROTOTYPE), **kwargs)
+            super().__init__(*args, directory=str(ROOT), **kwargs)
+
+        def send_head(self):
+            """Serve a page only from the folders meant for browsers."""
+            if not self._local_host():
+                self.send_error(HTTPStatus.FORBIDDEN)
+                return None
+            path = Path(self.translate_path(self.path)).resolve()
+            shared = any(path.is_relative_to(folder) for folder in PAGES)
+            if not shared or not path.is_file():
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return None
+            return super().send_head()
+
+        def end_headers(self):
+            # Pages change when Arachne is updated, so ask for them again each time.
+            if not self.path.startswith("/api/"):
+                self.send_header("Cache-Control", "no-cache")
+            super().end_headers()
+
+        def _redirect_home(self, query: str) -> None:
+            """Send / to Welcome, and an older project address to its workspace."""
+            page = "project.html" if "project" in parse_qs(query) else "index.html"
+            # Rebuild the query so only encoded text reaches the header.
+            query = urlencode(parse_qsl(query))
+            self.send_response(HTTPStatus.FOUND)
+            self.send_header(
+                "Location", f"/web/{page}" + (f"?{query}" if query else "")
+            )
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def _local_host(self) -> bool:
             port = self.server.server_port
@@ -243,6 +298,9 @@ def create_server(
                 self.send_error(HTTPStatus.FORBIDDEN)
                 return
             route = urlsplit(self.path)
+            if route.path == "/":
+                self._redirect_home(route.query)
+                return
             if route.path == RUNNERS_ROUTE:
                 descriptions = [
                     {"id": key, **asdict(runner.describe())}
@@ -255,12 +313,18 @@ def create_server(
                 BOARD_ROUTE,
                 PROJECTS_ROUTE,
                 LIBRARY_ROUTE,
+                REVIEWS_ROUTE,
+                OVERVIEW_ROUTE,
+                PLAN_ROUTE,
             }:
                 super().do_GET()
                 return
             try:
                 if route.path == LIBRARY_ROUTE:
                     self._json(HTTPStatus.OK, self._library())
+                    return
+                if route.path == OVERVIEW_ROUTE:
+                    self._json(HTTPStatus.OK, self._overview())
                     return
                 query = parse_qs(route.query)
                 if route.path == PROJECTS_ROUTE and not query:
@@ -274,6 +338,14 @@ def create_server(
                     found, documents = store.open_project(project)
                     saved = {kind: asdict(value) for kind, value in documents.items()}
                     self._json(HTTPStatus.OK, {"project": asdict(found), **saved})
+                elif route.path == PLAN_ROUTE:
+                    plan = store.github_plan(project)
+                    self._json(HTTPStatus.OK, {"plan": plan})
+                elif route.path == REVIEWS_ROUTE:
+                    revision = _revision(int(query["revision"][0]))
+                    task, commit = _project_id(query["task"][0]), query["commit"][0]
+                    result = reviews.diff(project, revision, task, commit)
+                    self._json(HTTPStatus.OK, result)
                 else:
                     revision = _revision(int(query["revision"][0]))
                     store.reconcile_slots(process_alive)
@@ -294,7 +366,7 @@ def create_server(
                 return
             routes = {SPEC_ROUTE, BOARD_ROUTE, ENHANCE_ROUTE, GITHUB_ROUTE}
             routes |= {PUBLICATION_ROUTE, SKETCH_LAYOUT_ROUTE, ATTEMPTS_ROUTE}
-            routes |= {PROJECTS_ROUTE, LIBRARY_ROUTE}
+            routes |= {PROJECTS_ROUTE, LIBRARY_ROUTE, REVIEWS_ROUTE, PLAN_ROUTE}
             if self.path not in routes:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
@@ -306,6 +378,8 @@ def create_server(
                     result = self._write_project(body)
                 elif self.path == LIBRARY_ROUTE:
                     result = self._write_library(body)
+                elif self.path == PLAN_ROUTE:
+                    result = self._write_plan(body)
                 elif self.path == SKETCH_LAYOUT_ROUTE:
                     result = {"order": self._sketch_layout(body)}
                 elif self.path == ENHANCE_ROUTE:
@@ -322,6 +396,8 @@ def create_server(
                         tasks = self._sync_task_links(body)
                     elif self.path == ATTEMPTS_ROUTE:
                         tasks = self._attempt(body)
+                    elif self.path == REVIEWS_ROUTE:
+                        tasks = self._review(body)
                     else:
                         tasks = self._write_task(body)
                     result = self._board(body["project"], tasks)
@@ -335,14 +411,109 @@ def create_server(
 
         @staticmethod
         def _board(project: str, tasks: tuple[BoardTask, ...]) -> dict:
-            approved = store.get_spec(project).approved
+            spec = store.get_spec(project)
+            approved, found = spec.approved, reviews.describe(project, tasks)
             return {
+                "reviews": found,
+                "needs": needs_you(spec, tasks, found),
                 "checkout": store.checkout(project),
                 "limits": asdict(store.run_limits(project)),
                 "criteria": spec_criteria(approved.criteria),
                 "spec": asdict(approved),
                 "tasks": [asdict(task) for task in tasks],
             }
+
+        @staticmethod
+        def _overview() -> dict:
+            """Summarize every project for Welcome."""
+            projects = []
+            for project in store.projects():
+                spec = store.get_spec(project.id)
+                number = spec.approved.number if spec.approved else None
+                tasks = store.board_tasks(project.id, number) if number else ()
+                found = reviews.describe(project.id, tasks)
+                projects.append(
+                    {
+                        **asdict(project),
+                        "revision": number,
+                        "drafted": spec.latest is not None,
+                        "tasks": len(tasks),
+                        "done": sum(task.done for task in tasks),
+                        "running": sum(task.state == "In progress" for task in tasks),
+                        "needs": needs_you(spec, tasks, found),
+                    }
+                )
+            return {"projects": projects}
+
+        def _write_plan(self, body: dict) -> dict:
+            """Attach a repository, read its plan again, or build on what it says."""
+            action = body["action"]
+            if action == "attach":
+                found = _text(body["repository"], limit=2_048)
+                plan = read_plan(repository_name(found))
+                name = _text(body.get("name", ""), limit=120, required=False)
+                name = name or plan["repository"].partition("/")[2]
+                project = Project(_project_id(body["id"]), name, plan["url"])
+                store.create_project(project)
+                store.save_github_plan(project.id, plan)
+                return {"project": asdict(project), "plan": plan}
+            project, _ = store.open_project(_project_id(body["project"]))
+            if action == "read":
+                plan = read_plan(repository_name(project.repository))
+                store.save_github_plan(project.id, plan)
+                return {"plan": plan}
+            if action == "draft":
+                paths = body["documents"]
+                if not isinstance(paths, list):
+                    raise TypeError("Send documents as a list.")
+                state = add_to_draft(
+                    store,
+                    project,
+                    _revision(body["revision"], optional=True),
+                    [_text(path, limit=4_096) for path in paths],
+                    _numbers(body["issues"]),
+                )
+                return asdict(state)
+            if action == "tasks":
+                revision = _revision(body["revision"])
+                issues = _numbers(body["issues"])
+                tasks = add_tasks(store, project.id, revision, issues)
+                return self._board(project.id, tasks)
+            raise ValueError("Choose attach, read, draft, or tasks.")
+
+        def _review(self, body: dict) -> tuple[BoardTask, ...]:
+            """Check, review, approve, open, or send back one candidate."""
+            project = _project_id(body["project"])
+            revision, action = _revision(body["revision"]), body["action"]
+            key, commit = _project_id(body["id"]), _text(body["commit"], limit=64)
+            candidate = (project, revision, key, commit)
+            if action == "check":
+                reviews.check(*candidate)
+            elif action == "review":
+                if body["result"] not in ("passed", "failed"):
+                    raise ValueError("Choose passed or failed.")
+                name, note = _text(body["check"], limit=120), body["note"]
+                note = _text(note, limit=4_000)
+                reviews.record(*candidate, CheckResult(name, "", body["result"], note))
+            elif action == "approve":
+                reviews.approve(*candidate, _text(body["launch"], limit=500))
+            elif action == "open":
+                reviews.open(*candidate, _text(body["launch"], limit=500))
+            elif action == "stop":
+                reviews.stop(project, key)
+            elif action == "changes":
+                attempts.request_changes(
+                    project,
+                    revision,
+                    _project_id(body["attempt"]),
+                    _text(body["runner"], limit=40),
+                    _text(body["changes"], limit=4_000),
+                )
+            else:
+                raise ValueError(
+                    "Choose check, review, approve, open, stop, or changes."
+                )
+            return store.board_tasks(project, revision)
 
         def _request_body(self) -> dict:
             size = int(self.headers.get("Content-Length", "0"))
@@ -575,11 +746,12 @@ def create_server(
 
     server = CoordinatorServer(("127.0.0.1", port), Handler)
     server.attempts = attempts
+    server.reviews = reviews
     return server
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run the local Arachne prototype.")
+    parser = argparse.ArgumentParser(description="Run Arachne on this computer.")
     parser.add_argument("--db", type=Path, default=Path("agent-sdlc.sqlite3"))
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument(

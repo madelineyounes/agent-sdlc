@@ -1,4 +1,4 @@
-import { coordinatorRequest } from "./coordinator-api.mjs";
+import { coordinatorRequest } from "../web/api.mjs";
 
 const endpoint = "/api/library";
 const kinds = {

@@ -1,0 +1,354 @@
+"""Follow the main path in a real browser, with a scripted agent and no network.
+
+This needs Playwright and an installed Google Chrome, so CI runs it as its own step:
+python -m unittest tests.browser.test_pilot -v
+"""
+
+import subprocess  # nosec B404: Tests use a disposable Git repository.
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+from unittest.mock import patch
+from uuid import uuid4
+
+from playwright.sync_api import expect, sync_playwright
+
+from coordinator.runners import RunnerEvent, ScriptedRunner, ScriptedSession
+from coordinator.server import create_server
+from coordinator.store import BoardTask, Check, Project, Question, Store
+from tests.test_existing_plan import fake_github
+
+PYTHON = Path(sys.executable).as_posix()
+SERVE = "print('Pantry at http://127.0.0.1:9/', flush=True); time.sleep(60)"
+QUESTION = Question(
+    "Store expiry dates in UTC or local time?",
+    "Save a calendar date with no time zone.",
+    ("Calendar date", "UTC timestamp"),
+    ("tests/test_dates.py",),
+)
+# Report text whose contrast with the color behind it is below 4.5:1.
+CONTRAST = """() => {
+  const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const rgb = color => {
+    canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data;
+    return [r, g, b, a / 255];
+  };
+  const over = (top, under) => under.slice(0, 3).map((value, i) => top[i] * top[3] + value * (1 - top[3]));
+  const light = color => color.map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+    .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+  const behind = node => {
+    if (!node) return [255, 255, 255];
+    const color = rgb(getComputedStyle(node).backgroundColor);
+    return color[3] === 1 ? color.slice(0, 3) : over(color, behind(node.parentElement));
+  };
+  const found = [];
+  for (const node of document.querySelectorAll("body *")) {
+    const text = [...node.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join("");
+    if (!text || !node.checkVisibility() || node.closest(":disabled, .visually-hidden, option")) continue;
+    const back = behind(node);
+    const [one, two] = [light(over(rgb(getComputedStyle(node).color), back)), light(back)].sort((a, b) => b - a);
+    const ratio = (one + .05) / (two + .05);
+    if (ratio < 4.5) found.push(`${ratio.toFixed(2)} ${text.slice(0, 40)}`);
+  }
+  return found;
+}"""
+
+
+class PantrySession(ScriptedSession):
+    """Ask about expiry dates, and get the item list wrong the first time."""
+
+    def events(self):
+        yield RunnerEvent("started", self.attempt, self.session)
+        expiry = "Expiry" in self.brief or self.resumed
+        if expiry and not self.resumed:
+            yield RunnerEvent(
+                "needs_input", self.attempt, self.session, question=QUESTION
+            )
+            return
+        name = "expiry.py" if expiry else "items.py"
+        value = 2 if expiry or "Changes the builder asked for" in self.brief else 1
+        text = f"import time\nvalue = {value}\n"
+        (self.directory / name).write_text(text, encoding="utf-8")
+        yield RunnerEvent("progress", self.attempt, self.session, f"Wrote {name}")
+        yield RunnerEvent("succeeded", self.attempt, self.session)
+
+
+class PantryRunner(ScriptedRunner):
+    def __init__(self, started):
+        super().__init__()
+        self.started = started
+
+    def start(self, request, resume=None):
+        session = PantrySession(request.attempt, resume or str(uuid4()))
+        session.brief, session.directory = request.brief, request.directory()
+        session.resumed = resume is not None
+        self.started.append("Expiry" if "Expiry" in request.brief else "other")
+        return session
+
+
+class PilotTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.playwright = cls.enterClassContext(sync_playwright())
+        cls.browser = cls.playwright.chromium.launch(channel="chrome")
+        cls.addClassCleanup(cls.browser.close)
+
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.db = self.root / "pilot.sqlite3"
+        self.store = Store(self.db)
+        self.started, self.problems = [], []
+        self.stop = lambda: None
+        self.serve()
+        self.addCleanup(lambda: self.stop())
+        self.page = self.browser.new_page(viewport={"width": 1280, "height": 900})
+        self.addCleanup(self.page.close)
+        self.page.set_default_timeout(15_000)
+        self.page.on("pageerror", lambda error: self.problems.append(str(error)))
+
+    def serve(self, port=0):
+        runners = {"scripted": PantryRunner(self.started)}
+        server = create_server(self.db, port, runners=runners)
+        self.port = server.server_port
+        worker = Thread(target=server.serve_forever)
+        worker.start()
+
+        def stop():
+            self.stop = lambda: None
+            server.shutdown()
+            worker.join()
+            server.server_close()
+
+        self.stop = stop
+
+    def git(self, *args):
+        result = subprocess.run(  # nosec B603, B607: Test owns all Git arguments.
+            ["git", *args],
+            cwd=self.root / "pantry",
+            check=True,
+            text=True,
+            capture_output=True,
+        )
+        return result.stdout.strip()
+
+    def open(self, path):
+        self.page.goto(f"http://127.0.0.1:{self.port}{path}")
+
+    def pantry(self):
+        """Save an approved spec with two independent tasks and one that waits."""
+        (self.root / "pantry").mkdir()
+        self.git("init")
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("commit", "--allow-empty", "-m", "Start")
+        project = Project(str(uuid4()), "Pantry", "")
+        criteria = "Items are listed.\nExpiry dates are saved.\nReminders show."
+        self.store.save_spec(project, None, "Track food.", criteria, ())
+        self.store.approve_spec(project.id, 1, "Agreed")
+        self.store.save_checkout(project.id, str(self.root / "pantry"))
+        ids = {}
+        for number, (title, module, before) in enumerate(
+            (
+                ("Item list", "items", ()),
+                ("Expiry dates", "expiry", ()),
+                ("Reminders", "expiry", ("Expiry dates",)),
+            ),
+            start=1,
+        ):
+            ids[title] = str(uuid4())
+            command = f'"{PYTHON}" -c "import {module}; assert {module}.value == 2"'
+            task = BoardTask(
+                ids[title],
+                title,
+                ("pilot",),
+                tuple(ids[name] for name in before),
+                False,
+                criteria=(f"AC-{number}",),
+                checks=(Check("Unit", command),),
+            )
+            self.store.save_board_task(project.id, 1, task, create=True)
+            self.store.approve_checks(project.id, 1, task.id, task.checks)
+        return project, ids
+
+    def lane(self, name):
+        return self.page.get_by_role("region", name=name, exact=True)
+
+    def click(self, name, role="button", **options):
+        self.page.get_by_role(role, name=name, **options).click()
+
+    def test_two_tasks_run_through_a_decision_a_restart_and_a_correction(self):
+        project, _ = self.pantry()
+        page = self.page
+        self.open(f"/?project={project.id}")
+        expect(self.lane("Waiting")).to_contain_text("Waits for Expiry dates")
+        self.click("Start: Item list")
+        self.click("Start: Expiry dates")
+        expect(self.lane("In review")).to_contain_text("Item list")
+        expect(self.lane("Waiting")).to_contain_text("Needs your decision")
+
+        # Restarting keeps the question, and starts nothing again.
+        port = self.port
+        self.stop()
+        self.serve(port)
+        self.assertEqual(sorted(self.started), ["Expiry", "other"])
+        page.reload()
+        self.click("Needs your decision", "link")
+        record = page.get_by_role("button", name="Record and resume")
+        expect(record).to_be_disabled()
+        page.get_by_role("radio", name="Calendar date").check()
+        expect(record).to_be_disabled()
+        page.get_by_label("Why did you choose this?").fill("The right day everywhere.")
+        self.click("Evidence", "link")
+        expect(page.get_by_text("tests/test_dates.py")).to_be_visible()
+        # What was chosen is kept while the evidence is open.
+        expect(page.get_by_role("radio", name="Calendar date")).to_be_checked()
+        record.click()
+        self.click("Roadmap", "link")
+        expect(self.lane("In review")).to_contain_text("Expiry dates")
+        tasks = {t.title: t for t in self.store.board_tasks(project.id, 1)}
+        self.assertEqual(len(tasks["Item list"].attempts), 1)
+        self.assertEqual(len(tasks["Expiry dates"].attempts), 2)
+        rejected = tasks["Item list"].attempts[0].result.commit
+
+        # The first item list fails its check, so it goes back with a note.
+        self.lane("In review").get_by_role("link", name=rejected[:7]).click()
+        merge = page.get_by_role("button", name="Approve and merge")
+        self.click("Run checks")
+        heading = page.get_by_role("heading", level=1)
+        expect(heading).to_have_text(f"Not ready to merge: {rejected[:7]}")
+        expect(merge).to_be_disabled()
+        page.get_by_text("Request changes").click()
+        page.get_by_label("What should change?").fill("Set the value to 2.")
+        self.click("Start a new attempt")
+        expect(heading).to_contain_text("Not checked yet")
+        expect(heading).not_to_contain_text(rejected[:7])
+        self.click("Run checks")
+        expect(heading).to_contain_text("Ready to merge:")
+        commit = heading.inner_text().split()[-1]
+
+        # A merge that waits for approval is listed in Needs you.
+        page.get_by_role("link", name="Needs you").click()
+        expect(page.get_by_text(f"Review {commit} before it merges")).to_be_visible()
+        page.go_back()
+        self.click("Approve and merge")
+        dialog = page.get_by_role("dialog")
+        launch = f'"{PYTHON}" -c "import time, items; {SERVE}"'
+        dialog.get_by_label("Command that opens the prototype").fill(launch)
+        dialog.get_by_role("button", name="Approve and merge").click()
+        expect(heading).to_have_text(f"Merged: {commit}")
+        self.click("Open prototype")
+        expect(
+            page.get_by_role("link", name="Open http://127.0.0.1:9/")
+        ).to_be_visible()
+        self.click("Stop prototype")
+        expect(page.get_by_text("Running. ")).to_be_hidden()
+
+        approved = next(
+            t.approved_commit
+            for t in self.store.board_tasks(project.id, 1)
+            if t.title == "Item list"
+        )
+        self.assertTrue(approved.startswith(commit))
+        branch = f"arachne/integration-{project.id[:8]}"
+        self.git("merge-base", "--is-ancestor", approved, branch)
+        self.assertEqual(self.problems, [])
+
+    def test_a_decision_can_be_made_with_the_keyboard(self):
+        project, ids = self.pantry()
+        page = self.page
+        self.open(f"/web/project.html?project={project.id}")
+        page.get_by_role("button", name="Start: Expiry dates").focus()
+        page.keyboard.press("Enter")
+        page.get_by_role("link", name="Needs your decision").focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("heading", level=1)).to_be_focused()
+        for _ in range(12):
+            page.keyboard.press("Tab")
+            if page.evaluate("document.activeElement.type") == "radio":
+                break
+        page.keyboard.press("Space")
+        page.keyboard.press("ArrowDown")
+        expect(page.get_by_role("radio", name="UTC timestamp")).to_be_checked()
+        page.keyboard.press("Tab")
+        page.keyboard.type("Servers agree on it.")
+        page.keyboard.press("Tab")
+        expect(page.get_by_role("button", name="Record and resume")).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("link", name="Ready to merge")).to_be_visible()
+        expect(page.get_by_role("button", name="Record and resume")).to_be_hidden()
+        tasks = {t.id: t for t in self.store.board_tasks(project.id, 1)}
+        asked = tasks[ids["Expiry dates"]].attempts[1]
+        self.assertEqual(asked.decision.answer, "UTC timestamp")
+
+    @patch("coordinator.existing_plan.read_github", fake_github)
+    def test_an_existing_repository_shows_its_plan_and_takes_more_work(self):
+        page = self.page
+        self.open("/")
+        page.get_by_label("GitHub repository").fill("example/pantry")
+        self.click("Attach and read its plan")
+        expect(page.get_by_role("heading", name="Existing plan")).to_be_visible()
+        expect(page.get_by_text("Delivery roadmap").first).to_be_visible()
+        for name in ("Item list", "Reminders"):
+            page.get_by_role("checkbox", name=name).check()
+        self.click("Add to the spec draft")
+        criteria = page.get_by_label("Acceptance criteria")
+        expect(criteria).to_have_value(
+            "AC-1: Reminders (#2)\nAC-2: Items can be listed (#1)"
+        )
+        # The builder adds their own requirement to what was already planned.
+        criteria.press("ControlOrMeta+End")
+        criteria.press_sequentially("\nA shopping list can be printed.")
+        self.click("Save draft")
+        page.get_by_label("Approval rationale").fill("It matches the repository.")
+        self.click("Approve saved revision")
+        expect(page.locator("#spec-status")).to_contain_text("Approved")
+        self.click("Existing plan", "link")
+        for name in ("Item list", "Reminders"):
+            page.get_by_role("checkbox", name=name).check()
+        self.click("Add issues to the roadmap")
+        expect(self.lane("Ready")).to_contain_text("Item list")
+        expect(self.lane("Waiting")).to_contain_text("Waits for Item list")
+        expect(page.get_by_text("1 criterion has no task")).to_be_visible()
+        self.assertEqual(self.problems, [])
+
+    def test_text_stays_readable_on_every_mat(self):
+        project, _ = self.pantry()
+        self.open(f"/web/project.html?project={project.id}")
+        self.click("Start: Expiry dates")
+        self.click("Start: Item list")
+        expect(self.lane("In review")).to_contain_text("Item list")
+        views = ("roadmap", "dependencies", "agents", "needs", "merge", "settings")
+        for mat in ("green", "black", "blue", "cream"):
+            self.page.evaluate(
+                "mat => { localStorage.setItem('arachne:mat', mat);"
+                " dispatchEvent(new Event('arachne:appearance')); }",
+                mat,
+            )
+            for view in views:
+                self.page.evaluate("view => { location.hash = view; }", view)
+                expect(self.page.locator("h1")).to_be_visible()
+                with self.subTest(mat=mat, view=view):
+                    self.assertEqual(self.page.evaluate(CONTRAST), [])
+
+    def test_a_narrow_screen_does_not_scroll_sideways(self):
+        project, _ = self.pantry()
+        self.page.set_viewport_size({"width": 390, "height": 800})
+        for path in (
+            "/web/index.html",
+            f"/web/project.html?project={project.id}",
+            f"/web/project.html?project={project.id}#settings",
+            f"/prototype/plan.html?project={project.id}",
+        ):
+            self.open(path)
+            expect(self.page.locator("h1")).to_be_visible()
+            wide = "document.documentElement.scrollWidth - innerWidth"
+            with self.subTest(path):
+                self.assertLessEqual(self.page.evaluate(wide), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

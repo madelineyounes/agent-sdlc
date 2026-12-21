@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>Welcome · Arachne</title>
+    <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+    <script src="appearance.js"></script>
+    <link rel="stylesheet" href="theme.css">
+    <script type="module" src="welcome.mjs"></script>
+  </head>
+  <body class="mat">
+    <header class="bar">
+      <a id="brand" class="row" href="/web/index.html" style="text-decoration: none"><strong>Arachne</strong></a>
+      <nav class="row" aria-label="Arachne"><a href="/prototype/library.html">Library</a><a href="#appearance">Settings</a></nav>
+    </header>
+    <main class="sheet welcome">
+      <div id="hero" class="hero">
+        <div>
+          <h1>What are we weaving today?</h1>
+          <p class="muted">Pick up a thread, or start a new one.</p>
+        </div>
+      </div>
+      <p id="failure" class="alert-box" role="alert"></p>
+      <div class="columns">
+        <div class="stack">
+          <section class="stack" aria-labelledby="recent-title">
+            <h2 id="recent-title">Your projects</h2>
+            <ul id="projects" class="plain"></ul>
+          </section>
+          <section id="browser-projects" class="card" aria-labelledby="browser-projects-title" hidden>
+            <h3 id="browser-projects-title">Projects from this browser</h3>
+            <p class="muted">Projects are now saved by the coordinator. Check your copied projects, then remove the old browser copies.</p>
+            <ul></ul>
+            <button class="button" type="button">Remove browser copies</button>
+          </section>
+          <section class="stack" aria-labelledby="start-title">
+            <h2 id="start-title">Start</h2>
+            <div id="start" class="stack"></div>
+          </section>
+        </div>
+        <div class="stack">
+          <section class="stack" aria-labelledby="waiting-title">
+            <h2 id="waiting-title">Waiting on you</h2>
+            <ul id="waiting" class="plain"></ul>
+          </section>
+          <section class="stack" aria-labelledby="running-title">
+            <h2 id="running-title">Running now</h2>
+            <ul id="running" class="plain"></ul>
+          </section>
+          <section id="appearance" tabindex="-1" aria-label="Settings"></section>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

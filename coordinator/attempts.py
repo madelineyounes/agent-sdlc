@@ -68,6 +68,35 @@ def decision_text(decision: Decided) -> str:
     )
 
 
+def changes_text(store: Store, project: str, task: BoardTask, changes: str) -> str:
+    """Tell a runner why the last candidate was sent back, with the failed checks."""
+    rejected = last_candidate(task)
+    failed = (
+        [
+            f"- {check.name} failed:\n{check.output[-2_000:]}"
+            for check in store.check_results(project, task.id, rejected.result.commit)
+            if check.status == "failed"
+        ]
+        if rejected
+        else []
+    )
+    return "\n\n".join(["Changes the builder asked for", changes, *failed])
+
+
+def last_candidate(task: BoardTask) -> Attempt | None:
+    """Find the newest attempt that left a commit to look at."""
+    return next((a for a in task.attempts if a.result and a.result.commit), None)
+
+
+def first_start(task: BoardTask, attempt: Attempt) -> str:
+    """Follow requested changes back to the commit the task's work began from."""
+    starting = attempt.starting_commit
+    for earlier in task.attempts[task.attempts.index(attempt) + 1 :]:
+        if attempt.changes and earlier.result and earlier.result.commit == starting:
+            attempt, starting = earlier, earlier.starting_commit
+    return starting
+
+
 def task_brief(task: BoardTask, spec: SpecRevision) -> str:
     """Describe one task to a runner using only what the builder approved."""
     criteria = spec_criteria(spec.criteria)
@@ -112,6 +141,7 @@ class Attempts:
         runner_id: str,
         *,
         retry: int = 0,
+        changes: str = "",
     ) -> None:
         runner = self.runners.get(runner_id)
         if runner is None:
@@ -134,9 +164,12 @@ class Attempts:
         continues = self._answered(project, revision, task_id)
         if continues:
             worktree, starting = Path(continues.worktree), continues.starting_commit
+            changes = changes or continues.changes
         else:
             worktree = root / str(key)
-            starting = self._starting(project, revision, task_id, repository)
+            starting = self._starting(
+                project, revision, task_id, repository, keep=bool(changes)
+            )
         attempt = Attempt(
             str(key),
             task_id,
@@ -149,6 +182,7 @@ class Attempts:
             retry=retry,
             runner_id=runner_id,
             continues=continues.id if continues else "",
+            changes=changes,
         )
         # Saved before anything launches, so a crash from here on can be found.
         task, spec = self.store.create_attempt(project, revision, attempt, os.getpid())
@@ -160,6 +194,8 @@ class Attempts:
             self.store.release_slot(attempt.id)
             raise
         brief, resume = task_brief(task, spec), None
+        if changes:
+            brief += f"\n\n{changes_text(self.store, project, task, changes)}"
         if continues:
             same = continues.runner_id == runner_id and info.resume
             if same and continues.session_id and continues.decision:
@@ -174,15 +210,30 @@ class Attempts:
             brief,
             Limits(limits.minutes, limits.quiet_minutes, limits.dollars),
         )
-        args = (project, task_id, runner_id, request, retry, resume)
+        args = (project, task_id, runner_id, request, retry, resume, changes)
         thread = Thread(target=self._run, args=args, daemon=True)
         self.live[thread] = None
         thread.start()
 
-    def _starting(self, project: str, revision: int, key: str, repository: Path) -> str:
+    def request_changes(
+        self, project: str, revision: int, key: str, runner_id: str, changes: str
+    ) -> None:
+        """Send a candidate back, and start again from it with the builder's note."""
+        task, attempt = self._find(project, revision, key)
+        if task.done or attempt != last_candidate(task):
+            raise ValueError("Reload the board. This is not the latest candidate.")
+        self.start(project, revision, task.id, runner_id, changes=changes)
+
+    def _starting(
+        self, project: str, revision: int, key: str, repository: Path, *, keep: bool
+    ) -> str:
         """Start from the combined commit when a task builds on approved work."""
         tasks = {task.id: task for task in self.store.board_tasks(project, revision)}
         task = tasks.get(key)
+        # Work that clashed is redone on the combined commit, so it is not kept.
+        candidate = last_candidate(task) if task and keep and not task.problem else None
+        if candidate and candidate.result:
+            return candidate.result.commit
         approved = self.store.approved_commits(project)
         needed = [
             tasks[name]
@@ -256,14 +307,23 @@ class Attempts:
             task, attempt = self._find(project, approved.number, key)
             self.store.save_attempt_result(project, key, collect(task, attempt))
 
-    def _retry(self, project: str, task: str, runner: str, retry: int) -> None:
+    def _retry(
+        self, project: str, task: str, runner: str, retry: int, changes: str
+    ) -> None:
         """Try a failed task again, up to the limit the builder set."""
         approved = self.store.get_spec(project).approved
         if self.closing or approved is None:
             return
         if retry < self.store.run_limits(project).retries:
             with suppress(OSError, ValueError):
-                self.start(project, approved.number, task, runner, retry=retry + 1)
+                self.start(
+                    project,
+                    approved.number,
+                    task,
+                    runner,
+                    retry=retry + 1,
+                    changes=changes,
+                )
 
     def _run(
         self,
@@ -273,6 +333,7 @@ class Attempts:
         request: RunRequest,
         retry: int,
         resume: str | None,
+        changes: str,
     ) -> None:
         thread = current_thread()
 
@@ -300,7 +361,7 @@ class Attempts:
         self.live[thread] = None
         try:
             if failed:
-                self._retry(project, task_id, runner_id, retry)
+                self._retry(project, task_id, runner_id, retry, changes)
         finally:
             del self.live[thread]
 

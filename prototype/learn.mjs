@@ -93,6 +93,6 @@ export function setupLearn(confirm) {
     if (views.length !== list.children.length || views.some((view, index) => view !== list.children[index])) {
       list.replaceChildren(...views);
     }
-    section.hidden = !views.length;
+    section.querySelector("#learn-empty").hidden = views.length > 0;
   };
 }

@@ -1,0 +1,166 @@
+import { agentsView } from "./agents.mjs";
+import { coordinatorRequest } from "./api.mjs";
+import { h, replaceView } from "./dom.mjs";
+import { active } from "./format.mjs";
+import { mergeView } from "./merge.mjs";
+import { needsView } from "./needs.mjs";
+import { planView } from "./plan.mjs";
+import { dependenciesView, roadmapView } from "./roadmap.mjs";
+import { save, saved, settingsView } from "./settings.mjs";
+import { emptyState, loadingState, sidebar } from "./shell.mjs";
+
+const views = new Map(Object.entries({
+  roadmap: roadmapView, dependencies: dependenciesView, agents: agentsView,
+  needs: needsView, merge: mergeView, plan: planView, settings: settingsView,
+}));
+const id = new URLSearchParams(location.search).get("project");
+const app = document.querySelector("#app");
+const failure = document.querySelector("#failure");
+const status = document.querySelector("#status");
+let timer;
+let shown = "";
+
+const context = {
+  local: {}, runners: [], library: [], board: null, plan: null, needs: [],
+  request: (url, body) => coordinatorRequest(url, { project: id, revision: context.board?.spec.number, ...body }),
+  query: (url, values) => coordinatorRequest(`${url}?${new URLSearchParams({ project: id, revision: context.board.spec.number, ...values })}`),
+  fail: error => { failure.textContent = error.message; },
+  say: text => { status.textContent = text; },
+  go: view => { location.hash = view; },
+  chooseRunner(runner) {
+    context.runner = runner;
+    save("runner", runner);
+    paint();
+  },
+  paint: () => paint(),
+  act,
+};
+
+async function act(url, body, form = "") {
+  failure.textContent = "";
+  app.inert = true;
+  try {
+    context.board = await context.request(url, body);
+    context.needs = context.board.needs;
+    status.textContent = "Saved";
+    app.inert = false;
+    paint(form);
+    return true;
+  } catch (error) {
+    app.inert = false;
+    // Part of the request can be saved, such as an answer whose work did not restart.
+    await load().catch(() => {});
+    context.fail(error);
+    return false;
+  } finally {
+    watch();
+  }
+}
+
+function route() {
+  const [view, ...rest] = location.hash.slice(1).split("/");
+  return views.has(view) ? [view, ...rest] : ["roadmap"];
+}
+
+function paint(finished = "") {
+  context.route = route();
+  const [name] = context.route;
+  const show = views.has(name) ? views.get(name) : roadmapView;
+  const view = show(context);
+  const { board, project, needs } = context;
+  const tasks = board?.tasks ?? [];
+  const heading = h("div", {}, h("h1", { tabindex: -1 }, view.title), view.lead && h("p", { class: "muted" }, view.lead));
+  document.title = `${view.title} · ${project.name} · Arachne`;
+  replaceView(app, [
+    sidebar(project, name === "dependencies" ? "roadmap" : name, {
+      running: tasks.filter(({ state }) => state === "In progress").length,
+      needs: needs.length,
+      ready: needs.filter(({ kind }) => kind === "merge").length,
+    }),
+    h("div", { class: "mat" },
+      h("header", { class: "bar" }, h("span", {}, `${project.name} / ${view.title}`),
+        h("div", { class: "row" }, view.note && h("span", {}, view.note), view.actions)),
+      h("main", { class: view.mat ? "on-mat" : "sheet", id: "main" }, view.mat ? [heading, view.tabs, view.body] : [view.tabs, heading, view.body])),
+  ], finished);
+}
+
+async function load() {
+  const query = new URLSearchParams({ project: id });
+  const spec = await coordinatorRequest(`/api/spec?${query}`);
+  context.spec = spec;
+  if (spec.approved) {
+    query.set("revision", spec.approved.number);
+    context.board = await coordinatorRequest(`/api/tasks?${query}`);
+    context.needs = context.board.needs;
+  } else {
+    const { projects } = await coordinatorRequest("/api/overview");
+    context.board = null;
+    context.needs = projects.find(project => project.id === id)?.needs ?? [];
+  }
+  const now = JSON.stringify([context.spec, context.board, context.needs]);
+  if (now !== shown || !context.route) {
+    shown = now;
+    paint();
+  }
+}
+
+// Work moves on its own, so look often while something runs and rarely otherwise.
+function watch() {
+  clearTimeout(timer);
+  const { tasks = [], reviews = {} } = context.board ?? {};
+  const busy = tasks.some(({ attempts: [latest] }) => active.includes(latest?.status))
+    || Object.values(reviews).some(review => review.busy || review.prototype?.running);
+  timer = setTimeout(refresh, busy ? 2000 : 15000);
+}
+
+async function refresh() {
+  if (app.inert || document.querySelector("dialog[open]")) return watch();
+  try {
+    await load();
+    if (failure.dataset.offline) {
+      delete failure.dataset.offline;
+      failure.textContent = "";
+    }
+  } catch (error) {
+    failure.dataset.offline = "true";
+    failure.textContent = error instanceof TypeError
+      ? "Arachne is not answering. Saved work is safe. Start it again, and this page will catch up."
+      : error.message;
+  }
+  return watch();
+}
+
+addEventListener("hashchange", () => {
+  failure.textContent = "";
+  const [before, part] = context.route ?? [];
+  paint();
+  const [name, selected] = context.route;
+  // Move to what was opened, so a keyboard or screen reader starts there.
+  if (name === "roadmap" && selected && selected !== part) {
+    const panel = document.querySelector("#task-panel-title");
+    panel?.scrollIntoView({ block: "start" });
+    (document.querySelector("#roadmap-new") ?? (selected === "new" ? document.querySelector("#task-title") : panel))?.focus({ preventScroll: true });
+  } else if (name !== before) {
+    scrollTo(0, 0);
+    document.querySelector("h1").focus({ preventScroll: true });
+  }
+});
+addEventListener("focus", refresh);
+
+app.replaceChildren(h("main", { class: "sheet" }, loadingState()));
+try {
+  const query = new URLSearchParams({ project: id ?? "" });
+  const [{ project }, { runners }, { items }, { plan }] = await Promise.all([
+    coordinatorRequest(`/api/projects?${query}`), coordinatorRequest("/api/runners"),
+    coordinatorRequest("/api/library"), coordinatorRequest(`/api/plan?${query}`),
+  ]);
+  const found = runners.filter(({ available }) => available).map(runner => runner.id);
+  const usual = found.find(name => name !== "scripted") ?? found[0] ?? "";
+  const runner = found.includes(saved("runner")) ? saved("runner") : usual;
+  Object.assign(context, { project, runners, library: items, plan, runner });
+  await load();
+  watch();
+} catch (error) {
+  app.replaceChildren(h("main", { class: "sheet" }, h("h1", {}, "This project did not open"),
+    emptyState("Your saved work is safe", error.message, h("a", { class: "primary", href: "/web/index.html" }, "All projects"))));
+}

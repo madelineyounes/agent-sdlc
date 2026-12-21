@@ -7,12 +7,13 @@ CI runs on every push, pull requests to `main`, and merge queue checks. The week
 | Python on Linux, Windows, and macOS | Ruff lint and format, unit tests, Bandit, dependency consistency, and pip-audit |
 | GitHub Actions | actionlint syntax and expression checks, zizmor security checks, and actions pinned by commit SHA |
 | Code scanning | CodeQL analyzes Python and JavaScript and waits for GitHub to process its reports |
-| Board prototype | Node.js checks JavaScript syntax and runs the board tests with 80% line and function coverage and 70% branch coverage |
+| Pages | Node.js checks JavaScript syntax and runs the page tests with 80% line and function coverage and 70% branch coverage |
+| Browser | Google Chrome follows the main path with a scripted agent: run tasks, answer a question, restart, send work back, merge, open the prototype, and attach a repository. It also checks keyboard use, text contrast on each mat, and narrow screens |
 | Pull requests | Commit subjects, diff whitespace, and the issue reference in the description |
 | Secrets | Gitleaks scans the checkout and commit history with redacted findings |
 | Dependency upkeep | Dependabot proposes updates to Python packages and GitHub Actions |
 
-The current tests verify the design's internal links, the routing example, and the prototype's approval behavior. Run the board tests locally with `node --test tests/board.test.mjs`. Keep Python application dependencies in `requirements.txt` so CI installs and audits them. Add build and integration tests to the required check as those features land.
+Run the page tests locally with `node --test tests/*.test.mjs`. With the CI requirements and Google Chrome installed, run the browser tests with `python -m unittest tests.browser.test_pilot`. Keep Python application dependencies in `requirements.txt` so CI installs and audits them. Add build and integration tests to the required check as those features land.
 
 Ready PRs from branches in this repository are squash-merged after `ci-required` passes for the current head commit. Drafts wait until they are marked ready, which starts a fresh CI run. Fork PRs use manual review and merging. GitHub's branch rules still apply to automatic merges.
 

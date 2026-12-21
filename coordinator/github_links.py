@@ -72,6 +72,36 @@ def _issue_request(method: str, path: str, body: dict | None = None):
         return json.load(response) if response.status == expected else None
 
 
+def read_github(path: str):
+    """Read one GitHub API page, and say what to do when it cannot be read."""
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Agent-SDLC"}
+    token = os.environ.get("AGENT_SDLC_GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        with closing(HTTPSConnection("api.github.com", timeout=15)) as client:
+            client.request("GET", path, headers=headers)
+            response = client.getresponse()
+            if response.status == 200:
+                return json.load(response)
+            limited = response.getheader("X-RateLimit-Remaining") == "0"
+    except (HTTPException, OSError, ValueError) as error:
+        raise ValueError("GitHub could not be reached. Try again.") from error
+    if limited or response.status == 429:
+        raise ValueError(
+            "GitHub's request limit was reached. Try again later, or set"
+            " AGENT_SDLC_GITHUB_TOKEN for a higher limit."
+        )
+    if response.status == 401:
+        raise ValueError("GitHub did not accept AGENT_SDLC_GITHUB_TOKEN.")
+    if response.status in (301, 403, 404):
+        raise ValueError(
+            "GitHub could not find that repository. Check its name. If it is private,"
+            " start Arachne with an AGENT_SDLC_GITHUB_TOKEN that can read it."
+        )
+    raise ValueError(f"GitHub returned an error (HTTP {response.status}).")
+
+
 def _published_url(item: dict, repository: str) -> str | None:
     number = item.get("number")
     if type(number) is int and number > 0:

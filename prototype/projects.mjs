@@ -1,4 +1,4 @@
-import { coordinatorRequest } from "./coordinator-api.mjs";
+import { coordinatorRequest } from "../web/api.mjs";
 import { readSketch } from "./sketch-state.mjs";
 
 const endpoint = "/api/projects";
