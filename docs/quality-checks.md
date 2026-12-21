@@ -2,6 +2,8 @@
 
 CI runs on every push, pull requests to `main`, and merge queue checks. The weekly run checks for advisories even when the code stays the same. The `ci-required` check passes only when all three Python runners, the repository security job, and CodeQL succeed. The one exception is a [local macOS pass](#when-github-has-no-mac-available).
 
+When a change touches only documentation (Markdown files and anything under `docs/`), CI skips the Python runners, the page and Chrome tests, and the workflow checks. It still checks the documentation's links and examples, the PR metadata and secrets, and runs CodeQL, which the main branch rules require. `ci-required` counts the skipped jobs as passed. Scheduled runs, new branches, and any change outside the documentation run everything.
+
 | Area | Checks |
 | --- | --- |
 | Python on Linux, Windows, and macOS | Ruff lint and format, unit tests, Bandit, dependency consistency, and pip-audit |
