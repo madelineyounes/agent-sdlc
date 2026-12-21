@@ -330,6 +330,23 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); }
 .add-theme { align-items: end; gap: 24px; }
 .problem { color: var(--bad); font-weight: 600; }
 .pending { border-width: 2px; border-color: var(--ink); }
+/* Timeline: past work is solid, estimates are striped */
+.timeline-scroll { overflow-x: auto; }
+.timeline-row { display: grid; grid-template-columns: minmax(120px, 200px) minmax(480px, 1fr); align-items: center; gap: 12px; min-height: 34px; border-bottom: 1px solid var(--line); }
+.timeline-row.axis { min-height: 28px; border-bottom: 2px solid var(--line2); }
+.timeline-row > a { overflow-wrap: anywhere; }
+.track { position: relative; height: 28px; }
+.axis .track { height: 24px; }
+.tick { position: absolute; top: 2px; transform: translateX(-50%); color: var(--ink2); font-size: var(--small); white-space: nowrap; }
+.tick:first-child { transform: none; }
+.now { position: absolute; top: 0; bottom: -2px; padding-left: 4px; border-left: 2px solid var(--bad); color: var(--bad); font-size: var(--small); font-weight: 600; }
+.tl-bar { position: absolute; top: 6px; height: 16px; border-radius: 4px; background: var(--ink); }
+.tl-bar.run { background: var(--run); }
+.tl-bar.estimate { border: 2px solid var(--ink); background: repeating-linear-gradient(135deg, transparent 0 5px, rgba(var(--mis-rgb), .35) 5px 9px); }
+.track-note { position: absolute; top: 5px; right: 0; padding: 0 6px; background: var(--surface); }
+.big { font-size: 1.75rem; font-weight: 600; }
+caption { padding-bottom: 8px; font-weight: 600; text-align: left; }
+tfoot th, tfoot td { font-weight: 600; }
 
 @media (max-width: 860px) {
   .shell, .split, .frame-editor { grid-template-columns: minmax(0, 1fr); }
