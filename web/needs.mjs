@@ -4,6 +4,7 @@ import { numberedAttempts, shortCommit, waitingOn } from "./format.mjs";
 import { startButton } from "./roadmap.mjs";
 import { emptyState, logo } from "./shell.mjs";
 import { issueForm } from "./task.mjs";
+import { waitingCost } from "./timeline.mjs";
 
 const list = items => items.map(({ title }) => title).join(", ");
 
@@ -55,7 +56,8 @@ function questionPanel(task, context) {
     ] : [
       h("h3", {}, "Background"),
       facts([["The task", task.goal || task.title], ["What the spec says", criteria.length ? criteria : "No criterion is linked to this task."],
-        ["Waiting on this", list(blocked)], ["Not affected", list(free) || "No other open task"]]),
+        ["Waiting on this", list(blocked)], ["Time and cost", waitingCost(board.tasks, blocked)],
+        ["Not affected", list(free) || "No other open task"]]),
     ],
     h("div", { class: "note" }, h("strong", {}, "Agent's recommendation"), h("p", {}, question.recommendation)),
     decisionForm(task, attempt, context),

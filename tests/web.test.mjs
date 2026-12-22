@@ -5,6 +5,7 @@ import { fileName, focus, impact, layers, usersOf } from "../web/codemap.mjs";
 import { checkSummary, duration, formatChecks, graphColumns, mergeable, money, numberedAttempts, parseChecks, parseTags, waitingOn } from "../web/format.mjs";
 import { markdownBlocks } from "../web/markdown.mjs";
 import { contrast, frameId, onColour, parseLines, photoTheme, readability } from "../web/uispec.mjs";
+import { breakdown, ENOUGH, estimate, history, minutesText, schedule, ticks, waitingCost } from "../web/timeline.mjs";
 
 test("required checks keep commands that contain colons", () => {
   const text = "Unit tests: python -m unittest\nDocs: curl http://localhost: 80\nDesign review";
@@ -153,4 +154,82 @@ test("the map draws live work and what a selected change reaches", () => {
   const chosen = focus(pantry, "api/store.js").map(({ path }) => path);
   assert.deepEqual(chosen, ["pages/Home.jsx", "ui/List.jsx", "api/search.js", "api/store.js"]);
   assert.equal(focus(pantry, "", 3).length, 3);
+});
+
+const HOUR = 3_600_000;
+const at = hours => new Date(Date.UTC(2026, 11, 14, 9) + hours * HOUR).toISOString();
+function ran(start, hours, dollars = 1, status = "succeeded") {
+  return { status, created_at: at(start), finished_at: hours === null ? "" : at(start + hours), dollars };
+}
+function job(id, attempts, { prerequisites = [], done = false, blockers = [] } = {}) {
+  return { id, title: id, attempts, prerequisites, done, blockers };
+}
+
+test("estimates come only from enough finished tasks, with a range and its confidence", () => {
+  const tasks = [job("a", [ran(0, 1, 2), ran(1, 1, 1, "failed")], { done: true }), job("b", [ran(2, 1, null)]),
+    job("c", [ran(3, 3, 3)], { done: true }), job("d", [ran(6, 2, 0.5, "running")]), job("e", [])];
+  const past = history(tasks);
+  assert.deepEqual(past.minutes, [120, 60, 180]);
+  assert.deepEqual(past.dollars, [3, 3]);
+  assert.equal(past.spent, 6.5);
+  assert.deepEqual([past.reported, past.attempts], [4, 4]);
+  assert.deepEqual(estimate([1, 2]), { count: 2, enough: false });
+  const range = estimate(past.minutes);
+  assert.deepEqual([range.low, range.mid, range.high, range.confidence], [90, 120, 150, "low"]);
+  assert.equal(estimate(Array.from({ length: 8 }, (_, i) => i)).confidence, "medium");
+  assert.equal(estimate(Array.from({ length: 12 }, (_, i) => i)).confidence, "high");
+  assert.equal(ENOUGH, 3);
+});
+
+test("the parts of an estimate add up to its total", () => {
+  const tasks = [job("a", [], { done: true }), job("b", []), job("c", []), job("d", [])];
+  const third = { enough: true, low: 0.333, mid: 0.5, high: 1.006 };
+  const { rows, total } = breakdown(tasks, { enough: false }, third);
+  assert.equal(rows.length, 3);
+  assert.equal(total.minutes, null);
+  assert.deepEqual(total.dollars, { low: 0.99, mid: 1.5, high: 3.03 });
+  assert.equal(rows.reduce((sum, row) => sum + row.dollars.low, 0).toFixed(2), "0.99");
+});
+
+test("a task is never scheduled before its prerequisites finish", () => {
+  const now = Date.parse(at(10));
+  const hour = { enough: true, low: 30, mid: 60, high: 90 };
+  const asked = { status: "needs_input", created_at: at(8), finished_at: at(9), decision: { answer: "" } };
+  const tasks = [
+    job("later", [], { prerequisites: ["next"] }), job("next", [], { prerequisites: ["first"] }),
+    job("first", [ran(0, 2)], { done: true }), job("live", [ran(9.5, null, null, "running")]),
+    job("asked", [asked]), job("decide", [], { blockers: [["decision", "x"]] }),
+  ];
+  const plan = schedule(tasks, now, hour);
+  const row = id => plan.rows.find(({ task }) => task.id === id);
+  assert.deepEqual(row("first").bars, [{ start: Date.parse(at(0)), end: Date.parse(at(2)), status: "succeeded" }]);
+  assert.equal(row("first").planned, null);
+  assert.deepEqual(row("next").planned, { start: now, end: now + HOUR });
+  assert.deepEqual(row("later").planned, { start: now + HOUR, end: now + 2 * HOUR });
+  assert.ok(plan.rows.indexOf(row("next")) < plan.rows.indexOf(row("later")));
+  assert.deepEqual(row("live").planned, { start: now, end: Date.parse(at(10.5)) });
+  assert.equal(row("live").bars[0].end, now);
+  assert.equal(row("asked").note, "Starts after your decision");
+  assert.equal(row("decide").note, "Starts after a decision");
+  assert.equal(plan.finish, now + 2 * HOUR);
+  const unknown = schedule(tasks, now, { enough: false });
+  assert.equal(unknown.finish, null);
+  assert.equal(unknown.rows.find(({ task }) => task.id === "next").note, "Not estimated yet");
+});
+
+test("finished work with no recorded times does not hold back what follows", () => {
+  const now = Date.parse(at(0));
+  const tasks = [job("b", [], { prerequisites: ["a"] }), job("a", [{ status: "succeeded", created_at: "", finished_at: "" }])];
+  const plan = schedule(tasks, now, { enough: true, low: 1, mid: 1, high: 1 });
+  assert.deepEqual(plan.rows.find(({ task }) => task.id === "b").planned, { start: now, end: now + 60_000 });
+});
+
+test("time marks stay few, and words describe minutes and waiting work", () => {
+  assert.deepEqual(ticks(0, 40 * 60_000), { step: 5 * 60_000, marks: [0, 5, 10, 15, 20, 25, 30, 35, 40].map(m => m * 60_000) });
+  assert.equal(ticks(0, 30 * 86_400_000).step, 7 * 86_400_000);
+  assert.equal(ticks(0, 400 * 86_400_000).marks.length <= 9, true);
+  assert.deepEqual([0.2, 45, 60, 135, 2880].map(minutesText), ["under a minute", "45 min", "1 h", "2 h 15 min", "2.0 days"]);
+  const done = [1, 2, 3].map(i => job(`d${i}`, [ran(i, 1, 2)], { done: true }));
+  assert.match(waitingCost(done, [job("w", [])]), /^About 1 h to 1 h of agent time and \$2\.00 to \$2\.00 once answered\. How each answer/);
+  assert.match(waitingCost([], [job("w", [])]), /^Too little history to estimate it\./);
 });
