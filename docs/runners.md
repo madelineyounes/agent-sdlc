@@ -35,6 +35,8 @@ For a live run, authenticate the native Codex CLI and replace `scripted` with `c
 
 Cline runs headless with `--json --verbose` and receives task briefs over standard input. On Windows the adapter supports the native executable or an npm installation found on `PATH`. Cline requires workspace trust. For coordinator-allocated worktrees from a repository you trust, launch the coordinator with `CLINE_TRUST_WORKSPACE=1` in its environment. This allows Cline to run in those worktrees without its interactive trust prompt.
 
+**Cline approves every tool itself in this mode.** It can run any command your user account can, with no sandbox or allow rules. `--auto-approve false` is not a safer setting here: without a terminal, Cline refuses the calls and can still report the task as completed. Use this runner only with repositories and models you trust.
+
 On Windows, Cline CLI 3.0.77 created a marker file in an assigned worktree, emitted conversation progress and a completed result, and stopped a running PowerShell command. The adapter offers stop for that installation. Headless `--id` resume returned an error and remains unavailable. [Cline headless resume issue](https://github.com/cline/cline/issues/13239) The coordinator can continue the task in a new session using the existing worktree.
 
 Claude Code runs headless with `--permission-mode acceptEdits`, so it can edit files in the worktree. Other tools need an allow rule in its settings. Resume and stop are offered for Claude Code 2.1 on macOS, where they were checked against the live CLI. Stopping ends the CLI and the commands it started.

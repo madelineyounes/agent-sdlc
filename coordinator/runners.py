@@ -634,7 +634,7 @@ class ClineRunner:
             )
         verified = sys.platform == "win32" and version == "3.0.77"
         detail = "CLI detected. A live run requires configured Cline authentication and workspace trust."
-        detail += " Headless resume is unavailable."
+        detail += " It runs every tool without asking. Headless resume is unavailable."
         if not verified:
             detail += " Stop is verified only for 3.0.77 on Windows."
         return RunnerInfo("Cline", version, True, stop=verified, detail=detail)
