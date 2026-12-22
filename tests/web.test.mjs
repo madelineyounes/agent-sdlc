@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { explainChoice } from "../prototype/learn.mjs";
+import { explainChoice } from "../web/learn.mjs";
 import { fileName, focus, impact, layers, usersOf } from "../web/codemap.mjs";
-import { checkSummary, duration, formatChecks, graphColumns, mergeable, money, numberedAttempts, parseChecks, parseTags, waitingOn } from "../web/format.mjs";
+import { checkSummary, checkTime, duration, formatChecks, graphColumns, mergeable, money, numberedAttempts, parseChecks, parseTags, repoSlug, waitingOn } from "../web/format.mjs";
+import { filterLibrary } from "../web/library.mjs";
 import { markdownBlocks } from "../web/markdown.mjs";
+import { hoursText, needLink, projectTotals, recentActivity } from "../web/overview.mjs";
+import { siteName, topicGroups, usedIn } from "../web/sources.mjs";
+import { compareCriteria, criteriaRows } from "../web/spec.mjs";
 import { contrast, frameId, onColour, parseLines, photoTheme, readability } from "../web/uispec.mjs";
 import { breakdown, ENOUGH, estimate, history, minutesText, schedule, ticks, waitingCost } from "../web/timeline.mjs";
 
@@ -232,4 +236,71 @@ test("time marks stay few, and words describe minutes and waiting work", () => {
   const done = [1, 2, 3].map(i => job(`d${i}`, [ran(i, 1, 2)], { done: true }));
   assert.match(waitingCost(done, [job("w", [])]), /^About 1 h to 1 h of agent time and \$2\.00 to \$2\.00 once answered\. How each answer/);
   assert.match(waitingCost([], [job("w", [])]), /^Too little history to estimate it\./);
+});
+
+test("check times read as seconds, then minutes, and say when they are not known", () => {
+  const ran = seconds => checkTime({ command: "pytest", status: "passed", seconds });
+  assert.deepEqual([ran(0.04), ran(12.25), ran(125), ran(null)], ["under 0.1 s", "12.3 s", "2 min 5 s", "Not recorded"]);
+  assert.equal(checkTime({ command: "", status: "passed", seconds: null }), "");
+  assert.equal(checkTime({ command: "pytest", status: "missing", seconds: null }), "");
+});
+
+test("references are grouped by topic, with references without a topic last", () => {
+  const sources = [{ title: "A", topic: "Dates" }, { title: "B", topic: "" }, { title: "C", topic: "Barcodes" }, { title: "D", topic: "Dates" }];
+  assert.deepEqual(topicGroups(sources).map(({ topic, rows }) => [topic, rows.map(({ index }) => index)]),
+    [["Barcodes", [2]], ["Dates", [0, 3]], ["", [1]]]);
+  assert.equal(siteName("https://tc39.es/proposal"), "tc39.es");
+  assert.equal(siteName("not a link"), "");
+});
+
+test("a reference says which spec revisions use it", () => {
+  const source = { title: "A", url: "https://a.example" };
+  const approved = { number: 1, sources: [source] };
+  assert.deepEqual(usedIn(source, { approved, latest: approved }), ["Spec revision 1"]);
+  assert.deepEqual(usedIn(source, { approved, latest: { number: 2, sources: [source] } }), ["Spec revision 1", "Spec draft 2"]);
+  assert.deepEqual(usedIn({ ...source, title: "B" }, { approved, latest: approved }), []);
+  assert.deepEqual(usedIn(source, null), []);
+});
+
+test("criteria are read the way the coordinator numbers them, and a draft marks its changes", () => {
+  const text = "# Heading\n- AC-1: Items are listed.\n2. [ ] AC-2 Dates are saved.\nA new one\n\n";
+  assert.deepEqual(criteriaRows(text), [
+    { key: "AC-1", text: "Items are listed." }, { key: "AC-2", text: "Dates are saved." }, { key: "", text: "A new one" }]);
+  const approved = { number: 1, criteria: "AC-1: Items are listed.\nAC-2: Dates." };
+  const latest = { number: 2, criteria: "AC-1: Items are listed.\nAC-2: Dates are saved.\nAC-3: Print." };
+  assert.deepEqual(compareCriteria(latest, approved).map(({ change }) => change), ["", "changed", "added"]);
+  assert.deepEqual(compareCriteria(approved, approved).map(({ change }) => change), ["", ""]);
+  assert.deepEqual(compareCriteria(null, null), []);
+});
+
+test("the overview adds up time and spend, and lists the latest activity", () => {
+  const attempt = (from, to, dollars, events = []) => ({ created_at: from, finished_at: to, dollars, events });
+  const tasks = [
+    { title: "One", attempts: [attempt("2026-01-01T10:00:00Z", "2026-01-01T10:30:00Z", 1.5, [["progress", "Wrote", "2026-01-01T10:10:00Z"]])] },
+    { title: "Two", attempts: [attempt("2026-01-01T11:00:00Z", "", null, [["started", "", "2026-01-01T11:00:00Z"]])] },
+  ];
+  assert.deepEqual(projectTotals(tasks, "2026-01-01T12:00:00Z"), { attempts: 2, minutes: 90, dollars: 1.5, unmeasured: 1 });
+  assert.deepEqual(recentActivity(tasks).map(({ task, message }) => [task.title, message]), [["Two", "started"], ["One", "Wrote"]]);
+  assert.deepEqual([hoursText(5), hoursText(90), hoursText(1500)], ["5 min", "1 h 30 min", "1 d 1 h"]);
+  assert.deepEqual([needLink({ kind: "spec" }), needLink({ kind: "merge", task: "t" }), needLink({ kind: "question", task: "t" })],
+    ["#specs", "#merge/t", "#needs/t"]);
+});
+
+test("the Library filters by kind, who saved it, and every search word", () => {
+  const items = [
+    { kind: "api", title: "Open Food Facts", detail: "Barcodes", url: "", added_by: "builder" },
+    { kind: "check", title: "Journey", detail: "python -m unittest", url: "", added_by: "arachne" },
+  ];
+  assert.equal(filterLibrary(items).length, 2);
+  assert.deepEqual(filterLibrary(items, { kind: "check" }).map(({ title }) => title), ["Journey"]);
+  assert.deepEqual(filterLibrary(items, { by: "builder" }).map(({ title }) => title), ["Open Food Facts"]);
+  assert.deepEqual(filterLibrary(items, { by: "arachne", search: "python unittest" }).map(({ title }) => title), ["Journey"]);
+  assert.equal(filterLibrary(items, { search: "food journey" }).length, 0);
+});
+
+test("a repository name comes from the project name", () => {
+  assert.equal(repoSlug("Pantry Planner 2!"), "pantry-planner-2");
+  assert.equal(repoSlug("  .Hidden--name.  "), "hidden-name.");
+  assert.equal(repoSlug("!!!"), "project");
+  assert.equal(repoSlug("x".repeat(150)).length, 100);
 });

@@ -296,6 +296,37 @@ CREATE TABLE github_plans (
 ALTER TABLE spec_revisions ADD COLUMN frames TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE spec_revisions ADD COLUMN theme TEXT NOT NULL DEFAULT 'null'
 """,
+    """
+ALTER TABLE check_results ADD COLUMN seconds REAL;
+CREATE TABLE comments (
+    project_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    anchor TEXT NOT NULL,
+    text TEXT NOT NULL,
+    at TEXT NOT NULL,
+    resolved INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (project_id, id),
+    FOREIGN KEY (project_id, attempt_id) REFERENCES attempts (project_id, id)
+)
+""",
+    """
+CREATE TABLE repository_setups (
+    project_id TEXT PRIMARY KEY NOT NULL REFERENCES projects (id),
+    id TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL CHECK (kind IN ('new', 'existing')),
+    owner TEXT NOT NULL,
+    name TEXT NOT NULL,
+    private INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    workflow TEXT NOT NULL,
+    state TEXT NOT NULL
+        CHECK (state IN ('draft', 'approved', 'pending', 'blocked', 'done')),
+    url TEXT NOT NULL DEFAULT '',
+    pull_url TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT ''
+)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -435,6 +466,7 @@ class Attempt:
     # What the builder asked to change in the task's previous candidate.
     changes: str = ""
     decision: Decided | None = None
+    comments: tuple[Comment, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -462,6 +494,19 @@ class CheckResult:
     command: str
     status: str
     output: str = ""
+    # How long the command ran. None for a person's review or an older result.
+    seconds: float | None = None
+
+
+@dataclass(frozen=True)
+class Comment:
+    """A note the builder left on part of an agent's question."""
+
+    id: str
+    anchor: str
+    text: str
+    at: str
+    resolved: bool = False
 
 
 @dataclass(frozen=True)
@@ -508,6 +553,24 @@ class SpecState:
     # Tasks that approving the latest draft would carry forward, by title, and
     # whether each one would need review.
     carries: tuple[tuple[str, bool], ...] = ()
+
+
+@dataclass(frozen=True)
+class RepositorySetup:
+    """A GitHub repository to create, or CI checks to propose to an existing one."""
+
+    id: str
+    kind: str
+    owner: str
+    name: str
+    private: bool
+    source: str
+    workflow: str
+    # draft, approved, pending (sent to GitHub), blocked (needs a permission), done.
+    state: str
+    url: str = ""
+    pull_url: str = ""
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -635,6 +698,8 @@ def _task_state(
         return "In progress"
     decision = attempts[0].decision if attempts else None
     if status == "needs_input" and decision and not decision.answer:
+        return "Waiting"
+    if status == "paused":
         return "Waiting"
     result = attempts[0].result if attempts else None
     if status == "succeeded" and not (result and result.outcome == "no changes"):
@@ -1589,7 +1654,9 @@ class Store:
                 raise ValueError("Answer this task's question first.")
             if attempt.continues and (not latest or latest.id != attempt.continues):
                 raise ValueError("Work already went on from this decision.")
-            if task.state not in ("Ready", "In review"):
+            paused = latest and latest.status == "paused"
+            resuming = paused and attempt.continues == latest.id
+            if task.state not in ("Ready", "In review") and not resuming:
                 raise ValueError(f"This task is already {task.state.lower()}.")
             db.execute(
                 f"""INSERT INTO attempts (project_id, id, task_id, session_id, status,
@@ -1687,8 +1754,74 @@ class Store:
                 result = AttemptResult(*names, tuple(json.loads(files)), note)
             decision = Store._decision(db, project_id, row[0])
             history = tuple(events)[::-1]
-            attempts.append(Attempt(*row, history, result, *extra, decision))
+            notes = db.execute(
+                """SELECT id, anchor, text, at, resolved FROM comments
+                   WHERE project_id = ? AND attempt_id = ? ORDER BY rowid""",
+                (project_id, row[0]),
+            )
+            comments = tuple(Comment(*note[:4], bool(note[4])) for note in notes)
+            attempts.append(Attempt(*row, history, result, *extra, decision, comments))
         return tuple(attempts)
+
+    def note_event(
+        self, project_id: str, attempt: str, kind: str, message: str
+    ) -> None:
+        """Add to an attempt's history without changing its status."""
+        with self._transaction(write=True) as db:
+            db.execute(
+                f"""INSERT INTO attempt_events (project_id, attempt_id, kind, message, at)
+                   VALUES (?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
+                (project_id, attempt, kind, message),
+            )
+
+    def mark_paused(self, project_id: str, attempt: str, message: str) -> None:
+        """Pause a running attempt. Its later events no longer change its status."""
+        with self._transaction(write=True) as db:
+            result = db.execute(
+                f"""UPDATE attempts SET status = 'paused', finished_at = {NOW}
+                   WHERE project_id = ? AND id = ? AND status = 'running'""",  # nosec B608: Fixed text.
+                (project_id, attempt),
+            )
+            if result.rowcount == 0:
+                raise ValueError(
+                    "Only a running attempt can be paused. Reload the page."
+                )
+            db.execute(
+                f"""INSERT INTO attempt_events (project_id, attempt_id, kind, message, at)
+                   VALUES (?, ?, 'paused', ?, {NOW})""",  # nosec B608: Fixed text.
+                (project_id, attempt, message),
+            )
+
+    def add_comment(
+        self, project_id: str, attempt: str, anchor: str, text: str
+    ) -> None:
+        """Save a comment on an attempt's question."""
+        with self._transaction(write=True) as db:
+            found = db.execute(
+                """SELECT question FROM attempt_questions
+                   WHERE project_id = ? AND attempt_id = ?""",
+                (project_id, attempt),
+            ).fetchone()
+            if found is None:
+                raise ValueError("Comment on an agent's question from this project.")
+            question = json.loads(found[0])
+            places = {"question", "recommendation", *question["options"]}
+            if anchor not in places:
+                raise ValueError("Choose what the comment is about.")
+            db.execute(
+                f"""INSERT INTO comments (project_id, id, attempt_id, anchor, text, at)
+                   VALUES (?, ?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
+                (project_id, str(uuid4()), attempt, anchor, text),
+            )
+
+    def resolve_comment(self, project_id: str, comment: str, resolved: bool) -> None:
+        with self._transaction(write=True) as db:
+            result = db.execute(
+                "UPDATE comments SET resolved = ? WHERE project_id = ? AND id = ?",
+                (int(resolved), project_id, comment),
+            )
+            if result.rowcount == 0:
+                raise ValueError("This comment is gone. Reload the page.")
 
     @staticmethod
     def _decision(
@@ -1778,6 +1911,124 @@ class Store:
                 "SELECT path FROM checkouts WHERE project_id = ?", (project_id,)
             ).fetchone()
             return row[0] if row else ""
+
+    def repository_setup(self, project_id: str) -> RepositorySetup | None:
+        with self._transaction() as db:
+            return self._repository_setup(db, project_id)
+
+    @staticmethod
+    def _repository_setup(
+        db: sqlite3.Connection, project_id: str
+    ) -> RepositorySetup | None:
+        row = db.execute(
+            """SELECT id, kind, owner, name, private, source, workflow, state,
+                      url, pull_url, note
+               FROM repository_setups WHERE project_id = ?""",
+            (project_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return RepositorySetup(*row[:4], bool(row[4]), *row[5:])
+
+    def save_repository_setup(
+        self, project_id: str, setup: RepositorySetup, expected: str | None
+    ) -> RepositorySetup:
+        """Save a draft. Any change needs approving again."""
+        with self._transaction(write=True) as db:
+            if not self._project(db, project_id):
+                raise ValueError("Choose a saved project.")
+            found = self._repository_setup(db, project_id)
+            if (found.id if found else None) != expected:
+                raise StaleRevision("The repository plan changed. Reload the page.")
+            if found and found.state in ("pending", "done"):
+                raise ValueError(
+                    "This repository was already sent to GitHub. Reload the page."
+                )
+            key = str(uuid4())
+            db.execute(
+                """INSERT INTO repository_setups
+                   (project_id, id, kind, owner, name, private, source, workflow,
+                    state, url)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)
+                   ON CONFLICT (project_id) DO UPDATE SET
+                       id = excluded.id, kind = excluded.kind,
+                       owner = excluded.owner, name = excluded.name,
+                       private = excluded.private, source = excluded.source,
+                       workflow = excluded.workflow, state = 'draft',
+                       pull_url = '', note = ''""",
+                (
+                    project_id,
+                    key,
+                    setup.kind,
+                    setup.owner,
+                    setup.name,
+                    int(setup.private),
+                    setup.source,
+                    setup.workflow,
+                    found.url if found else "",
+                ),
+            )
+            return self._repository_setup(db, project_id)
+
+    def approve_repository_setup(self, project_id: str, key: str) -> None:
+        with self._transaction(write=True) as db:
+            found = self._repository_setup(db, project_id)
+            if not found or found.id != key:
+                raise StaleRevision("The repository plan changed. Reload the page.")
+            if found.state != "draft":
+                raise ValueError("Only a draft can be approved. Reload the page.")
+            db.execute(
+                """UPDATE repository_setups SET state = 'approved', note = ''
+                   WHERE project_id = ?""",
+                (project_id,),
+            )
+
+    def claim_repository_setup(
+        self, project_id: str, key: str
+    ) -> tuple[RepositorySetup, bool]:
+        """Mark an approved plan as sent. Report whether this call claimed it."""
+        with self._transaction(write=True) as db:
+            found = self._repository_setup(db, project_id)
+            if not found or found.id != key:
+                raise StaleRevision("The repository plan changed. Reload the page.")
+            if found.state == "draft":
+                raise ValueError("Approve the repository plan first.")
+            if found.state == "done":
+                return found, False
+            claimed = found.state == "approved"
+            db.execute(
+                "UPDATE repository_setups SET state = 'pending' WHERE project_id = ?",
+                (project_id,),
+            )
+            return found, claimed
+
+    def finish_repository_setup(
+        self,
+        project_id: str,
+        key: str,
+        state: str,
+        *,
+        url: str = "",
+        pull_url: str = "",
+        note: str = "",
+    ) -> RepositorySetup:
+        """Record what GitHub did. A created repository becomes the project's."""
+        with self._transaction(write=True) as db:
+            found = self._repository_setup(db, project_id)
+            if not found or found.id != key:
+                raise StaleRevision("The repository plan changed. Reload the page.")
+            db.execute(
+                """UPDATE repository_setups
+                   SET state = ?, url = ?, pull_url = ?, note = ?
+                   WHERE project_id = ?""",
+                (state, url or found.url, pull_url, note, project_id),
+            )
+            if url:
+                db.execute(
+                    "UPDATE projects SET repository = ? WHERE id = ?",
+                    (url, project_id),
+                )
+            return self._repository_setup(db, project_id)
 
     def claim_slot(
         self, attempt: str, role: str, owner_pid: int, alive: Callable[[int], bool]
@@ -1975,7 +2226,10 @@ class Store:
             if Check(result.name, result.command, True) not in checks:
                 raise ValueError("The task has no approved check like this.")
             db.execute(
-                "INSERT OR REPLACE INTO check_results VALUES (?, ?, ?, ?, ?, ?, ?)",
+                """INSERT OR REPLACE INTO check_results
+                       (project_id, task_id, commit_id, name, command, status, output,
+                        seconds)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (project_id, task_id, commit, *asdict(result).values()),
             )
 
@@ -2017,7 +2271,7 @@ class Store:
         self, db: sqlite3.Connection, project_id: str, task_id: str, commit: str
     ) -> tuple[CheckResult, ...]:
         rows = db.execute(
-            """SELECT name, command, status, output FROM check_results
+            """SELECT name, command, status, output, seconds FROM check_results
                WHERE project_id = ? AND task_id = ? AND commit_id = ?""",
             (project_id, task_id, commit),
         )

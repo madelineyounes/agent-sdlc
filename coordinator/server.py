@@ -27,6 +27,15 @@ from coordinator.github_links import (
     sync_github_link,
 )
 from coordinator.needs import needs_you
+from coordinator.repositories import (
+    check_workflow,
+    clone,
+    create,
+    owners,
+    preview,
+    proposals,
+    propose_pull,
+)
 from coordinator.reviews import Reviews
 from coordinator.runners import Runner, local_runners
 from coordinator.sketch_layout import ai_sketch_order
@@ -38,6 +47,7 @@ from coordinator.store import (
     CheckResult,
     LibraryItem,
     Project,
+    RepositorySetup,
     RunLimits,
     Source,
     SpecState,
@@ -49,7 +59,7 @@ from coordinator.ui_spec import STARTERS, described_themes
 
 ROOT = Path(__file__).resolve().parents[1]
 # The only folders a browser can read. Each URL matches its path in the repository.
-PAGES = (ROOT / "web", ROOT / "prototype")
+PAGES = (ROOT / "web",)
 SPEC_ROUTE = "/api/spec"
 BOARD_ROUTE = "/api/tasks"
 ENHANCE_ROUTE = "/api/task-enhancements"
@@ -65,6 +75,7 @@ OVERVIEW_ROUTE = "/api/overview"
 PLAN_ROUTE = "/api/plan"
 UI_ROUTE = "/api/ui"
 BUILD_ROUTE = "/api/build"
+REPOSITORY_ROUTE = "/api/repository"
 
 
 def _project_id(value: str) -> str:
@@ -323,6 +334,7 @@ def create_server(
                 PLAN_ROUTE,
                 UI_ROUTE,
                 BUILD_ROUTE,
+                REPOSITORY_ROUTE,
             }:
                 super().do_GET()
                 return
@@ -351,6 +363,9 @@ def create_server(
                 elif route.path == UI_ROUTE:
                     description = query.get("description", [""])[0][:500]
                     self._json(HTTPStatus.OK, self._themes(project, description))
+                elif route.path == REPOSITORY_ROUTE:
+                    stack = tuple(query.get("stack", [""])[0].split(","))
+                    self._json(HTTPStatus.OK, self._repository(project, stack))
                 elif route.path == BUILD_ROUTE:
                     revision = _revision(int(query["revision"][0]))
                     self._json(HTTPStatus.OK, self._build(project, revision))
@@ -381,7 +396,7 @@ def create_server(
             routes |= {PUBLICATION_ROUTE, SKETCH_LAYOUT_ROUTE, ATTEMPTS_ROUTE}
             routes |= {PROJECTS_ROUTE, LIBRARY_ROUTE, REVIEWS_ROUTE, PLAN_ROUTE}
             routes |= {UI_ROUTE}
-            routes |= {BUILD_ROUTE}
+            routes |= {BUILD_ROUTE, REPOSITORY_ROUTE}
             if self.path not in routes:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
@@ -399,6 +414,8 @@ def create_server(
                     result = self._write_ui(body)
                 elif self.path == BUILD_ROUTE:
                     result = self._write_build(body)
+                elif self.path == REPOSITORY_ROUTE:
+                    result = self._write_repository(body)
                 elif self.path == SKETCH_LAYOUT_ROUTE:
                     result = {"order": self._sketch_layout(body)}
                 elif self.path == ENHANCE_ROUTE:
@@ -625,11 +642,105 @@ def create_server(
                 key = _project_id(body["attempt"])
                 commit = _text(body["commit"], limit=64)
                 attempts.publish(project, revision, key, commit)
+            elif body["action"] == "pause":
+                attempts.pause(project, revision, _project_id(body["attempt"]))
+            elif body["action"] == "resume":
+                key, runner = _project_id(body["attempt"]), body.get("runner", "")
+                attempts.resume(
+                    project, revision, key, _text(runner, limit=40, required=False)
+                )
+            elif body["action"] == "guide":
+                key = _project_id(body["attempt"])
+                attempts.guide(
+                    project, revision, key, _text(body["guidance"], limit=4_000)
+                )
+            elif body["action"] == "comment":
+                key = _project_id(body["attempt"])
+                anchor = _text(body["anchor"], limit=2_000)
+                store.add_comment(
+                    project, key, anchor, _text(body["text"], limit=4_000)
+                )
+            elif body["action"] == "resolve":
+                comment = _project_id(body["comment"])
+                store.resolve_comment(project, comment, body["resolved"] is True)
+            elif body["action"] == "move":
+                self._move(project, revision, body)
             else:
                 raise ValueError(
-                    "Choose checkout, limits, start, answer, collect, or publish."
+                    "Choose checkout, limits, start, answer, collect, publish, pause,"
+                    " resume, guide, comment, resolve, or move."
                 )
             return store.board_tasks(project, revision)
+
+        @staticmethod
+        def _move(project: str, revision: int, body: dict) -> None:
+            """Do what moving a card to a column means, or say why it can't move."""
+            key, to = _project_id(body["id"]), body["to"]
+            task = next(
+                (t for t in store.board_tasks(project, revision) if t.id == key), None
+            )
+            if task is None:
+                raise ValueError("Choose a task from this board.")
+            if to not in ("Ready", "In progress", "Waiting", "In review", "Done"):
+                raise ValueError("Choose a column on the board.")
+            latest = task.attempts[0] if task.attempts else None
+            if to == task.state:
+                return
+            if task.done:
+                raise ValueError(f"{task.title} is done, so it stays in Done.")
+            if to == "In progress":
+                runner = _text(body.get("runner", ""), limit=40, required=False)
+                if latest and latest.status == "paused":
+                    attempts.resume(project, revision, latest.id, runner)
+                elif task.state == "Ready":
+                    attempts.start(project, revision, key, runner)
+                elif task.blockers:
+                    raise ValueError(
+                        f"{task.title} can't start until the work it waits for is"
+                        " approved."
+                    )
+                elif task.state == "In review":
+                    raise ValueError(
+                        f"{task.title} has work waiting for review. Request changes in"
+                        " Ready to merge to send it back."
+                    )
+                else:
+                    raise ValueError(f"{task.title} needs your decision first.")
+            elif to == "Waiting":
+                if task.state != "In progress" or not latest:
+                    raise ValueError(
+                        "Only running work can be moved to Waiting, to pause it."
+                    )
+                attempts.pause(project, revision, latest.id)
+            elif to == "Done":
+                result = latest.result if latest else None
+                if (
+                    task.state != "In review"
+                    or not result
+                    or result.outcome != "candidate"
+                ):
+                    raise ValueError(
+                        f"{task.title} has no commit to approve. Done needs an approved"
+                        " commit."
+                    )
+                # Say what blocks approval, such as a check that has not passed.
+                store.require_passing(project, key, result.commit)
+                launch = _text(body.get("launch", ""), limit=500, required=False)
+                launch = launch or next(
+                    reversed(store.launch_commands(project).values()), ""
+                )
+                if not launch:
+                    raise ValueError(
+                        "Approve it in Ready to merge, with the command that opens the"
+                        " prototype."
+                    )
+                reviews.approve(project, revision, key, result.commit, launch)
+            elif to == "Ready":
+                raise ValueError(
+                    "Tasks become Ready on their own once nothing blocks them."
+                )
+            else:
+                raise ValueError("Work reaches In review when an agent finishes it.")
 
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:
             action = body.get("action")
@@ -785,6 +896,101 @@ def create_server(
             store.open_project(project)
             saved = store.save_document(project, action, version, content)
             return {"version": saved, "content": content}
+
+        @staticmethod
+        def _repository(project_id: str, stack: tuple[str, ...] = ()) -> dict:
+            """Describe the repository plan and the workflows Arachne can propose."""
+            project, _ = store.open_project(project_id)
+            spec = store.get_spec(project_id).approved
+            tasks = store.board_tasks(project_id, spec.number) if spec else ()
+            setup = store.repository_setup(project_id)
+            chosen = tuple(name for name in stack if name in ("python", "node"))
+            existing = ""
+            if project.repository:
+                try:
+                    existing = repository_name(project.repository)
+                except ValueError:
+                    existing = ""
+            return {
+                "repository": project.repository,
+                "existing": existing,
+                "checkout": store.checkout(project_id),
+                "setup": asdict(setup) if setup else None,
+                "preview": preview(setup, project.name) if setup else None,
+                "proposals": proposals(spec, tasks, store.library()[0], chosen),
+            }
+
+        def _write_repository(self, body: dict) -> dict:
+            project_id = _project_id(body["project"])
+            action = body["action"]
+            if action == "owners":
+                return {"owners": owners()}
+            if action == "save":
+                project, _ = store.open_project(project_id)
+                if project.repository:
+                    owner, _, name = repository_name(project.repository).partition("/")
+                    kind = "existing"
+                else:
+                    owner, _, name = github_repository(
+                        f"{_text(body['owner'], limit=39)}/{_text(body['name'], limit=100)}"
+                    ).partition("/")
+                    kind = "new"
+                if not isinstance(body.get("private", True), bool):
+                    raise TypeError("Send private as true or false.")
+                setup = RepositorySetup(
+                    "",
+                    kind,
+                    owner,
+                    name,
+                    body.get("private", True),
+                    _text(body["source"], limit=200),
+                    # A file ends with a newline, which _text trims.
+                    check_workflow(_text(body["workflow"], limit=20_000) + "\n"),
+                    "draft",
+                )
+                expected = body.get("id")
+                store.save_repository_setup(
+                    project_id, setup, _project_id(expected) if expected else None
+                )
+            elif action == "approve":
+                store.approve_repository_setup(project_id, _project_id(body["id"]))
+            elif action == "run":
+                self._run_repository(project_id, _project_id(body["id"]))
+            elif action == "clone":
+                project, _ = store.open_project(project_id)
+                if not project.repository:
+                    raise ValueError("Create or add the repository first.")
+                source = f"https://github.com/{repository_name(project.repository)}.git"
+                root = checkouts or Path.home()
+                folder = clone(source, root, _text(body["folder"], limit=100))
+                store.save_checkout(project_id, allowed_checkout(str(folder), root))
+            else:
+                raise ValueError("Choose owners, save, approve, run, or clone.")
+            return self._repository(project_id)
+
+        @staticmethod
+        def _run_repository(project_id: str, key: str) -> None:
+            setup, claimed = store.claim_repository_setup(project_id, key)
+            if setup.state == "done":
+                return
+            project, _ = store.open_project(project_id)
+            try:
+                if setup.kind == "new":
+                    result = create(setup, project.name, claimed)
+                else:
+                    result = propose_pull(setup)
+            except PublishRejected as error:
+                store.finish_repository_setup(
+                    project_id, key, "approved", note=str(error)
+                )
+                raise
+            except ValueError as error:
+                # Leave it pending, so the next try looks for what was made.
+                store.finish_repository_setup(
+                    project_id, key, "pending", url=setup.url, note=str(error)
+                )
+                raise
+            store.finish_repository_setup(project_id, key, **result)
 
         @staticmethod
         def _themes(project: str, description: str) -> dict:

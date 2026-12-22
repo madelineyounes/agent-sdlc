@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import {
   addSketchNodes, emptySketch, previewSketchLayout, readSketch, undoSketchLayout,
-} from "../prototype/sketch-state.mjs";
+} from "../web/sketch-state.mjs";
 
 test("undo an applied layout after reading a canvas an older version saved", () => {
   const data = new Map();

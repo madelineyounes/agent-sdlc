@@ -1,6 +1,6 @@
 import { editorLink } from "./agents.mjs";
 import { facts, field, h, webLink } from "./dom.mjs";
-import { checkSummary, duration, mergeable, money, numberedAttempts, shortCommit } from "./format.mjs";
+import { checkSummary, checkTime, duration, mergeable, money, numberedAttempts, shortCommit } from "./format.mjs";
 import { emptyState, logo } from "./shell.mjs";
 import { checkApproval } from "./task.mjs";
 
@@ -49,9 +49,10 @@ function resultCell(task, check, review, { act }) {
 
 function checksTable(task, review, context) {
   return h("div", { class: "card table-card scroll", "data-scroll": "checks" }, h("table", {},
-    h("thead", {}, h("tr", {}, ["Check", "How", "Result"].map(name => h("th", { scope: "col" }, name)))),
+    h("thead", {}, h("tr", {}, ["Check", "How", "Result", "Took"].map(name => h("th", { scope: "col" }, name)))),
     h("tbody", {}, review.checks.map(check => h("tr", {}, h("th", { scope: "row" }, h("strong", {}, check.name)),
-      h("td", {}, check.command ? h("code", {}, check.command) : "A person reviews it"), h("td", {}, resultCell(task, check, review, context)))))));
+      h("td", {}, check.command ? h("code", {}, check.command) : "A person reviews it"), h("td", {}, resultCell(task, check, review, context)),
+      h("td", { class: "nowrap" }, checkTime(check)))))));
 }
 
 function usage({ attempt }, { limits }) {

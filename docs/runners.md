@@ -31,7 +31,17 @@ From the repository root, pipe a task brief to the scripted runner. The second a
 'List the files in this worktree.' | python -m coordinator.runners scripted .
 ```
 
-For a live run, authenticate the native Codex CLI and replace `scripted` with `codex`. For Claude Code, authenticate `claude` and use `claude` as the runner name. For Cline, authenticate `cline` and use `cline` as the runner name. If the Codex executable is outside `PATH`, pass `--codex-executable` with its full path. The adapters emit JSON lines with the attempt ID, native session ID when available, and event kind. The workspace lists capabilities under **Agent sessions → Runner capabilities**. Codex resume and stop remain unavailable pending live verification.
+For a live run, authenticate the native Codex CLI and replace `scripted` with `codex`. For Claude Code, authenticate `claude` and use `claude` as the runner name. For Cline, authenticate `cline` and use `cline` as the runner name. If the Codex executable is outside `PATH`, pass `--codex-executable` with its full path. The adapters emit JSON lines with the attempt ID, native session ID when available, and event kind. The workspace lists capabilities under **Agent sessions → Runner capabilities**.
+
+Codex resume and stop are verified for Codex CLI 0.174.0 on Windows. Resume uses the recorded native session ID in the assigned worktree. Stop ends the CLI and its child commands. Other versions and platforms offer start and observation until their controls have been verified.
+
+To repeat the live contract test, authenticate Codex and set the full path to the native executable. The test starts and resumes a task in a disposable Git worktree, checks the files it writes, and verifies that stopping ends a running command.
+
+```powershell
+$env:ARACHNE_LIVE_CODEX = 'C:\path\to\codex.exe'
+python -m unittest discover -s tests -p test_runners.py -v
+Remove-Item Env:ARACHNE_LIVE_CODEX
+```
 
 Cline runs headless with `--json --verbose` and receives task briefs over standard input. On Windows the adapter supports the native executable or an npm installation found on `PATH`. Cline requires workspace trust. For coordinator-allocated worktrees from a repository you trust, launch the coordinator with `CLINE_TRUST_WORKSPACE=1` in its environment. This allows Cline to run in those worktrees without its interactive trust prompt.
 

@@ -53,7 +53,7 @@ Skip `xcode-select --install` if Git already works. You can also install Python 
 | --- | --- |
 | `--db <file>` | Database file to use. Default: `agent-sdlc.sqlite3`. |
 | `--checkouts <folder>` | Allow task runs in checkouts under this folder. Default: your home folder. |
-| `AGENT_SDLC_GITHUB_TOKEN` | GitHub token. **Read** access syncs issue and PR status on private repositories. **Issues write** lets you publish issues. **Pull requests write** lets you open draft PRs. |
+| `AGENT_SDLC_GITHUB_TOKEN` | GitHub token. **Read** access syncs issue and PR status on private repositories. **Issues write** lets you publish issues. **Pull requests write** lets you open draft PRs. **Administration write** lets you create repositories, and **Contents write** with **Workflows** lets you add CI checks to them. |
 | `OPENAI_API_KEY` and `AGENT_SDLC_LAYOUT_MODEL` | Turn on the optional AI layout in the sketch canvas. This sends canvas item text to OpenAI. |
 
 ## How it works
@@ -67,10 +67,11 @@ Plan  →  Break into tasks  →  Run agents  →  Review and verify  →  Learn
 ### 1. Plan the project
 
 - **Projects.** Create a named project and, optionally, add a repository URL. Reopen it later from **Saved projects**. Everything is stored in the coordinator's database, so every browser on this computer sees the same projects.
-- **Brainstorm.** Save notes and source links. Group sources by topic, record the claim or decision each one supports, and mark whether it came from you or an AI suggestion.
-- **Sketch canvas.** Add notes, boxes, ellipses, and connectors. Changes save as you go. **Preview** a tidy layout before applying it, and **Undo layout** to go back.
-- **Library.** Keep reusable tools, patterns, prompts, and check commands, linked from the home page. Choose **Insert from Library** in Brainstorm to add one to a project. Arachne also suggests Library entries from approved specs and passing checks, but saves one only when you choose **Save to Library**.
-- **Spec.** Save a spec draft. It copies the saved sources and links each cited claim to its source. Each acceptance criterion gets a number, such as `AC-3`. To approve a revision, enter a rationale and choose **Approve saved revision**.
+- **Overview.** See a project at a glance: tasks done, what waits on you, time and spend so far, what is ready to merge, and recent activity.
+- **Brainstorm.** Add notes, boxes, ellipses, and connectors to the board. Changes save as you go. **Tidy the layout** or **Ask AI to tidy** shows a preview before anything moves, and **Undo layout** goes back. Keep plain notes under **Your notes**, and choose **Add saved notes** to put each line on the board.
+- **Research.** Save references grouped by topic, with the claim or decision each one supports, whether it came from you or an AI suggestion, and which spec revision uses it. **Keep** or **Dismiss** an AI suggestion.
+- **Library.** Keep reusable tools, patterns, prompts, and check commands, linked from the home page. Choose **Insert from Library** in Research or Brainstorm to add one to a project. Arachne also suggests Library entries from approved specs and passing checks, but saves one only when you choose **Save to Library**.
+- **Spec.** Save a spec draft. It copies the saved sources and links each cited claim to its source. Each acceptance criterion gets a number, such as `AC-3`. A draft marks the criteria it adds or rewords. To approve a revision, enter a rationale and choose **Approve revision**.
 - **UI specs.** Sketch each screen of the app as a frame, and link it to the criteria it meets. Write one line per element, such as `# Pantry`, `[Add an item]`, or `- Milk | 3 days`. Under **Theme**, make theme options from a photo, a description, another project's theme, or a starter theme. Before a frame or theme is saved, Arachne lists the tasks it changes. Each save makes a new spec draft. Once you approve it, an agent's brief includes the frames for its task's criteria, and the theme.
 
 > **Tip:** Keep a criterion's number when you reword it, so its tasks stay linked. If your spec was approved before criteria had numbers, save and approve it again.
@@ -96,6 +97,12 @@ When you approve a later spec revision, its tasks carry forward with their statu
 
 **Timeline and estimates.** The Roadmap's **Timeline** tab shows past attempts at the times they ran, and striped estimate bars for the work left. A task's bar never starts before its prerequisites finish. Estimates come from finished tasks: a range, its confidence, and how many tasks it uses. With fewer than three finished tasks, Arachne says so and gives no number. The work-left table's rows add up to its total. **Measured spend** shows only what runners reported, and counts attempts with no reported cost as unknown. In **Needs you**, an agent's question shows what the waiting work may take once answered.
 
+**A repository with CI checks.** Tick **Also create its repository on GitHub** under **New project**, or open **Repository and CI** in a project. Choose an owner (**Find my accounts** lists your account and organizations), a name, and a visibility, which starts as private. Arachne proposes a workflow from the checks you approved on tasks, the check templates in your Library, or a starter for the stack in your approved spec, and says where each came from. Edit it, then choose **Preview** to see the repository and every file in its first commit. Nothing reaches GitHub until you approve. The workflow pins each action to a commit SHA, starts with `permissions: {}`, grants each job only what it needs, and gives each job a timeout.
+
+- For a new repository, the workflow is in the first commit, and the repository's URL is saved on the project. **Clone it** puts a checkout inside the folder allowed for task runs.
+- If the project already has a GitHub repository, the workflow goes on the branch `arachne/ci-checks` with a draft pull request. The default branch is never changed.
+- If GitHub doesn't answer, **Try again** finds what was already created instead of making a second one. If the token lacks a permission, Arachne names it. Without Workflows, the repository is created and the approved workflow stays here as a draft until you try again.
+
 **Linking to GitHub.** Open a saved task to attach an issue or pull request, and choose **Sync GitHub links** to refresh its status. To publish a new issue, save the issue draft, approve it, and choose **Publish on GitHub**. If GitHub doesn't confirm, **Check GitHub** looks for the original request, and the publication stays pending until the issue is found.
 
 ### 3. Run agents
@@ -104,13 +111,19 @@ When you approve a later spec revision, its tasks carry forward with their statu
 2. Choose a runner:
    - **Scripted** makes no changes. Use it to try the flow.
    - **Claude Code** and **Codex** run as you, use your account, and edit files.
-3. Select **Start** on a ready card.
+3. Select **Start** on a ready card, or drag it to **In progress**.
+
+**Moving cards.** Drag a card to another column, or use **Move** on the card with the keyboard. Arachne does what the column means: **In progress** starts or resumes the work, **Waiting** pauses it, and **Done** approves its commit once every required check has passed. A move it can't make is refused with the reason, such as a task whose prerequisites aren't approved yet.
+
+**Pausing and guiding an agent.** On a running attempt in **Agents**, choose **Pause** to stop its session and keep its worktree, and **Resume** to carry on in the same worktree. **Send guidance** pauses the agent and resumes it with your message. The attempt's trace records the pause, the guidance, and the resume. This works only for runners whose live session Arachne can stop safely: the scripted runner, Claude Code 2.1 on macOS, and Codex CLI 0.174.0 on Windows. Any other runner or version says so instead of offering it.
 
 Each attempt runs in its own worktree, in a folder beside the checkout. Progress shows on the card, and history survives a reload or restart.
 
 **Watch the work in Build.** **Live build** shows each running attempt's changed files, its diff so far, and its activity. **Start preview** runs your command in that attempt's worktree, apart from Arachne, and labels it **Unchecked** until the attempt finishes and its required checks pass. **Code map** shows which files import which, read from Python and JavaScript imports, and marks files being edited, new, or mentioned by a task that hasn't started. Pick a file to see what a change to it could reach and which running attempts rely on it. Both views warn when two attempts change the same file, and the map has a list view. Imports can miss links through an API, database, or settings, so the map never approves or blocks work.
 
 **Limits.** By default an attempt stops after 60 minutes, or after 15 minutes without output. Change this under **Limits for each attempt**, where you can also set automatic retries and a spend limit (Claude Code only). The card says which limit was hit, and the worktree is kept. Cost and tokens show as unknown when the runner doesn't report them.
+
+**Comments on a decision.** Under **Needs you**, add a comment about the question, the recommendation, or one of the options, and resolve it when you're done. Comments are saved with the attempt.
 
 **When an agent needs you.** The agent ends its turn and its question appears under **Needs you**, with a recommendation, the options, and the tasks waiting on it. Other tasks keep running. Pick an answer and give a reason, and Arachne continues in the same worktree. If it doesn't restart, choose **Continue** on the card.
 
@@ -137,6 +150,7 @@ python -m coordinator.verification --project <project-id> launch <task-id> --wor
 ```
 
 - `run` also lists test files changed since the starting commit, so you can spot a weakened test.
+- Each check records how long it ran, shown under **Took** in **Ready to merge**.
 - Use `review` to record a check that has no command.
 - Check commands run without a shell, so `&&` and pipes don't work.
 - To score a result in [Pomona](https://github.com/madelineyounes/agent-eval-harness), also `run` the starting commit, then use `export --baseline <starting-commit>`.

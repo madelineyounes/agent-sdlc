@@ -1,6 +1,9 @@
 import { h } from "./dom.mjs";
 
 const icons = {
+  overview: "M3 9l7-6 7 6v8H3zM8 17v-5h4v5",
+  research: "M9 3a6 6 0 1 0 0 12 6 6 0 0 0 0-12M13.500 13.500 17 17",
+  repository: "M5 3h9l2 2v12H5zM8 3v14M10 8h3M10 11h3",
   brainstorm: "M3 3h6v6H3zM11 11h6v6h-6zM9 6h3a2 2 0 0 1 2 2v3",
   specs: "M5 3h7l3 3v11H5zM8 9h4M8 12h4",
   ui: "M6 2h8v16H6zM8 5h4M8 14h4M8 9h4",
@@ -49,7 +52,6 @@ export function cleanLogo(size = 44) {
 export function sidebar(project, active, { running = 0, needs = 0, ready = 0 } = {}) {
   const query = `?${new URLSearchParams({ project: project.id })}`;
   const workspace = view => `/web/project.html${query}#${view}`;
-  const older = section => `/prototype/plan.html${query}#${section}`;
   const item = (key, text, href, count, style = "") => h("li", {}, h("a",
     { href, "aria-current": key === active && "page" },
     icon(key), text, count > 0 && h("span", { class: `count ${style}` }, count)));
@@ -59,20 +61,23 @@ export function sidebar(project, active, { running = 0, needs = 0, ready = 0 } =
     h("a", { class: "project", href: "/web/index.html", "aria-label": `${project.name}. Switch project` },
       h("span", { class: "initial", "aria-hidden": "true" }, project.name.slice(0, 1).toUpperCase()),
       h("span", {}, h("strong", {}, project.name), h("br"), h("span", { class: "small muted" }, "Switch project"))),
+    h("ul", {}, item("overview", "Overview", workspace("overview"))),
     group("Plan",
       item("plan", "Existing plan", workspace("plan")),
-      item("brainstorm", "Brainstorm", older("brainstorm-title")),
-      item("specs", "Specs", older("spec-title")),
+      item("brainstorm", "Brainstorm", workspace("brainstorm")),
+      item("research", "Research", workspace("research")),
+      item("specs", "Specs", workspace("specs")),
       item("ui", "UI specs", workspace("ui")),
       item("roadmap", "Roadmap", workspace("roadmap"))),
     group("Make",
       item("build", "Build", workspace("build")),
       item("agents", "Agents", workspace("agents"), running),
-      item("merge", "Ready to merge", workspace("merge"), ready)),
+      item("merge", "Ready to merge", workspace("merge"), ready),
+      item("repository", "Repository and CI", workspace("repository"))),
     group("Decide and learn",
       item("needs", "Needs you", workspace("needs"), needs, "alert"),
-      item("learn", "Learn", older("learn"))),
-    group("Across projects", item("library", "Library", "/prototype/library.html")),
+      item("learn", "Learn", workspace("learn"))),
+    group("Across projects", item("library", "Library", workspace("library"))),
     h("ul", {}, item("settings", "Settings", workspace("settings"))));
 }
 
