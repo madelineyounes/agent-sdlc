@@ -31,7 +31,11 @@ From the repository root, pipe a task brief to the scripted runner. The second a
 'List the files in this worktree.' | python -m coordinator.runners scripted .
 ```
 
-For a live run, authenticate the native Codex CLI and replace `scripted` with `codex`. For Claude Code, authenticate `claude` and use `claude` as the runner name. If the executable is outside `PATH`, pass `--codex-executable` with its full path. The adapters emit JSON lines with the attempt ID, native session ID when available, and event kind. The workspace lists capabilities under **Agent sessions → Runner capabilities**. Codex resume and stop remain unavailable pending live verification.
+For a live run, authenticate the native Codex CLI and replace `scripted` with `codex`. For Claude Code, authenticate `claude` and use `claude` as the runner name. For Cline, authenticate `cline` and use `cline` as the runner name. If the Codex executable is outside `PATH`, pass `--codex-executable` with its full path. The adapters emit JSON lines with the attempt ID, native session ID when available, and event kind. The workspace lists capabilities under **Agent sessions → Runner capabilities**. Codex resume and stop remain unavailable pending live verification.
+
+Cline runs headless with `--json --verbose` and receives task briefs over standard input. On Windows the adapter supports the native executable or an npm installation found on `PATH`. Cline requires workspace trust. For coordinator-allocated worktrees from a repository you trust, launch the coordinator with `CLINE_TRUST_WORKSPACE=1` in its environment. This allows Cline to run in those worktrees without its interactive trust prompt.
+
+On Windows, Cline CLI 3.0.77 created a marker file in an assigned worktree, emitted conversation progress and a completed result, and stopped a running PowerShell command. The adapter offers stop for that installation. Headless `--id` resume returned an error and remains unavailable. [Cline headless resume issue](https://github.com/cline/cline/issues/13239) The coordinator can continue the task in a new session using the existing worktree.
 
 Claude Code runs headless with `--permission-mode acceptEdits`, so it can edit files in the worktree. Other tools need an allow rule in its settings. Resume and stop are offered for Claude Code 2.1 on macOS, where they were checked against the live CLI. Stopping ends the CLI and the commands it started.
 
@@ -62,6 +66,7 @@ A runner process receives only the variables on an allowlist, so the coordinator
 | Scripted | Nothing. It starts no process. |
 | Codex | `CODEX_HOME`, `CODEX_API_KEY` |
 | Claude Code | `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL` |
+| Cline | `CLINE_TRUST_WORKSPACE` |
 
 Authenticate Codex with `codex login` or `CODEX_API_KEY`. If a tool needs another variable, add it to its adapter's `environment` and to this table. A new adapter must pass `runner_environment()` to every process it starts.
 
