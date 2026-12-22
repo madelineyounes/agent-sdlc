@@ -158,7 +158,23 @@ def validate(content: object, runners: Mapping[str, object]) -> dict:
                         f"{entry['runner']} can't run a {host} model here. Choose"
                         " another runner or model."
                     )
-    return {"models": models, "routes": routes, "projects": clean_projects}
+    paused = content.get("paused", [])
+    if not isinstance(paused, list) or len(paused) > 50:
+        raise ValueError("Pause at most 50 routes.")
+    clean_paused = []
+    for entry in paused:
+        if not isinstance(entry, dict):
+            raise TypeError("Send each paused route as a runner and a model.")
+        pair = {"runner": entry.get("runner"), "model": entry.get("model")}
+        if pair["runner"] not in runners or pair["model"] not in keys:
+            raise ValueError("Pause a route with a listed runner and a saved model.")
+        if pair not in clean_paused:
+            clean_paused.append(pair)
+    result = {"models": models, "routes": routes, "projects": clean_projects}
+    # Only a builder's choice pauses a route. Routing skips it and says so.
+    if clean_paused:
+        result["paused"] = clean_paused
+    return result
 
 
 def ollama_url() -> str:
@@ -235,7 +251,10 @@ def select(
         )
         runner = runners.get(entry["runner"])
         reason = ""
-        if local_only and model["host"] != "local":
+        pair = {"runner": entry["runner"], "model": entry["model"]}
+        if pair in config.get("paused", []):
+            reason = "you paused this route"
+        elif local_only and model["host"] != "local":
             reason = "this project keeps its work on this computer"
         elif model["host"] not in RUNNER_HOSTS.get(entry["runner"], HOSTS):
             reason = f"{name} can't run a {model['host']} model"

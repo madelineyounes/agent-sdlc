@@ -4,6 +4,7 @@ import { brainstormView } from "./brainstorm.mjs";
 import { buildView } from "./build.mjs";
 import { h, replaceView } from "./dom.mjs";
 import { active } from "./format.mjs";
+import { healthView } from "./health.mjs";
 import { learnView } from "./learn.mjs";
 import { libraryView } from "./library.mjs";
 import { mergeView } from "./merge.mjs";
@@ -19,7 +20,7 @@ import { specView } from "./spec.mjs";
 import { uiView } from "./ui.mjs";
 
 const views = new Map(Object.entries({
-  roadmap: roadmapView, dependencies: dependenciesView, timeline: timelineView, agents: agentsView, build: buildView,
+  roadmap: roadmapView, dependencies: dependenciesView, timeline: timelineView, agents: agentsView, health: healthView, build: buildView,
   needs: needsView, merge: mergeView, plan: planView, settings: settingsView, ui: uiView,
   overview: overviewView, brainstorm: brainstormView, research: researchView, specs: specView,
   learn: learnView, library: libraryView,
@@ -106,7 +107,7 @@ function paint(finished = "") {
   const heading = h("div", {}, view.kicker, h("h1", { tabindex: -1 }, view.heading ?? view.title), view.lead && h("p", { class: "muted" }, view.lead));
   document.title = `${view.title} · ${project.name} · Arachne`;
   replaceView(app, [
-    sidebar(project, ["dependencies", "timeline"].includes(name) ? "roadmap" : name, {
+    sidebar(project, ["dependencies", "timeline"].includes(name) ? "roadmap" : name === "health" ? "agents" : name, {
       running: tasks.filter(({ state }) => state === "In progress").length,
       needs: needs.length,
       ready: needs.filter(({ kind }) => kind === "merge").length,
@@ -128,8 +129,8 @@ async function load() {
     context.needs = context.board.needs;
     // Reading worktrees costs more than the board, so only Build asks for it.
     context.build = route()[0] === "build" ? await coordinatorRequest(`/api/build?${query}`) : null;
-    // Settings also asks Ollama what it has, so only Settings loads the routes.
-    if (route()[0] === "settings") context.routes = await coordinatorRequest("/api/routes");
+    // Settings and Agent health also ask Ollama what it has, so only they load the routes.
+    if (["settings", "health"].includes(route()[0])) context.routes = await coordinatorRequest("/api/routes");
   } else {
     const { projects } = await coordinatorRequest("/api/overview");
     context.board = null;
@@ -173,7 +174,7 @@ addEventListener("hashchange", () => {
   failure.textContent = "";
   const [before, part] = context.route ?? [];
   paint();
-  if (["build", "settings"].includes(context.route[0]) && before !== context.route[0]) refresh();
+  if (["build", "settings", "health"].includes(context.route[0]) && before !== context.route[0]) refresh();
   const [name, selected] = context.route;
   // Move to what was opened, so a keyboard or screen reader starts there.
   if (name === "roadmap" && selected && selected !== part) {
