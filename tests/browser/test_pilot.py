@@ -4,6 +4,7 @@ This needs Playwright and an installed Google Chrome, so CI runs it as its own s
 python -m unittest tests.browser.test_pilot -v
 """
 
+import re
 import sqlite3
 import struct
 import subprocess  # nosec B404: Tests use a disposable Git repository.
@@ -252,6 +253,8 @@ class PilotTests(unittest.TestCase):
         page.get_by_label("Why did you choose this?").fill("The right day everywhere.")
         self.click("Evidence", "link")
         expect(page.get_by_text("tests/test_dates.py")).to_be_visible()
+        expect(record).to_be_hidden()
+        self.click("Back to your decision", "link")
         # What was chosen is kept while the evidence is open.
         expect(page.get_by_role("radio", name="Calendar date")).to_be_checked()
         record.click()
@@ -277,6 +280,13 @@ class PilotTests(unittest.TestCase):
         self.click("Run checks")
         expect(heading).to_contain_text("Ready to merge:")
         commit = heading.inner_text().split()[-1]
+        # Each check says how long it took.
+        unit = page.get_by_role("row").filter(
+            has=page.get_by_role("rowheader", name="Unit")
+        )
+        expect(unit.get_by_role("cell").last).to_have_text(
+            re.compile(r"^(under 0\.1|\d+\.\d) s$")
+        )
 
         # A merge that waits for approval is listed in Needs you.
         page.get_by_role("link", name="Needs you").click()
@@ -518,6 +528,61 @@ class PilotTests(unittest.TestCase):
                 has=page.get_by_role("rowheader", name="Done in 2 h", exact=True)
             )
         ).to_contain_text("Done")
+        self.assertEqual(self.problems, [])
+
+    def test_cards_move_agents_pause_take_guidance_and_decisions_take_comments(self):
+        project, _ = self.pantry()
+        self.server.attempts.runners["holding"] = HoldingRunner()
+        page = self.page
+        self.open(f"/web/project.html?project={project.id}#roadmap")
+        page.get_by_label("Run with").select_option("holding")
+
+        # A drop asks the coordinator, which starts the work or says why not.
+        card = page.get_by_role("article", name="Item list")
+        card.drag_to(self.lane("In progress"))
+        expect(self.lane("In progress")).to_contain_text("Item list")
+        page.get_by_label("Move Reminders to").select_option("In progress")
+        self.click("Move Reminders")
+        expect(page.locator("#failure")).to_contain_text("can't start until")
+        expect(self.lane("Waiting")).to_contain_text("Reminders")
+
+        # Pause, resume, and guide the running agent from its session.
+        self.lane("In progress").get_by_role("link", name="Attempt 1").click()
+        self.click("Pause")
+        expect(page.locator(".trace")).to_contain_text("Paused by you.")
+        self.click("Resume", exact=True)
+        page.get_by_role("link", name="Roadmap").click()
+        self.lane("In progress").get_by_role("link", name="Attempt 2").click()
+        page.get_by_label("Send guidance").fill("Use the dates module.")
+        self.click("Send guidance")
+        trace = page.locator(".trace")
+        expect(trace).to_contain_text("Your guidance: Use the dates module.")
+        expect(trace).to_contain_text("Paused to pass on your guidance.")
+        tasks = {t.title: t for t in self.store.board_tasks(project.id, 1)}
+        latest = tasks["Item list"].attempts[0]
+        self.assertEqual(latest.status, "running")
+        events = " ".join(event[1] for event in latest.events)
+        self.assertIn("Resumed with your guidance", events)
+
+        # Comments sit on part of an agent's question and are saved.
+        page.get_by_role("link", name="Roadmap").click()
+        page.get_by_label("Run with").select_option("scripted")
+        self.click("Start: Expiry dates")
+        page.get_by_role("link", name="Needs your decision").click()
+        page.get_by_label("About").select_option("Calendar date")
+        page.get_by_label("Comment", exact=True).fill("Packs show a calendar date.")
+        self.click("Add comment")
+        comments = page.get_by_role("region", name="Comments · 1 open")
+        expect(comments).to_contain_text("On “Calendar date”")
+        comments.get_by_role("button", name="Resolve").click()
+        resolved = page.get_by_role("region", name="Comments · 0 open")
+        expect(resolved).to_contain_text("Resolved")
+        stored = self.store.board_tasks(project.id, 1)
+        notes = [n for t in stored for a in t.attempts for n in a.comments]
+        self.assertEqual(
+            [(n.anchor, n.resolved) for n in notes], [("Calendar date", True)]
+        )
+        self.server.attempts.pause(project.id, 1, latest.id)
         self.assertEqual(self.problems, [])
 
     def test_text_stays_readable_on_every_mat(self):

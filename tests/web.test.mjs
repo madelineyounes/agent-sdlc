@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { explainChoice } from "../prototype/learn.mjs";
 import { fileName, focus, impact, layers, usersOf } from "../web/codemap.mjs";
-import { checkSummary, duration, formatChecks, graphColumns, mergeable, money, numberedAttempts, parseChecks, parseTags, waitingOn } from "../web/format.mjs";
+import { checkSummary, checkTime, duration, formatChecks, graphColumns, mergeable, money, numberedAttempts, parseChecks, parseTags, waitingOn } from "../web/format.mjs";
 import { markdownBlocks } from "../web/markdown.mjs";
 import { contrast, frameId, onColour, parseLines, photoTheme, readability } from "../web/uispec.mjs";
 import { breakdown, ENOUGH, estimate, history, minutesText, schedule, ticks, waitingCost } from "../web/timeline.mjs";
@@ -232,4 +232,11 @@ test("time marks stay few, and words describe minutes and waiting work", () => {
   const done = [1, 2, 3].map(i => job(`d${i}`, [ran(i, 1, 2)], { done: true }));
   assert.match(waitingCost(done, [job("w", [])]), /^About 1 h to 1 h of agent time and \$2\.00 to \$2\.00 once answered\. How each answer/);
   assert.match(waitingCost([], [job("w", [])]), /^Too little history to estimate it\./);
+});
+
+test("check times read as seconds, then minutes, and say when they are not known", () => {
+  const ran = seconds => checkTime({ command: "pytest", status: "passed", seconds });
+  assert.deepEqual([ran(0.04), ran(12.25), ran(125), ran(null)], ["under 0.1 s", "12.3 s", "2 min 5 s", "Not recorded"]);
+  assert.equal(checkTime({ command: "", status: "passed", seconds: null }), "");
+  assert.equal(checkTime({ command: "pytest", status: "missing", seconds: null }), "");
 });

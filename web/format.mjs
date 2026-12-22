@@ -81,3 +81,12 @@ export function graphColumns(tasks) {
   for (const task of tasks) (columns[depth(task)] ??= []).push(task);
   return columns;
 }
+
+// How long a check ran. Older results and a person's review have no time.
+export function checkTime({ seconds, status, command }) {
+  if (!command || ["missing", "unapproved"].includes(status)) return "";
+  if (seconds === null || seconds === undefined) return "Not recorded";
+  if (seconds < 0.1) return "under 0.1 s";
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  return `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`;
+}

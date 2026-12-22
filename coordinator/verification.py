@@ -6,6 +6,7 @@ import re
 import shlex
 import subprocess  # nosec B404: Runs the builder's required checks without a shell.
 import sys
+import time
 from contextlib import suppress
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -61,14 +62,18 @@ def _run_check(command: str, worktree: Path) -> tuple[bool, str]:
 
 def _checked(check: Check, worktree: Path, commit: str) -> CheckResult:
     """Run one check, and fail it if it changed the code it was testing."""
+    began = time.monotonic()
     passed, output = _run_check(check.command, worktree)
+    seconds = round(time.monotonic() - began, 1)
     changed = git(worktree, "status", "--porcelain", "--untracked-files=no")
     if changed or git(worktree, "rev-parse", "HEAD") != commit:
         passed = False
         output += "\nThe check changed the code it was testing."
         git(worktree, "checkout", "--force", "--detach", commit)
     status = "passed" if passed else "failed"
-    return CheckResult(check.name, check.command, status, output[-OUTPUT_LIMIT:])
+    return CheckResult(
+        check.name, check.command, status, output[-OUTPUT_LIMIT:], seconds
+    )
 
 
 def changed_tests(repository: Path, baseline: str, commit: str) -> tuple[str, ...]:
