@@ -6,6 +6,7 @@ import { checkSummary, checkTime, duration, formatChecks, graphColumns, mergeabl
 import { filterLibrary } from "../web/library.mjs";
 import { markdownBlocks } from "../web/markdown.mjs";
 import { hoursText, needLink, projectTotals, recentActivity } from "../web/overview.mjs";
+import { addRoute, effectiveRoutes, moveRoute, removeRoute, routeText, setLocalOnly, withModel, withoutModel } from "../web/routes.mjs";
 import { siteName, topicGroups, usedIn } from "../web/sources.mjs";
 import { compareCriteria, criteriaRows } from "../web/spec.mjs";
 import { contrast, frameId, onColour, parseLines, photoTheme, readability } from "../web/uispec.mjs";
@@ -303,4 +304,27 @@ test("a repository name comes from the project name", () => {
   assert.equal(repoSlug("  .Hidden--name.  "), "hidden-name.");
   assert.equal(repoSlug("!!!"), "project");
   assert.equal(repoSlug("x".repeat(150)).length, 100);
+});
+
+test("routes change as copies, keep their order, and lose a removed model", () => {
+  const empty = { models: [], routes: {}, projects: {} };
+  const big = { key: "big", model: "gpt-big", host: "hosted", tools: true, context: 200000 };
+  const coder = { key: "coder", model: "qwen-coder", host: "local", tools: true, context: 64000 };
+  let config = withModel(withModel(empty, big), coder);
+  assert.deepEqual(empty.models, []);
+  config = addRoute(config, "", "implementation", { runner: "codex", model: "big" });
+  config = addRoute(config, "", "implementation", { runner: "codex", model: "coder" });
+  config = addRoute(config, "p", "implementation", { runner: "scripted", model: "coder" });
+  assert.deepEqual(effectiveRoutes(config, "p", "implementation").scope, "project");
+  assert.deepEqual(effectiveRoutes(config, "q", "implementation").entries.map(({ model }) => model), ["big", "coder"]);
+  const moved = moveRoute(config, "", "implementation", 1, -1);
+  assert.deepEqual(moved.routes.implementation.map(({ model }) => model), ["coder", "big"]);
+  assert.deepEqual(moveRoute(config, "", "implementation", 0, -1), config);
+  assert.deepEqual(removeRoute(config, "p", "implementation", 0).projects.p.routes, {});
+  const pruned = withoutModel(setLocalOnly(config, "p", true), "coder");
+  assert.deepEqual(pruned.routes.implementation, [{ runner: "codex", model: "big" }]);
+  assert.deepEqual(pruned.projects.p, { local_only: true, routes: {} });
+  const runners = [{ id: "codex", name: "Codex" }];
+  assert.equal(routeText({ runner: "codex", model: "big" }, config.models, runners), "Codex with gpt-big (hosted)");
+  assert.equal(routeText({ runner: "cline", model: "gone" }, config.models, runners), "cline with a removed model");
 });

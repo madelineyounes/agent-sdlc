@@ -33,7 +33,7 @@ let timer;
 let shown = "";
 
 const context = {
-  local: {}, runners: [], library: [], proposals: [], board: null, plan: null, needs: [], build: null,
+  local: {}, runners: [], library: [], proposals: [], board: null, plan: null, needs: [], build: null, routes: null,
   brainstorm: null, sketch: null,
   request: (url, body) => coordinatorRequest(url, { project: id, revision: context.board?.spec.number, ...body }),
   query: (url, values) => coordinatorRequest(`${url}?${new URLSearchParams({ project: id, revision: context.board.spec.number, ...values })}`),
@@ -48,7 +48,27 @@ const context = {
   paint: (finished = "") => paint(finished),
   reload: () => load(),
   act,
+  saveRoutes,
 };
+
+// Routes belong to every project, so they are saved on their own and not with the board.
+async function saveRoutes(config, form = "") {
+  failure.textContent = "";
+  app.inert = true;
+  try {
+    context.routes = await coordinatorRequest("/api/routes", { revision: context.routes.revision, config });
+    status.textContent = "Saved";
+    app.inert = false;
+    paint(form);
+    // The board shows Routes under Run with, and waiting tasks may now start.
+    await load().catch(() => {});
+  } catch (error) {
+    app.inert = false;
+    context.routes = await coordinatorRequest("/api/routes").catch(() => context.routes);
+    paint();
+    context.fail(error);
+  }
+}
 
 async function act(url, body, form = "") {
   failure.textContent = "";
@@ -108,12 +128,14 @@ async function load() {
     context.needs = context.board.needs;
     // Reading worktrees costs more than the board, so only Build asks for it.
     context.build = route()[0] === "build" ? await coordinatorRequest(`/api/build?${query}`) : null;
+    // Settings also asks Ollama what it has, so only Settings loads the routes.
+    if (route()[0] === "settings") context.routes = await coordinatorRequest("/api/routes");
   } else {
     const { projects } = await coordinatorRequest("/api/overview");
     context.board = null;
     context.needs = projects.find(project => project.id === id)?.needs ?? [];
   }
-  const now = JSON.stringify([context.spec, context.board, context.needs, context.build]);
+  const now = JSON.stringify([context.spec, context.board, context.needs, context.build, context.routes]);
   if (now !== shown || !context.route) {
     shown = now;
     paint();
@@ -151,7 +173,7 @@ addEventListener("hashchange", () => {
   failure.textContent = "";
   const [before, part] = context.route ?? [];
   paint();
-  if (context.route[0] === "build" && before !== "build") refresh();
+  if (["build", "settings"].includes(context.route[0]) && before !== context.route[0]) refresh();
   const [name, selected] = context.route;
   // Move to what was opened, so a keyboard or screen reader starts there.
   if (name === "roadmap" && selected && selected !== part) {
@@ -176,7 +198,7 @@ try {
   ]);
   const found = runners.filter(({ available }) => available).map(runner => runner.id);
   const usual = found.find(name => name !== "scripted") ?? found[0] ?? "";
-  const runner = found.includes(saved("runner")) ? saved("runner") : usual;
+  const runner = [...found, "route"].includes(saved("runner")) ? saved("runner") : usual;
   Object.assign(context, { project, brainstorm, sketch, runners, library: items, proposals, plan, runner });
   await load();
   watch();

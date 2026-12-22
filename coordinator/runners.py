@@ -116,6 +116,10 @@ class RunRequest:
     worktree: Path
     brief: str
     limits: Limits = Limits()
+    # The model a route chose, and whether it runs on this computer. Empty means the
+    # runner's own default.
+    model: str = ""
+    local: bool = False
 
     def directory(self) -> Path:
         directory = self.worktree.resolve(strict=True)
@@ -461,6 +465,12 @@ class CodexRunner:
             "--sandbox",
             "workspace-write",
         ]
+        if request.local:
+            # shortcut: --oss uses Codex's default Ollama address, not
+            # AGENT_SDLC_OLLAMA_URL. Pass CODEX_OSS_BASE_URL if that ever differs.
+            args.append("--oss")
+        if request.model:
+            args += ["--model", request.model]
         if resume is not None:
             if not info.resume:
                 raise ValueError("Resuming a live Codex session has not been verified.")
@@ -553,6 +563,10 @@ class ClaudeCodeRunner:
         ]
         if request.limits.dollars:
             args += ["--max-budget-usd", f"{request.limits.dollars:g}"]
+        if request.local:
+            raise ValueError("Claude Code with a local model has not been verified.")
+        if request.model:
+            args += ["--model", request.model]
         if resume is not None:
             if not info.resume:
                 raise ValueError(
