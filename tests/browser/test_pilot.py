@@ -151,6 +151,7 @@ class PilotTests(unittest.TestCase):
         self.db = self.root / "pilot.sqlite3"
         self.store = Store(self.db)
         self.started, self.problems = [], []
+        self.installed: set[str] | None = None
         self.stop = lambda: None
         self.serve()
         self.addCleanup(lambda: self.stop())
@@ -161,7 +162,9 @@ class PilotTests(unittest.TestCase):
 
     def serve(self, port=0):
         runners = {"scripted": PantryRunner(self.started)}
-        server = create_server(self.db, port, runners=runners)
+        server = create_server(
+            self.db, port, runners=runners, local_models=lambda: self.installed
+        )
         self.server, self.port = server, server.server_port
         worker = Thread(target=server.serve_forever)
         worker.start()
@@ -739,6 +742,63 @@ class PilotTests(unittest.TestCase):
             [(n.anchor, n.resolved) for n in notes], [("Calendar date", True)]
         )
         self.server.attempts.pause(project.id, 1, latest.id)
+        self.assertEqual(self.problems, [])
+
+    def test_a_local_only_task_waits_for_a_local_route_then_runs_on_it(self):
+        project, _ = self.pantry()
+        page = self.page
+        self.open(f"/web/project.html?project={project.id}#settings")
+        models = page.get_by_role("region", name="Models")
+        expect(models).to_contain_text("Ollama is not running")
+        form = page.get_by_role("form", name="Add a model")
+        form.get_by_label("Short name").fill("coder")
+        form.get_by_label("Model ID").fill("qwen-coder:7b")
+        form.get_by_label("Runs").select_option("local")
+        form.get_by_label("Context in tokens").fill("64000")
+        self.click("Add model")
+        expect(models.get_by_role("rowheader", name="coder")).to_be_visible()
+        posted = lambda response: (
+            response.url.endswith("/api/routes") and response.request.method == "POST"
+        )
+        with page.expect_response(posted) as saved:
+            page.get_by_label("Keep this project's work on this computer.").check()
+        self.assertTrue(saved.value.ok)
+
+        self.open(f"/web/project.html?project={project.id}#roadmap")
+        page.get_by_label("Run with").select_option("route")
+        self.click("Start: Item list")
+        waiting = self.lane("Waiting")
+        expect(waiting).to_contain_text("Waiting for a local route")
+        expect(waiting).to_contain_text("No implementation route is set up")
+
+        waiting.get_by_role("link", name="Add one").first.click()
+        form = page.get_by_role("form", name="Add a route")
+        form.get_by_label("Applies to").select_option("project")
+        form.get_by_label("Runner").select_option("scripted")
+        self.click("Add route")
+        routes = page.get_by_role("region", name="Routes")
+        expect(routes).to_contain_text("This project uses its own routes")
+        expect(
+            routes.get_by_role(
+                "button", name="Remove route: Scripted with qwen-coder:7b"
+            )
+        ).to_have_count(1)
+
+        # Ollama starts with the model, and the next check starts the task on it.
+        self.installed = {"qwen-coder:7b"}
+        self.server.attempts.retry_waiting()
+        item = next(
+            t for t in self.store.board_tasks(project.id, 1) if t.title == "Item list"
+        )
+        self.assertEqual((item.route_wait, len(item.attempts)), ("", 1))
+        self.open(f"/web/project.html?project={project.id}#agents")
+        page.reload()
+        expect(
+            page.get_by_role("definition").filter(
+                has_text="qwen-coder:7b (on this computer)"
+            )
+        ).to_be_visible()
+        expect(page.locator(".facts")).to_contain_text("Project implementation route 1")
         self.assertEqual(self.problems, [])
 
     def test_text_stays_readable_on_every_mat(self):

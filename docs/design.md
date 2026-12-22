@@ -93,7 +93,7 @@ Connect Cline, Codex, and Claude Code through the shared [coding runner adapter 
 
 The global cap is eight live executions, including the lead when it is running. Configure a lower cap and optional per-model limits for local hardware. Queue work when a limit is reached. A worker waiting on you releases its slot only after the runner confirms it has stopped executing. A lost heartbeat alone cannot free the slot. On restart, reconcile active sessions and existing worktrees before starting replacements.
 
-The configuration below is illustrative, and the pilot does not read it yet. Today you choose the runner when you start a task. Enter your own provider and model IDs. The router validates that a model supports the task's required tools and context size before dispatch. Use a small model for summaries and issue drafts, and choose local or hosted models for planning, coding, or review. You can override a role for the next attempt. Each attempt records its chosen route, model, configuration revision, and any fallback reason.
+The pilot stores models and routes in Settings rather than this file, and only dispatches the implementation role. You can still choose a runner yourself when you start a task. The configuration below shows the shape of the settings. Enter your own provider and model IDs. The router validates that a model supports the task's required tools and context size before dispatch. Use a small model for summaries and issue drafts, and choose local or hosted models for planning, coding, or review. You can override a role for the next attempt. Each attempt records its chosen route, model, configuration revision, and any fallback reason.
 
 ```toml
 [execution]
