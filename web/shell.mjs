@@ -3,6 +3,7 @@ import { h } from "./dom.mjs";
 const icons = {
   overview: "M3 9l7-6 7 6v8H3zM8 17v-5h4v5",
   research: "M9 3a6 6 0 1 0 0 12 6 6 0 0 0 0-12M13.500 13.500 17 17",
+  repository: "M5 3h9l2 2v12H5zM8 3v14M10 8h3M10 11h3",
   brainstorm: "M3 3h6v6H3zM11 11h6v6h-6zM9 6h3a2 2 0 0 1 2 2v3",
   specs: "M5 3h7l3 3v11H5zM8 9h4M8 12h4",
   ui: "M6 2h8v16H6zM8 5h4M8 14h4M8 9h4",
@@ -71,7 +72,8 @@ export function sidebar(project, active, { running = 0, needs = 0, ready = 0 } =
     group("Make",
       item("build", "Build", workspace("build")),
       item("agents", "Agents", workspace("agents"), running),
-      item("merge", "Ready to merge", workspace("merge"), ready)),
+      item("merge", "Ready to merge", workspace("merge"), ready),
+      item("repository", "Repository and CI", workspace("repository"))),
     group("Decide and learn",
       item("needs", "Needs you", workspace("needs"), needs, "alert"),
       item("learn", "Learn", workspace("learn"))),

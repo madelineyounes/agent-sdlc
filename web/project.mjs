@@ -10,6 +10,7 @@ import { mergeView } from "./merge.mjs";
 import { needsView } from "./needs.mjs";
 import { overviewView } from "./overview.mjs";
 import { planView } from "./plan.mjs";
+import { repositoryView } from "./repository.mjs";
 import { researchView } from "./research.mjs";
 import { dependenciesView, roadmapView, timelineView } from "./roadmap.mjs";
 import { save, saved, settingsView } from "./settings.mjs";
@@ -22,6 +23,7 @@ const views = new Map(Object.entries({
   needs: needsView, merge: mergeView, plan: planView, settings: settingsView, ui: uiView,
   overview: overviewView, brainstorm: brainstormView, research: researchView, specs: specView,
   learn: learnView, library: libraryView,
+  repository: repositoryView,
 }));
 const id = new URLSearchParams(location.search).get("project");
 const app = document.querySelector("#app");

@@ -69,13 +69,15 @@ function startForm() {
     event.preventDefault();
     try {
       const { project } = await saveProject({ action: "create", project: newProject(Object.fromEntries(new FormData(event.target))) });
-      location.assign(open(project.id, "brainstorm"));
+      const github = event.target.elements.github.checked;
+      location.assign(open(project.id, github ? "repository" : "brainstorm"));
     } catch (failure) {
       error.textContent = failure.message;
     }
   } },
   h("h3", { id: "new-title" }, "New project"),
   field("Project name", h("input", { name: "name", required: true, maxlength: 120 })),
+  h("label", { class: "choice" }, h("input", { type: "checkbox", name: "github" }), h("span", {}, "Also create its repository on GitHub")),
   h("p", { class: "small muted" }, "Start with notes and a sketch."), error, h("button", { class: "primary" }, "Create project"));
 }
 
