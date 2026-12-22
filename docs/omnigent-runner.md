@@ -12,6 +12,7 @@ Tested on Windows on 22 December 2026 with Python 3.12.16, [Omnigent 0.26.0](htt
 | Resume | Passed. The CLI exited 0, reported the same session ID, and created `resumed.txt` with the original marker's contents. |
 | Observe progress | Passed. The session's server-sent event stream reported turn progress, output updates and tool completion. |
 | Stop | Failed. The interrupt request returned HTTP 202. The stream reported `session.interrupted` and `response.cancelled`. The CLI exited 0 and the API reported an idle session with `runner_online=false`, while the PowerShell child was still alive. |
+| Stop with `stop_session` | Not run. Omnigent has this separate event for ending a session. In the 0.26.0 source, it sends the same turn interrupt for Codex, so the same result is likely. For Claude Code in its terminal mode, it ends the terminal instead. |
 | Retrieve conversation history | Passed. The history API returned 12 messages, tool calls and tool outputs after resume, and 17 after interruption. Both responses indicated no further pages. |
 | Export a shared Arachne/Pomona trace | Unverified. Structured conversation history is available over HTTP, but this experiment did not implement an adapter, run the shared conformance suite against it, or convert the retrieved history to the shared trace format. |
 
@@ -75,5 +76,7 @@ During the turn, connect to `GET /v1/sessions/{id}/stream` to inspect live event
 Run `& $omni server stop` from the first shell to stop the isolated server. In the experiment the surviving child ended before cleanup, and the server stopped successfully. Its exact exit time and cause were not measured.
 
 ## When to reconsider
+
+Before relying on this result for another runner, repeat the stop test with `{"type":"stop_session"}` in place of `{"type":"interrupt"}`.
 
 Revisit Omnigent when cancellation can reliably confirm that all commands launched by an attempt have ended. Omnigent owns execution through a server and host daemon, so its adapter would need to confirm actual runner and command termination before releasing Arachne's slot. It would also need to preserve native session identifiers as opaque strings and map live and replayed events into the shared trace contract.
