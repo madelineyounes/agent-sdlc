@@ -128,7 +128,15 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("before it merges", self.needs()[0]["title"])
 
         self.reviews.approve("p", 1, "t", fixed, "python app.py")
-        review = self.until(lambda: (r := self.review()) and not r["busy"] and r)
+        # The task list is read before the busy flag, so wait for the outcome itself.
+        review = self.until(
+            lambda: (
+                (r := self.review())
+                and not r["busy"]
+                and (r["approved"] or r["error"])
+                and r
+            )
+        )
         self.assertEqual((review["error"], review["approved"]), ("", True))
         self.assertEqual(review["launch"], "python app.py")
         self.assertEqual(self.tasks()[0].state, "Done")
