@@ -151,6 +151,12 @@ class WorkflowTests(unittest.TestCase):
             (good.replace("permissions: {}", "permissions: write-all"), "permissions"),
             (good.replace(ACTIONS["checkout"], "actions/checkout@v4"), "Pin"),
             (good.replace("    timeout-minutes: 15\n", ""), "timeout"),
+            (good.replace(ACTIONS["checkout"], "-/" * 5000 + "@x"), "Pin"),
+            (good.replace(ACTIONS["checkout"], "actions@" + "a" * 40), "Pin"),
+            (
+                good.replace("permissions: {}", "permissions: {}" + " " * 5000 + "x"),
+                "permissions",
+            ),
         ):
             with (
                 self.subTest(message=message),

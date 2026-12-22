@@ -2,11 +2,13 @@
 
 import base64
 import json
+import os
 import re
 import subprocess  # nosec B404: Clones a repository with fixed Git arguments.
 from contextlib import closing
 from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
+from string import ascii_letters, digits, hexdigits
 from urllib.parse import quote
 
 from coordinator.github_links import (
@@ -212,15 +214,35 @@ def preview(setup: RepositorySetup, project: str) -> dict:
     }
 
 
+ACTION_CHARS = frozenset(ascii_letters + digits + "_.-/")
+
+
+def _pinned(action: str) -> bool:
+    """Whether an action reference names its owner and repository and a full SHA."""
+    name, _, sha = action.rpartition("@")
+    owner, _, path = name.partition("/")
+    return (
+        len(sha) == 40
+        and set(sha) <= set(hexdigits.lower())
+        and bool(owner and path)
+        and "/" not in owner
+        and set(name) <= ACTION_CHARS
+    )
+
+
 def check_workflow(text: str) -> str:
     """Refuse a workflow that breaks the rules the proposal followed."""
     if len(text) > 20_000:
         raise ValueError("Keep the workflow under 20,000 characters.")
-    if not re.search(r"^permissions: \{\}\s*$", text, re.MULTILINE):
+    lines = text.splitlines()
+    if "permissions: {}" not in (line.rstrip() for line in lines):
         raise ValueError("Keep `permissions: {}` at the top of the workflow.")
-    for match in re.finditer(r"^\s*-?\s*uses:\s*(\S+)", text, re.MULTILINE):
-        if not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", match[1]):
-            raise ValueError(f"Pin {match[1]} to a full commit SHA.")
+    for line in lines:
+        step = line.strip().removeprefix("-").lstrip()
+        if step.startswith("uses:") and step[5:].split():
+            action = step[5:].split()[0]
+            if not _pinned(action):
+                raise ValueError(f"Pin {action} to a full commit SHA.")
     if "timeout-minutes:" not in text:
         raise ValueError("Give each job a timeout-minutes.")
     return text
@@ -411,7 +433,10 @@ def clone(source: str, root: Path, folder: str) -> Path:
     """Clone a repository into a new folder inside the allowed checkouts folder."""
     if not folder or folder.startswith(".") or not set(folder) <= REPOSITORY_CHARS:
         raise ValueError("Name the folder with letters, digits, '-', '_' or '.'.")
-    target = Path(root).resolve() / folder
+    base = os.path.realpath(root)
+    target = Path(os.path.realpath(os.path.join(base, folder)))
+    if not str(target).startswith(base + os.sep):
+        raise ValueError("The checkout must stay inside the checkouts folder.")
     if target.exists():
         raise ValueError(f"{target} already exists. Choose another folder name.")
     try:
