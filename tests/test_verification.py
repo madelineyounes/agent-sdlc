@@ -79,6 +79,10 @@ class VerificationTests(unittest.TestCase):
             self.approve(self.fixed)
         self.assertEqual(self.verify(self.fixed), {"Kept": "passed", "Fix": "passed"})
         self.approve(self.fixed)
+        timed = self.store.check_results("p", "t", self.fixed)
+        self.assertTrue(
+            all(isinstance(r.seconds, float) and r.seconds >= 0 for r in timed)
+        )
         self.store = Store(self.store.path)
         candidate = self.store.approved_candidate("p", "t")
         self.assertEqual(candidate.commit, self.fixed)

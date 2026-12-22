@@ -104,13 +104,19 @@ When you approve a later spec revision, its tasks carry forward with their statu
 2. Choose a runner:
    - **Scripted** makes no changes. Use it to try the flow.
    - **Claude Code** and **Codex** run as you, use your account, and edit files.
-3. Select **Start** on a ready card.
+3. Select **Start** on a ready card, or drag it to **In progress**.
+
+**Moving cards.** Drag a card to another column, or use **Move** on the card with the keyboard. Arachne does what the column means: **In progress** starts or resumes the work, **Waiting** pauses it, and **Done** approves its commit once every required check has passed. A move it can't make is refused with the reason, such as a task whose prerequisites aren't approved yet.
+
+**Pausing and guiding an agent.** On a running attempt in **Agents**, choose **Pause** to stop its session and keep its worktree, and **Resume** to carry on in the same worktree. **Send guidance** pauses the agent and resumes it with your message. The attempt's trace records the pause, the guidance, and the resume. This works only for runners whose live session Arachne can stop safely: the scripted runner, Claude Code 2.1 on macOS, and Codex CLI 0.174.0 on Windows. Any other runner or version says so instead of offering it.
 
 Each attempt runs in its own worktree, in a folder beside the checkout. Progress shows on the card, and history survives a reload or restart.
 
 **Watch the work in Build.** **Live build** shows each running attempt's changed files, its diff so far, and its activity. **Start preview** runs your command in that attempt's worktree, apart from Arachne, and labels it **Unchecked** until the attempt finishes and its required checks pass. **Code map** shows which files import which, read from Python and JavaScript imports, and marks files being edited, new, or mentioned by a task that hasn't started. Pick a file to see what a change to it could reach and which running attempts rely on it. Both views warn when two attempts change the same file, and the map has a list view. Imports can miss links through an API, database, or settings, so the map never approves or blocks work.
 
 **Limits.** By default an attempt stops after 60 minutes, or after 15 minutes without output. Change this under **Limits for each attempt**, where you can also set automatic retries and a spend limit (Claude Code only). The card says which limit was hit, and the worktree is kept. Cost and tokens show as unknown when the runner doesn't report them.
+
+**Comments on a decision.** Under **Needs you**, add a comment about the question, the recommendation, or one of the options, and resolve it when you're done. Comments are saved with the attempt.
 
 **When an agent needs you.** The agent ends its turn and its question appears under **Needs you**, with a recommendation, the options, and the tasks waiting on it. Other tasks keep running. Pick an answer and give a reason, and Arachne continues in the same worktree. If it doesn't restart, choose **Continue** on the card.
 
@@ -137,6 +143,7 @@ python -m coordinator.verification --project <project-id> launch <task-id> --wor
 ```
 
 - `run` also lists test files changed since the starting commit, so you can spot a weakened test.
+- Each check records how long it ran, shown under **Took** in **Ready to merge**.
 - Use `review` to record a check that has no command.
 - Check commands run without a shell, so `&&` and pipes don't work.
 - To score a result in [Pomona](https://github.com/madelineyounes/agent-eval-harness), also `run` the starting commit, then use `export --baseline <starting-commit>`.

@@ -625,11 +625,105 @@ def create_server(
                 key = _project_id(body["attempt"])
                 commit = _text(body["commit"], limit=64)
                 attempts.publish(project, revision, key, commit)
+            elif body["action"] == "pause":
+                attempts.pause(project, revision, _project_id(body["attempt"]))
+            elif body["action"] == "resume":
+                key, runner = _project_id(body["attempt"]), body.get("runner", "")
+                attempts.resume(
+                    project, revision, key, _text(runner, limit=40, required=False)
+                )
+            elif body["action"] == "guide":
+                key = _project_id(body["attempt"])
+                attempts.guide(
+                    project, revision, key, _text(body["guidance"], limit=4_000)
+                )
+            elif body["action"] == "comment":
+                key = _project_id(body["attempt"])
+                anchor = _text(body["anchor"], limit=2_000)
+                store.add_comment(
+                    project, key, anchor, _text(body["text"], limit=4_000)
+                )
+            elif body["action"] == "resolve":
+                comment = _project_id(body["comment"])
+                store.resolve_comment(project, comment, body["resolved"] is True)
+            elif body["action"] == "move":
+                self._move(project, revision, body)
             else:
                 raise ValueError(
-                    "Choose checkout, limits, start, answer, collect, or publish."
+                    "Choose checkout, limits, start, answer, collect, publish, pause,"
+                    " resume, guide, comment, resolve, or move."
                 )
             return store.board_tasks(project, revision)
+
+        @staticmethod
+        def _move(project: str, revision: int, body: dict) -> None:
+            """Do what moving a card to a column means, or say why it can't move."""
+            key, to = _project_id(body["id"]), body["to"]
+            task = next(
+                (t for t in store.board_tasks(project, revision) if t.id == key), None
+            )
+            if task is None:
+                raise ValueError("Choose a task from this board.")
+            if to not in ("Ready", "In progress", "Waiting", "In review", "Done"):
+                raise ValueError("Choose a column on the board.")
+            latest = task.attempts[0] if task.attempts else None
+            if to == task.state:
+                return
+            if task.done:
+                raise ValueError(f"{task.title} is done, so it stays in Done.")
+            if to == "In progress":
+                runner = _text(body.get("runner", ""), limit=40, required=False)
+                if latest and latest.status == "paused":
+                    attempts.resume(project, revision, latest.id, runner)
+                elif task.state == "Ready":
+                    attempts.start(project, revision, key, runner)
+                elif task.blockers:
+                    raise ValueError(
+                        f"{task.title} can't start until the work it waits for is"
+                        " approved."
+                    )
+                elif task.state == "In review":
+                    raise ValueError(
+                        f"{task.title} has work waiting for review. Request changes in"
+                        " Ready to merge to send it back."
+                    )
+                else:
+                    raise ValueError(f"{task.title} needs your decision first.")
+            elif to == "Waiting":
+                if task.state != "In progress" or not latest:
+                    raise ValueError(
+                        "Only running work can be moved to Waiting, to pause it."
+                    )
+                attempts.pause(project, revision, latest.id)
+            elif to == "Done":
+                result = latest.result if latest else None
+                if (
+                    task.state != "In review"
+                    or not result
+                    or result.outcome != "candidate"
+                ):
+                    raise ValueError(
+                        f"{task.title} has no commit to approve. Done needs an approved"
+                        " commit."
+                    )
+                # Say what blocks approval, such as a check that has not passed.
+                store.require_passing(project, key, result.commit)
+                launch = _text(body.get("launch", ""), limit=500, required=False)
+                launch = launch or next(
+                    reversed(store.launch_commands(project).values()), ""
+                )
+                if not launch:
+                    raise ValueError(
+                        "Approve it in Ready to merge, with the command that opens the"
+                        " prototype."
+                    )
+                reviews.approve(project, revision, key, result.commit, launch)
+            elif to == "Ready":
+                raise ValueError(
+                    "Tasks become Ready on their own once nothing blocks them."
+                )
+            else:
+                raise ValueError("Work reaches In review when an agent finishes it.")
 
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:
             action = body.get("action")

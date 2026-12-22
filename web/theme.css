@@ -107,6 +107,8 @@ a:hover { color: var(--acc900); }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+/* Headings take focus only so screen readers start there after a view changes. */
+h1[tabindex="-1"]:focus { outline: none; }
 code, pre { font: .875rem/1.5 var(--code); }
 summary { cursor: pointer; }
 .muted { color: var(--ink2); }
@@ -145,6 +147,7 @@ h2 { text-shadow: 1.4px 1.3px 0 rgba(var(--mis-rgb), .58); }
 
 /* Shell */
 .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+.shell > main:only-child { grid-column: 1 / -1; }
 .sidebar { display: flex; flex-direction: column; gap: 14px; padding: 12px 8px 96px; background-color: var(--sidebar); border-right: 1px solid var(--line); }
 .sidebar ul { list-style: none; padding: 0; display: grid; gap: 1px; }
 .sidebar h2 { padding: 0 10px 2px; font: 600 var(--small)/1.4 var(--body); color: var(--ink2); text-shadow: none; }
@@ -347,6 +350,16 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); }
 .big { font-size: 1.75rem; font-weight: 600; }
 caption { padding-bottom: 8px; font-weight: 600; text-align: left; }
 tfoot th, tfoot td { font-weight: 600; }
+
+/* Board moves, comments, and check times */
+.lane[data-over] { outline: 3px dashed var(--mat-acc); outline-offset: 2px; }
+.card[draggable="true"] { cursor: grab; }
+.move { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%; }
+.move select { flex: 1 1 9em; min-width: 0; padding: 6px 4px 6px 8px; font-size: var(--small); }
+.move .button { padding: 6px 10px; font-size: var(--small); }
+.comment { padding: 10px 14px; border-left: 3px solid var(--acc900); border-radius: 4px; background: var(--muted); }
+.comment.resolved { border-left-color: var(--line2); opacity: .85; }
+.nowrap { white-space: nowrap; }
 
 @media (max-width: 860px) {
   .shell, .split, .frame-editor { grid-template-columns: minmax(0, 1fr); }
