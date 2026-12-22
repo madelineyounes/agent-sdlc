@@ -426,6 +426,8 @@ class PilotTests(unittest.TestCase):
             "Scan a barcode\nNudge before expiry"
         )
         self.click("Save notes")
+        # Add saved notes reads what was saved, so wait for the save to finish.
+        expect(page.locator("#status")).to_have_text("Saved")
         self.click("Add saved notes")
         nodes = page.locator(".sketch-node")
         expect(nodes).to_have_count(2)
