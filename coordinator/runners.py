@@ -399,6 +399,12 @@ def _usage(data: dict) -> Usage:
 
 
 class CodexSession(CliSession):
+    def __init__(
+        self, request: RunRequest, process: subprocess.Popen[str], can_stop: bool
+    ):
+        super().__init__(request, process)
+        self.can_stop = can_stop
+
     def _translate(self, data: dict) -> Iterator[RunnerEvent]:
         kind = data.get("type")
         if kind == "thread.started":
@@ -412,7 +418,9 @@ class CodexSession(CliSession):
             self.failed = True
 
     def stop(self) -> None:
-        raise ValueError("Stopping a live Codex session has not been verified.")
+        if not self.can_stop:
+            raise ValueError("Stopping a live Codex session has not been verified.")
+        self.close()
 
 
 class CodexRunner:
@@ -434,18 +442,16 @@ class CodexRunner:
             return RunnerInfo(
                 "Codex", "", False, detail="Could not query the Codex CLI."
             )
-        return RunnerInfo(
-            "Codex",
-            version,
-            True,
-            detail="CLI detected. A live run requires configured Codex authentication.",
-        )
+        verified = sys.platform == "win32" and version == "codex-cli 0.174.0"
+        detail = "CLI detected. A live run requires configured Codex authentication."
+        if not verified:
+            detail += " Resume and stop are verified only for 0.174.0 on Windows."
+        return RunnerInfo("Codex", version, True, verified, verified, detail)
 
     def start(self, request: RunRequest, resume: str | None = None) -> CodexSession:
-        if resume is not None:
-            raise ValueError("Resuming a live Codex session has not been verified.")
         if not self.command:
             raise ValueError("Install the native Codex CLI or supply its executable.")
+        info = self.describe()
         args = [
             *self.command,
             "-a",
@@ -454,9 +460,15 @@ class CodexRunner:
             "--json",
             "--sandbox",
             "workspace-write",
-            "-",
         ]
-        return CodexSession(request, _launch(args, request, self.environment))
+        if resume is not None:
+            if not info.resume:
+                raise ValueError("Resuming a live Codex session has not been verified.")
+            args += ["resume", "-c", 'approval_policy="never"', str(UUID(resume))]
+        args.append("-")
+        return CodexSession(
+            request, _launch(args, request, self.environment), info.stop
+        )
 
 
 class ClaudeCodeSession(CliSession):

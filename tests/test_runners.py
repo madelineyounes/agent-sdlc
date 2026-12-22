@@ -1,12 +1,16 @@
 import json
 import os
+import shutil
+import stat
 import sys
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 from unittest.mock import patch
+from uuid import uuid4
 
 from coordinator.runners import (
     QUESTION_FILE,
@@ -21,8 +25,24 @@ from coordinator.runners import (
     take_question,
 )
 from coordinator.slots import process_alive
+from coordinator.worktrees import allocate_worktree, git
 
 SESSION_ID = "b1953cca-a75c-4bbb-b2d7-617633864639"
+
+
+def assert_lifecycle(test, events, attempt):
+    test.assertEqual(events[0].kind, "started")
+    test.assertIn("progress", [event.kind for event in events])
+    test.assertEqual(events[-1].kind, "succeeded")
+    native_session = events[0].native_session
+    test.assertTrue(native_session)
+    for event in events:
+        test.assertEqual(event.version, 1)
+        test.assertEqual(event.attempt, attempt)
+        test.assertEqual(event.native_session, native_session)
+        test.assertNotIn("private contents", event.message)
+
+
 CODEX_FIXTURE = """\
 import json
 import os
@@ -123,13 +143,7 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(
                     [e.kind for e in events], ["started", "progress", "succeeded"]
                 )
-                native_session = events[0].native_session
-                self.assertTrue(native_session)
-                for event in events:
-                    self.assertEqual(event.version, 1)
-                    self.assertEqual(event.attempt, self.request.attempt)
-                    self.assertEqual(event.native_session, native_session)
-                    self.assertNotIn("private contents", event.message)
+                assert_lifecycle(self, events, self.request.attempt)
 
     def test_a_runner_sees_its_own_login_but_no_coordinator_credentials(self):
         names = ("OPENAI_API_KEY", "AGENT_SDLC_GITHUB_TOKEN", "UNLISTED_TOKEN")
@@ -150,7 +164,9 @@ class RunnerTests(unittest.TestCase):
         script = self.request.worktree.parent / "limited.py"
         start = json.dumps({"type": "thread.started", "thread_id": SESSION_ID})
         script.write_text(
-            f"import subprocess, sys, time\nprint({start!r}, flush=True)\n{body}",
+            f"import subprocess, sys, time\n"
+            f"if sys.argv[1:] == ['--version']:\n    print('codex fixture 1')\n    sys.exit(0)\n"
+            f"print({start!r}, flush=True)\n{body}",
             encoding="utf-8",
         )
         runner = CodexRunner((sys.executable, str(script)))
@@ -265,6 +281,112 @@ class RunnerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Stopping"):
                 session.stop()
         self.assertEqual(list(session.events())[-1].kind, "failed")
+
+
+@unittest.skipUnless(os.environ.get("ARACHNE_LIVE_CODEX"), "Opt-in live Codex test")
+class LiveCodexTests(unittest.TestCase):
+    def test_lifecycle_contract(self):
+        root = Path(gettempdir()) / f"arachne-live-codex-{uuid4()}"
+        root.mkdir()
+
+        def remove_readonly(function, path, error):
+            if not isinstance(error, PermissionError):
+                raise error
+            os.chmod(path, stat.S_IWRITE)
+            function(path)
+
+        self.addCleanup(shutil.rmtree, root, onexc=remove_readonly)
+        source = root / "source"
+        source.mkdir()
+        git(source, "init")
+        git(
+            source,
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Test",
+        )
+        worktree = allocate_worktree(
+            source,
+            root / "assigned worktrees",
+            uuid4(),
+            git(source, "rev-parse", "HEAD"),
+        )
+        runner = CodexRunner((os.environ["ARACHNE_LIVE_CODEX"],))
+        info = runner.describe()
+        print(info, flush=True)
+        self.assertTrue(info.available and info.stop and info.resume)
+        request = RunRequest(
+            "live-start",
+            worktree,
+            "Create marker.txt containing exactly arachne-live-start and finish.",
+            limits=Limits(minutes=3, quiet_minutes=1),
+        )
+        events = list(runner.start(request).events())
+        assert_lifecycle(self, events, request.attempt)
+        self.assertEqual(
+            (worktree / "marker.txt").read_text().strip(), "arachne-live-start"
+        )
+        print(f"Started {events[0].native_session}; {len(events)} events", flush=True)
+        resumed = replace(
+            request,
+            attempt="live-resume",
+            brief="Read marker.txt and copy its content to resumed.txt, then finish.",
+        )
+        continued = list(
+            runner.start(resumed, resume=events[0].native_session).events()
+        )
+        assert_lifecycle(self, continued, resumed.attempt)
+        self.assertEqual(continued[0].native_session, events[0].native_session)
+        self.assertEqual(
+            (worktree / "resumed.txt").read_text().strip(), "arachne-live-start"
+        )
+        print(
+            f"Resumed {continued[0].native_session}; {len(continued)} events",
+            flush=True,
+        )
+
+        waiting = replace(
+            request,
+            attempt="live-stop",
+            brief=(
+                "Run one PowerShell command that writes its own $PID to stop-ready.txt "
+                "and then runs Start-Sleep -Seconds 90. Do not start a background job."
+            ),
+        )
+        session = runner.start(waiting)
+        self.addCleanup(session.close)
+        ready = worktree / "stop-ready.txt"
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(lambda: list(session.events()))
+            try:
+                deadline = time.monotonic() + 60
+                while (
+                    not ready.exists()
+                    and not future.done()
+                    and time.monotonic() < deadline
+                ):
+                    time.sleep(0.1)
+                self.assertTrue(ready.exists(), "Codex did not start the long command")
+                child = int(ready.read_text().strip())
+                self.assertTrue(process_alive(child))
+                session.stop()
+                stopped = future.result(timeout=15)
+                self.assertEqual(stopped[-1].kind, "stopped")
+                self.assertIsNotNone(session.process.poll())
+                self.assertFalse(process_alive(child))
+                print(
+                    f"Stopped runner {session.process.pid} and child {child}",
+                    flush=True,
+                )
+            finally:
+                session.close()
 
 
 class QuestionTests(unittest.TestCase):
