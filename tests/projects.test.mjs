@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import {
   checkBrainstorm, importBrowserProjects, newProject, removeImportedProjects,
-} from "../prototype/projects.mjs";
+} from "../web/projects.mjs";
 
 class MemoryStorage {
   values = new Map();

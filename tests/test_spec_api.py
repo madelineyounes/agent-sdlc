@@ -113,7 +113,7 @@ class SpecTests(unittest.TestCase):
 
     def test_only_pages_meant_for_a_browser_are_served(self):
         with self.client() as client:
-            for path in ("/web/index.html", "/web/theme.css", "/prototype/plan.html"):
+            for path in ("/web/index.html", "/web/theme.css", "/web/library.html"):
                 self.assertEqual(self.page(client, path)[0], 200, path)
             for path in (
                 "/README.md",
@@ -123,6 +123,7 @@ class SpecTests(unittest.TestCase):
                 "/web/../README.md",
                 "/web/%2e%2e/README.md",
                 "/web/missing.html",
+                "/prototype/plan.html",
             ):
                 self.assertEqual(self.page(client, path)[0], 404, path)
             self.assertEqual(self.page(client, "/"), (302, "/web/index.html"))

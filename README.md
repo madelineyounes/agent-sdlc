@@ -67,10 +67,11 @@ Plan  →  Break into tasks  →  Run agents  →  Review and verify  →  Learn
 ### 1. Plan the project
 
 - **Projects.** Create a named project and, optionally, add a repository URL. Reopen it later from **Saved projects**. Everything is stored in the coordinator's database, so every browser on this computer sees the same projects.
-- **Brainstorm.** Save notes and source links. Group sources by topic, record the claim or decision each one supports, and mark whether it came from you or an AI suggestion.
-- **Sketch canvas.** Add notes, boxes, ellipses, and connectors. Changes save as you go. **Preview** a tidy layout before applying it, and **Undo layout** to go back.
-- **Library.** Keep reusable tools, patterns, prompts, and check commands, linked from the home page. Choose **Insert from Library** in Brainstorm to add one to a project. Arachne also suggests Library entries from approved specs and passing checks, but saves one only when you choose **Save to Library**.
-- **Spec.** Save a spec draft. It copies the saved sources and links each cited claim to its source. Each acceptance criterion gets a number, such as `AC-3`. To approve a revision, enter a rationale and choose **Approve saved revision**.
+- **Overview.** See a project at a glance: tasks done, what waits on you, time and spend so far, what is ready to merge, and recent activity.
+- **Brainstorm.** Add notes, boxes, ellipses, and connectors to the board. Changes save as you go. **Tidy the layout** or **Ask AI to tidy** shows a preview before anything moves, and **Undo layout** goes back. Keep plain notes under **Your notes**, and choose **Add saved notes** to put each line on the board.
+- **Research.** Save references grouped by topic, with the claim or decision each one supports, whether it came from you or an AI suggestion, and which spec revision uses it. **Keep** or **Dismiss** an AI suggestion.
+- **Library.** Keep reusable tools, patterns, prompts, and check commands, linked from the home page. Choose **Insert from Library** in Research or Brainstorm to add one to a project. Arachne also suggests Library entries from approved specs and passing checks, but saves one only when you choose **Save to Library**.
+- **Spec.** Save a spec draft. It copies the saved sources and links each cited claim to its source. Each acceptance criterion gets a number, such as `AC-3`. A draft marks the criteria it adds or rewords. To approve a revision, enter a rationale and choose **Approve revision**.
 - **UI specs.** Sketch each screen of the app as a frame, and link it to the criteria it meets. Write one line per element, such as `# Pantry`, `[Add an item]`, or `- Milk | 3 days`. Under **Theme**, make theme options from a photo, a description, another project's theme, or a starter theme. Before a frame or theme is saved, Arachne lists the tasks it changes. Each save makes a new spec draft. Once you approve it, an agent's brief includes the frames for its task's criteria, and the theme.
 
 > **Tip:** Keep a criterion's number when you reword it, so its tasks stay linked. If your spec was approved before criteria had numbers, save and approve it again.

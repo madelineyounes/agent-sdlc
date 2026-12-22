@@ -144,8 +144,7 @@ function panel(need, context) {
       h("div", { class: "row" }, h("a", { class: "button", href: `#roadmap/${task.id}` }, "Read the task"), startButton(task, context, "primary"))];
   }
   if (need.kind === "issue") return [...intro, issueForm(context, task)];
-  const query = new URLSearchParams({ project: context.project.id });
-  return [...intro, link(`/prototype/plan.html?${query}#spec-title`, "Review the draft")];
+  return [...intro, link("#specs", "Review the draft")];
 }
 
 export function needsView(context) {

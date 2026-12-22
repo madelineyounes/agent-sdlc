@@ -34,10 +34,9 @@ export function phone(frame, theme = plain) {
     parts.length ? parts : h("span", { class: "f-label" }, "No layout yet"));
 }
 
-function revisionNote(latest, project) {
-  const specs = `/prototype/plan.html?${new URLSearchParams({ project: project.id })}#spec-title`;
+function revisionNote(latest) {
   return latest.rationale === null
-    ? h("p", { class: "note pink" }, `Revision ${latest.number} is a draft. Agents get its frames once you approve it in `, h("a", { href: specs }, "Specs"), ".")
+    ? h("p", { class: "note pink" }, `Revision ${latest.number} is a draft. Agents get its frames once you approve it in `, h("a", { href: "#specs" }, "Specs"), ".")
     : h("p", { class: "note" }, `Revision ${latest.number} is approved. Agents get these frames with their tasks.`);
 }
 
@@ -220,13 +219,12 @@ function themePage(context, latest) {
 }
 
 export function uiView(context) {
-  const { spec, project, route: [, part, key] } = context;
+  const { spec, route: [, part, key] } = context;
   const latest = spec?.latest;
   const title = "UI specs";
   if (!latest?.criteria) {
-    const specs = `/prototype/plan.html?${new URLSearchParams({ project: project.id })}#spec-title`;
     return { title, body: [emptyState("Write acceptance criteria first", "Each frame links to the criteria it meets, so the spec needs criteria before frames.",
-      h("a", { class: "primary", href: specs }, "Open Specs"))] };
+      h("a", { class: "primary", href: "#specs" }, "Open Specs"))] };
   }
   const current = part === "theme" ? "theme" : "frames";
   const body = part === "theme" ? themePage(context, latest) : part === "frame" ? [editor(context, latest, key)] : gallery(context, latest);
@@ -234,6 +232,6 @@ export function uiView(context) {
     title, lead: "Sketch the screens of the app you are building, and choose its look.",
     note: `Revision ${latest.number} · ${latest.rationale === null ? "draft" : "approved"}`,
     tabs: tabs(current, latest.frames.length),
-    body: [revisionNote(latest, project), pending(context), ...body],
+    body: [revisionNote(latest), pending(context), ...body],
   };
 }
