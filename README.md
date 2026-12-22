@@ -108,7 +108,7 @@ When you approve a later spec revision, its tasks carry forward with their statu
 
 **Moving cards.** Drag a card to another column, or use **Move** on the card with the keyboard. Arachne does what the column means: **In progress** starts or resumes the work, **Waiting** pauses it, and **Done** approves its commit once every required check has passed. A move it can't make is refused with the reason, such as a task whose prerequisites aren't approved yet.
 
-**Pausing and guiding an agent.** On a running attempt in **Agents**, choose **Pause** to stop its session and keep its worktree, and **Resume** to carry on in the same worktree. **Send guidance** pauses the agent and resumes it with your message. The attempt's trace records the pause, the guidance, and the resume. This works only for runners whose live session Arachne can stop safely, which today is the scripted runner. Claude Code and Codex say so instead of offering it.
+**Pausing and guiding an agent.** On a running attempt in **Agents**, choose **Pause** to stop its session and keep its worktree, and **Resume** to carry on in the same worktree. **Send guidance** pauses the agent and resumes it with your message. The attempt's trace records the pause, the guidance, and the resume. This works only for runners whose live session Arachne can stop safely: the scripted runner, Claude Code 2.1 on macOS, and Codex CLI 0.174.0 on Windows. Any other runner or version says so instead of offering it.
 
 Each attempt runs in its own worktree, in a folder beside the checkout. Progress shows on the card, and history survives a reload or restart.
 
