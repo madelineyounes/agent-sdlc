@@ -20,6 +20,8 @@ export function withoutModel(config, key) {
     }
   };
   prune(next.routes);
+  next.paused = (next.paused ?? []).filter(pair => pair.model !== key);
+  if (!next.paused.length) delete next.paused;
   Object.values(next.projects).forEach(policy => prune(policy.routes));
   return next;
 }
@@ -109,7 +111,8 @@ function routeList(routes, runners, save, project, role, scope) {
   if (!list.length) return h("p", { class: "small muted" }, `No routes for ${where}.`);
   return h("ol", { class: "stack" }, list.map((entry, index) => {
     const text = routeText(entry, config.models, runners);
-    return h("li", {}, h("span", {}, text), " ",
+    const paused = (config.paused ?? []).some(pair => pair.runner === entry.runner && pair.model === entry.model);
+    return h("li", {}, h("span", {}, text), paused && h("span", { class: "pill wait" }, "Paused"), " ",
       h("span", { class: "row" },
         h("button", { class: "button", type: "button", disabled: index === 0, "aria-label": `Move up: ${text}, ${where}`,
           onclick: () => save(moveRoute(config, owner, role, index, -1)) }, "Up"),

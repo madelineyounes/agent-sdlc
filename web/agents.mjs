@@ -1,5 +1,6 @@
 import { facts, field, h } from "./dom.mjs";
 import { active, checkSummary, clock, duration, mergeable, money, numberedAttempts, shortCommit } from "./format.mjs";
+import { tabs } from "./health.mjs";
 import { emptyState } from "./shell.mjs";
 
 function status(attempt, review) {
@@ -97,7 +98,7 @@ function detail({ task, attempt, number }, context) {
 export function agentsView(context) {
   const { board, route } = context;
   const rows = board ? numberedAttempts(board.tasks) : [];
-  const view = { title: "Agents", lead: "Every attempt is one agent's try at a task. It runs from a recorded starting commit in its own copy of the code." };
+  const view = { title: "Agents", tabs: tabs("agents"), lead: "Every attempt is one agent's try at a task. It runs from a recorded starting commit in its own copy of the code." };
   if (!rows.length) {
     return { ...view, body: [emptyState("No attempts yet", "Start a ready task and its attempt appears here.",
       h("a", { class: "primary", href: "#roadmap" }, "Open the roadmap"))] };

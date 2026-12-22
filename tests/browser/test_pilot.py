@@ -20,6 +20,7 @@ from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 
+from coordinator.routing import validate
 from coordinator.runners import RunnerEvent, ScriptedRunner, ScriptedSession
 from coordinator.server import create_server
 from coordinator.store import BoardTask, Check, Project, Question, Store
@@ -425,6 +426,8 @@ class PilotTests(unittest.TestCase):
             "Scan a barcode\nNudge before expiry"
         )
         self.click("Save notes")
+        # Add saved notes reads what was saved, so wait for the save to finish.
+        expect(page.locator("#status")).to_have_text("Saved")
         self.click("Add saved notes")
         nodes = page.locator(".sketch-node")
         expect(nodes).to_have_count(2)
@@ -801,6 +804,75 @@ class PilotTests(unittest.TestCase):
         expect(page.locator(".facts")).to_contain_text("Project implementation route 1")
         self.assertEqual(self.problems, [])
 
+    def test_agent_health_shows_each_route_and_the_builder_pauses_one(self):
+        project, _ = self.pantry()
+        page = self.page
+        models = [
+            {"key": "big", "model": "gpt-big", "host": "hosted", "context": 200000},
+            {
+                "key": "coder",
+                "model": "qwen-coder:7b",
+                "host": "local",
+                "context": 64000,
+            },
+        ]
+        routes = [{"runner": "scripted", "model": key} for key in ("big", "coder")]
+        settings = {"models": [m | {"tools": True} for m in models]}
+        settings["routes"] = {"implementation": routes}
+        runners = self.server.attempts.runners
+        self.store.save_routing(0, validate(settings, runners))
+        self.open(f"/web/project.html?project={project.id}#roadmap")
+        page.get_by_label("Run with").select_option("route")
+        self.click("Start: Item list")
+        expect(self.lane("In review")).to_contain_text("Item list")
+
+        self.click("Agents", "link", exact=True)
+        self.click("Health", "link", exact=True)
+        expect(page.get_by_role("heading", name="Agent health")).to_be_visible()
+        table = page.get_by_role("table")
+        hosted = table.get_by_role("row").filter(has_text="Scripted · gpt-big · hosted")
+        expect(hosted).to_contain_text("Healthy")
+        cells = hosted.get_by_role("cell")
+        # Its checks have not run, so no task is verified yet and cost is unknown.
+        expect(cells.nth(2)).to_have_text("0 of 1")
+        expect(cells.nth(5)).to_have_text("Unknown")
+        local = table.get_by_role("row").filter(has_text="qwen-coder:7b")
+        expect(local).to_contain_text("Offline")
+        expect(local).to_contain_text("Unknown")
+        attention = page.get_by_role("status").filter(has_text="needs attention")
+        expect(attention).to_contain_text("Ollama is not running")
+        care = page.get_by_role("region", name="Read with care")
+        expect(care).to_contain_text("not a fair race")
+        expect(care).to_contain_text("No task has run on more than one route yet.")
+
+        # The builder opens the healthy route by keyboard and pauses it.
+        hosted.get_by_role("link").press("Enter")
+        selected = page.get_by_role("region", name="Scripted · gpt-big · hosted")
+        expect(selected).to_contain_text("Route 1 of 2 for implementation")
+        posted = lambda response: (
+            response.url.endswith("/api/routes") and response.request.method == "POST"
+        )
+        with page.expect_response(posted) as saved:
+            selected.get_by_role("button", name="Pause route").press("Enter")
+        self.assertTrue(saved.value.ok)
+        expect(hosted).to_contain_text("Paused")
+        _, stored = self.store.routing()
+        self.assertEqual(stored["paused"], [routes[0]])
+        expect(
+            selected.get_by_role("link", name="Change the fallback order")
+        ).to_have_attribute("href", "#settings")
+        with page.expect_response(posted):
+            self.click("Resume route")
+        expect(hosted).to_contain_text("Healthy")
+        self.assertNotIn("paused", self.store.routing()[1])
+
+        item = next(
+            t for t in self.store.board_tasks(project.id, 1) if t.title == "Item list"
+        )
+        self.open(f"/web/project.html?project={project.id}#health/compare/{item.id}")
+        expect(page.get_by_role("heading", name="Item list on 1 route")).to_be_visible()
+        self.assertEqual(self.problems, [])
+
     def test_text_stays_readable_on_every_mat(self):
         project, _ = self.pantry()
         self.open(f"/web/project.html?project={project.id}")
@@ -810,7 +882,7 @@ class PilotTests(unittest.TestCase):
         views = ("roadmap", "timeline", "dependencies", "agents", "build", "build/map")
         views += ("needs", "merge", "settings", "ui", "ui/theme", "ui/frame/new")
         views += ("overview", "brainstorm", "research", "specs", "learn", "library")
-        views += ("repository",)
+        views += ("repository", "health")
         for mat in ("green", "black", "blue", "cream"):
             self.page.evaluate(
                 "mat => { localStorage.setItem('arachne:mat', mat);"
@@ -832,6 +904,7 @@ class PilotTests(unittest.TestCase):
             f"/web/project.html?project={project.id}#settings",
             f"/web/project.html?project={project.id}#ui/theme",
             f"/web/project.html?project={project.id}#ui/frame/new",
+            f"/web/project.html?project={project.id}#health",
             f"/web/project.html?project={project.id}#timeline",
             f"/web/project.html?project={project.id}#brainstorm",
             f"/web/project.html?project={project.id}#specs",

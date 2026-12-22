@@ -162,6 +162,27 @@ class SelectionTests(unittest.TestCase):
         with self.assertRaisesRegex(NoRoute, "Add a local route in Settings"):
             select(settings, 1, PROJECT, "implementation", RUNNERS, set)
 
+    def test_a_paused_route_is_passed_over_until_the_builder_resumes_it(self):
+        routes = {"implementation": [route("codex", "big"), route("scripted", "big")]}
+        paused = validate(
+            {"models": MODELS, "routes": routes, "paused": [route("codex", "big")] * 2},
+            RUNNERS,
+        )
+        self.assertEqual(paused["paused"], [route("codex", "big")])
+        chosen = select(paused, 2, PROJECT, "implementation", RUNNERS, set)
+        self.assertEqual(chosen.runner, "scripted")
+        self.assertIn("route 1: Codex with gpt-big", chosen.fallback)
+        self.assertIn("you paused this route", chosen.fallback)
+        resumed = config(routes)
+        self.assertNotIn("paused", resumed)
+        self.assertEqual(
+            select(resumed, 3, PROJECT, "implementation", RUNNERS, set).runner,
+            "codex",
+        )
+        for bad in ([route("nobody", "big")], [route("codex", "gone")], ["x"], {}):
+            with self.subTest(bad=bad), self.assertRaises((TypeError, ValueError)):
+                validate({"models": MODELS, "paused": bad}, RUNNERS)
+
     def test_settings_are_checked_before_they_are_saved(self):
         cases = {
             "saved model": {"routes": {"implementation": [route("codex", "nope")]}},
