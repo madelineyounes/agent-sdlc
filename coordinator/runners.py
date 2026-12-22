@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess  # nosec B404: The adapter launches the configured local executable.
@@ -564,11 +565,112 @@ class ClaudeCodeRunner:
         )
 
 
+CLINE_SESSION_ID = re.compile(r"conv_[0-9]+_[a-z0-9]+")
+
+
+class ClineSession(CliSession):
+    def __init__(
+        self, request: RunRequest, process: subprocess.Popen[str], can_stop: bool
+    ):
+        super().__init__(request, process)
+        self.can_stop = can_stop
+
+    def _translate(self, data: dict) -> Iterator[RunnerEvent]:
+        kind = data.get("type")
+        if kind == "hook_event":
+            yield from self._started(data, "taskId")
+        elif kind == "agent_event":
+            event = data.get("event")
+            if isinstance(event, dict):
+                yield from self._started(event, "conversationId")
+                if self.session and event.get("type") == "iteration_end":
+                    yield self._event("progress", "Cline completed a step.")
+        elif kind == "run_result":
+            reason = data.get("finishReason")
+            self.completed = reason == "completed"
+            # Cline also says "aborted" when it gives up after repeated errors.
+            # Only our own stop counts as stopped, and close() records that.
+            self.failed = not self.completed
+            usage = data.get("usage")
+            if isinstance(usage, dict):
+                self.usage = _usage(
+                    {
+                        "total_cost_usd": usage.get("totalCost"),
+                        "usage": {
+                            "input_tokens": usage.get("inputTokens"),
+                            "output_tokens": usage.get("outputTokens"),
+                        },
+                    }
+                )
+
+    def _started(self, data: dict, field: str) -> Iterator[RunnerEvent]:
+        native = data.get(field)
+        if (
+            not data.get("parentAgentId")
+            and self.session is None
+            and isinstance(native, str)
+            and CLINE_SESSION_ID.fullmatch(native)
+        ):
+            self.session = native
+            yield self._event("started")
+
+    def stop(self) -> None:
+        if not self.can_stop:
+            raise ValueError("Stopping is not verified for this Cline install.")
+        self.close()
+
+
+class ClineRunner:
+    environment = ("CLINE_TRUST_WORKSPACE",)
+
+    def __init__(self, command: tuple[str, ...] | None = None):
+        self.command = command if command is not None else self._discover()
+
+    @staticmethod
+    def _discover() -> tuple[str, ...]:
+        executable = shutil.which("cline.exe" if sys.platform == "win32" else "cline")
+        if executable:
+            return (executable,)
+        if sys.platform == "win32":
+            shim, node = shutil.which("cline.cmd"), shutil.which("node.exe")
+            if shim and node:
+                entry = Path(shim).parent / "node_modules" / "cline" / "bin" / "cline"
+                if entry.is_file():
+                    return (node, str(entry))
+        return ()
+
+    def describe(self) -> RunnerInfo:
+        version = _version(self.command, self.environment) if self.command else None
+        if not version:
+            return RunnerInfo(
+                "Cline", "", False, detail="Install and authenticate the Cline CLI."
+            )
+        verified = sys.platform == "win32" and version == "3.0.77"
+        detail = "CLI detected. A live run requires configured Cline authentication and workspace trust."
+        detail += " It runs every tool without asking. Headless resume is unavailable."
+        if not verified:
+            detail += " Stop is verified only for 3.0.77 on Windows."
+        return RunnerInfo("Cline", version, True, stop=verified, detail=detail)
+
+    def start(self, request: RunRequest, resume: str | None = None) -> ClineSession:
+        if resume is not None:
+            raise ValueError("Resuming a headless Cline session is not supported.")
+        info = self.describe()
+        if not info.available:
+            raise ValueError(info.detail)
+        args = [*self.command, "--json", "--verbose"]
+        args += ["Follow the task brief on standard input."]
+        return ClineSession(
+            request, _launch(args, request, self.environment), info.stop
+        )
+
+
 def local_runners() -> dict[str, Runner]:
     return {
         "scripted": ScriptedRunner(),
         "claude": ClaudeCodeRunner(),
         "codex": CodexRunner(),
+        "cline": ClineRunner(),
     }
 
 
@@ -576,7 +678,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Observe a coding runner in a worktree."
     )
-    parser.add_argument("runner", choices=("scripted", "codex", "claude"))
+    parser.add_argument("runner", choices=("scripted", "codex", "claude", "cline"))
     parser.add_argument("worktree", type=Path)
     parser.add_argument("--codex-executable", type=Path)
     parser.add_argument("--starting-commit", help="Full commit ID for a new worktree.")
@@ -600,6 +702,8 @@ def main() -> int:
         runner = ScriptedRunner()
     elif options.runner == "claude":
         runner = ClaudeCodeRunner()
+    elif options.runner == "cline":
+        runner = ClineRunner()
     else:
         executable = options.codex_executable
         if (

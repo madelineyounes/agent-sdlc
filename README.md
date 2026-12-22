@@ -178,7 +178,7 @@ To explore without a project, choose **Open board demo**. Changes in the demo st
 | [Product specification](docs/spec.md) | The full workflow |
 | [Delivery roadmap](docs/roadmap.md) | Implementation milestones |
 | [Runtime design](docs/design.md) | Decisions, persistence, agent handoffs, and model routing |
-| [Runner adapters](docs/runners.md) | Planned Cline, Codex, and Claude Code integrations |
+| [Runner adapters](docs/runners.md) | Cline, Codex, and Claude Code integrations |
 | [Reference designs](docs/reference-designs.md) | Existing systems to evaluate |
 | [Frontend mockups](docs/mockups/README.md) | Every planned screen, and how to change it |
 | [Quality checks](docs/quality-checks.md) | CI checks and how to make them required on GitHub |
