@@ -90,3 +90,9 @@ export function checkTime({ seconds, status, command }) {
   if (seconds < 60) return `${seconds.toFixed(1)} s`;
   return `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`;
 }
+
+// A GitHub repository name from a project name, which the builder can still change.
+export function repoSlug(name) {
+  const slug = name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^[-.]+|-+$/g, "");
+  return slug.slice(0, 100) || "project";
+}

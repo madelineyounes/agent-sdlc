@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { explainChoice } from "../web/learn.mjs";
 import { fileName, focus, impact, layers, usersOf } from "../web/codemap.mjs";
-import { checkSummary, checkTime, duration, formatChecks, graphColumns, mergeable, money, numberedAttempts, parseChecks, parseTags, waitingOn } from "../web/format.mjs";
+import { checkSummary, checkTime, duration, formatChecks, graphColumns, mergeable, money, numberedAttempts, parseChecks, parseTags, repoSlug, waitingOn } from "../web/format.mjs";
 import { filterLibrary } from "../web/library.mjs";
 import { markdownBlocks } from "../web/markdown.mjs";
 import { hoursText, needLink, projectTotals, recentActivity } from "../web/overview.mjs";
@@ -296,4 +296,11 @@ test("the Library filters by kind, who saved it, and every search word", () => {
   assert.deepEqual(filterLibrary(items, { by: "builder" }).map(({ title }) => title), ["Open Food Facts"]);
   assert.deepEqual(filterLibrary(items, { by: "arachne", search: "python unittest" }).map(({ title }) => title), ["Journey"]);
   assert.equal(filterLibrary(items, { search: "food journey" }).length, 0);
+});
+
+test("a repository name comes from the project name", () => {
+  assert.equal(repoSlug("Pantry Planner 2!"), "pantry-planner-2");
+  assert.equal(repoSlug("  .Hidden--name.  "), "hidden-name.");
+  assert.equal(repoSlug("!!!"), "project");
+  assert.equal(repoSlug("x".repeat(150)).length, 100);
 });

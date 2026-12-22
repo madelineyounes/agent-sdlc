@@ -53,7 +53,7 @@ Skip `xcode-select --install` if Git already works. You can also install Python 
 | --- | --- |
 | `--db <file>` | Database file to use. Default: `agent-sdlc.sqlite3`. |
 | `--checkouts <folder>` | Allow task runs in checkouts under this folder. Default: your home folder. |
-| `AGENT_SDLC_GITHUB_TOKEN` | GitHub token. **Read** access syncs issue and PR status on private repositories. **Issues write** lets you publish issues. **Pull requests write** lets you open draft PRs. |
+| `AGENT_SDLC_GITHUB_TOKEN` | GitHub token. **Read** access syncs issue and PR status on private repositories. **Issues write** lets you publish issues. **Pull requests write** lets you open draft PRs. **Administration write** lets you create repositories, and **Contents write** with **Workflows** lets you add CI checks to them. |
 | `OPENAI_API_KEY` and `AGENT_SDLC_LAYOUT_MODEL` | Turn on the optional AI layout in the sketch canvas. This sends canvas item text to OpenAI. |
 
 ## How it works
@@ -96,6 +96,12 @@ After the spec is approved, open the **Task board**.
 When you approve a later spec revision, its tasks carry forward with their status, links, and issue drafts. A task whose criteria changed is marked for review until you choose **Confirm**.
 
 **Timeline and estimates.** The Roadmap's **Timeline** tab shows past attempts at the times they ran, and striped estimate bars for the work left. A task's bar never starts before its prerequisites finish. Estimates come from finished tasks: a range, its confidence, and how many tasks it uses. With fewer than three finished tasks, Arachne says so and gives no number. The work-left table's rows add up to its total. **Measured spend** shows only what runners reported, and counts attempts with no reported cost as unknown. In **Needs you**, an agent's question shows what the waiting work may take once answered.
+
+**A repository with CI checks.** Tick **Also create its repository on GitHub** under **New project**, or open **Repository and CI** in a project. Choose an owner (**Find my accounts** lists your account and organizations), a name, and a visibility, which starts as private. Arachne proposes a workflow from the checks you approved on tasks, the check templates in your Library, or a starter for the stack in your approved spec, and says where each came from. Edit it, then choose **Preview** to see the repository and every file in its first commit. Nothing reaches GitHub until you approve. The workflow pins each action to a commit SHA, starts with `permissions: {}`, grants each job only what it needs, and gives each job a timeout.
+
+- For a new repository, the workflow is in the first commit, and the repository's URL is saved on the project. **Clone it** puts a checkout inside the folder allowed for task runs.
+- If the project already has a GitHub repository, the workflow goes on the branch `arachne/ci-checks` with a draft pull request. The default branch is never changed.
+- If GitHub doesn't answer, **Try again** finds what was already created instead of making a second one. If the token lacks a permission, Arachne names it. Without Workflows, the repository is created and the approved workflow stays here as a draft until you try again.
 
 **Linking to GitHub.** Open a saved task to attach an issue or pull request, and choose **Sync GitHub links** to refresh its status. To publish a new issue, save the issue draft, approve it, and choose **Publish on GitHub**. If GitHub doesn't confirm, **Check GitHub** looks for the original request, and the publication stays pending until the issue is found.
 

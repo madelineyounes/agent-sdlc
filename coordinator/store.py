@@ -310,6 +310,23 @@ CREATE TABLE comments (
     FOREIGN KEY (project_id, attempt_id) REFERENCES attempts (project_id, id)
 )
 """,
+    """
+CREATE TABLE repository_setups (
+    project_id TEXT PRIMARY KEY NOT NULL REFERENCES projects (id),
+    id TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL CHECK (kind IN ('new', 'existing')),
+    owner TEXT NOT NULL,
+    name TEXT NOT NULL,
+    private INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    workflow TEXT NOT NULL,
+    state TEXT NOT NULL
+        CHECK (state IN ('draft', 'approved', 'pending', 'blocked', 'done')),
+    url TEXT NOT NULL DEFAULT '',
+    pull_url TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT ''
+)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -536,6 +553,24 @@ class SpecState:
     # Tasks that approving the latest draft would carry forward, by title, and
     # whether each one would need review.
     carries: tuple[tuple[str, bool], ...] = ()
+
+
+@dataclass(frozen=True)
+class RepositorySetup:
+    """A GitHub repository to create, or CI checks to propose to an existing one."""
+
+    id: str
+    kind: str
+    owner: str
+    name: str
+    private: bool
+    source: str
+    workflow: str
+    # draft, approved, pending (sent to GitHub), blocked (needs a permission), done.
+    state: str
+    url: str = ""
+    pull_url: str = ""
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -1876,6 +1911,124 @@ class Store:
                 "SELECT path FROM checkouts WHERE project_id = ?", (project_id,)
             ).fetchone()
             return row[0] if row else ""
+
+    def repository_setup(self, project_id: str) -> RepositorySetup | None:
+        with self._transaction() as db:
+            return self._repository_setup(db, project_id)
+
+    @staticmethod
+    def _repository_setup(
+        db: sqlite3.Connection, project_id: str
+    ) -> RepositorySetup | None:
+        row = db.execute(
+            """SELECT id, kind, owner, name, private, source, workflow, state,
+                      url, pull_url, note
+               FROM repository_setups WHERE project_id = ?""",
+            (project_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return RepositorySetup(*row[:4], bool(row[4]), *row[5:])
+
+    def save_repository_setup(
+        self, project_id: str, setup: RepositorySetup, expected: str | None
+    ) -> RepositorySetup:
+        """Save a draft. Any change needs approving again."""
+        with self._transaction(write=True) as db:
+            if not self._project(db, project_id):
+                raise ValueError("Choose a saved project.")
+            found = self._repository_setup(db, project_id)
+            if (found.id if found else None) != expected:
+                raise StaleRevision("The repository plan changed. Reload the page.")
+            if found and found.state in ("pending", "done"):
+                raise ValueError(
+                    "This repository was already sent to GitHub. Reload the page."
+                )
+            key = str(uuid4())
+            db.execute(
+                """INSERT INTO repository_setups
+                   (project_id, id, kind, owner, name, private, source, workflow,
+                    state, url)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)
+                   ON CONFLICT (project_id) DO UPDATE SET
+                       id = excluded.id, kind = excluded.kind,
+                       owner = excluded.owner, name = excluded.name,
+                       private = excluded.private, source = excluded.source,
+                       workflow = excluded.workflow, state = 'draft',
+                       pull_url = '', note = ''""",
+                (
+                    project_id,
+                    key,
+                    setup.kind,
+                    setup.owner,
+                    setup.name,
+                    int(setup.private),
+                    setup.source,
+                    setup.workflow,
+                    found.url if found else "",
+                ),
+            )
+            return self._repository_setup(db, project_id)
+
+    def approve_repository_setup(self, project_id: str, key: str) -> None:
+        with self._transaction(write=True) as db:
+            found = self._repository_setup(db, project_id)
+            if not found or found.id != key:
+                raise StaleRevision("The repository plan changed. Reload the page.")
+            if found.state != "draft":
+                raise ValueError("Only a draft can be approved. Reload the page.")
+            db.execute(
+                """UPDATE repository_setups SET state = 'approved', note = ''
+                   WHERE project_id = ?""",
+                (project_id,),
+            )
+
+    def claim_repository_setup(
+        self, project_id: str, key: str
+    ) -> tuple[RepositorySetup, bool]:
+        """Mark an approved plan as sent. Report whether this call claimed it."""
+        with self._transaction(write=True) as db:
+            found = self._repository_setup(db, project_id)
+            if not found or found.id != key:
+                raise StaleRevision("The repository plan changed. Reload the page.")
+            if found.state == "draft":
+                raise ValueError("Approve the repository plan first.")
+            if found.state == "done":
+                return found, False
+            claimed = found.state == "approved"
+            db.execute(
+                "UPDATE repository_setups SET state = 'pending' WHERE project_id = ?",
+                (project_id,),
+            )
+            return found, claimed
+
+    def finish_repository_setup(
+        self,
+        project_id: str,
+        key: str,
+        state: str,
+        *,
+        url: str = "",
+        pull_url: str = "",
+        note: str = "",
+    ) -> RepositorySetup:
+        """Record what GitHub did. A created repository becomes the project's."""
+        with self._transaction(write=True) as db:
+            found = self._repository_setup(db, project_id)
+            if not found or found.id != key:
+                raise StaleRevision("The repository plan changed. Reload the page.")
+            db.execute(
+                """UPDATE repository_setups
+                   SET state = ?, url = ?, pull_url = ?, note = ?
+                   WHERE project_id = ?""",
+                (state, url or found.url, pull_url, note, project_id),
+            )
+            if url:
+                db.execute(
+                    "UPDATE projects SET repository = ? WHERE id = ?",
+                    (url, project_id),
+                )
+            return self._repository_setup(db, project_id)
 
     def claim_slot(
         self, attempt: str, role: str, owner_pid: int, alive: Callable[[int], bool]

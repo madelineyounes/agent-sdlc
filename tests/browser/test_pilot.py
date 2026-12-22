@@ -24,6 +24,7 @@ from coordinator.runners import RunnerEvent, ScriptedRunner, ScriptedSession
 from coordinator.server import create_server
 from coordinator.store import BoardTask, Check, Project, Question, Store
 from tests.test_existing_plan import fake_github
+from tests.test_repositories import FakeGitHub
 
 PYTHON = Path(sys.executable).as_posix()
 SERVE = "print('Pantry at http://127.0.0.1:9/', flush=True); time.sleep(60)"
@@ -479,6 +480,55 @@ class PilotTests(unittest.TestCase):
         expect(page.get_by_label("Search the Library")).to_be_focused()
         self.assertEqual(self.problems, [])
 
+    def test_a_new_repository_is_previewed_approved_then_created_with_its_ci(self):
+        github = FakeGitHub()
+        for target, fake in (
+            ("coordinator.repositories._github", github),
+            ("coordinator.github_links._issue_request", github.issues),
+        ):
+            self.enterContext(patch(target, fake))
+        token = {"AGENT_SDLC_GITHUB_TOKEN": "test-token"}  # nosec B105: fake GitHub
+        self.enterContext(patch.dict("os.environ", token))
+        page = self.page
+        self.open("/")
+        page.get_by_label("Project name", exact=True).fill("Pantry Planner")
+        page.get_by_role(
+            "checkbox", name="Also create its repository on GitHub"
+        ).check()
+        self.click("Create project")
+        expect(page.get_by_role("heading", name="Repository and CI")).to_be_visible()
+        expect(page.get_by_label("Repository name")).to_have_value("pantry-planner")
+        expect(page.get_by_label("Visibility")).to_have_value("private")
+        self.click("Find my accounts")
+        expect(page.locator("#repository-owners option")).to_have_count(2)
+        page.get_by_label("Owner").fill("builder")
+        page.get_by_label("Stack for a starter workflow").select_option("python")
+        offer = page.get_by_role("radio", name="A starter for Python", exact=False)
+        expect(offer).to_be_checked()
+        workflow = page.get_by_label("Workflow file")
+        expect(workflow).to_contain_text("permissions: {}")
+        # The builder edits the workflow before approving it.
+        workflow.fill(workflow.input_value().replace("Unit tests", "All tests"))
+        self.click("Preview")
+        preview = page.get_by_role("region", name="Before anything reaches GitHub")
+        expect(preview).to_contain_text(
+            "Create the private repository builder/pantry-planner"
+        )
+        expect(preview.get_by_role("heading", name="README.md")).to_be_visible()
+        expect(preview).to_contain_text('name: "All tests"')
+        expect(preview).to_contain_text("edited by you")
+        self.assertEqual(github.repos, {})
+        self.click("Approve and create the repository")
+        done = page.get_by_role("region", name="On GitHub")
+        expect(done.get_by_role("link")).to_have_text(
+            "https://github.com/builder/pantry-planner"
+        )
+        expect(page.get_by_label("Folder for the checkout")).to_have_value(
+            "pantry-planner"
+        )
+        self.assertIn("builder/pantry-planner", github.repos)
+        self.assertEqual(self.problems, [])
+
     def test_a_frame_and_a_theme_are_checked_then_saved_to_the_spec(self):
         project, _ = self.pantry()
         page = self.page
@@ -700,6 +750,7 @@ class PilotTests(unittest.TestCase):
         views = ("roadmap", "timeline", "dependencies", "agents", "build", "build/map")
         views += ("needs", "merge", "settings", "ui", "ui/theme", "ui/frame/new")
         views += ("overview", "brainstorm", "research", "specs", "learn", "library")
+        views += ("repository",)
         for mat in ("green", "black", "blue", "cream"):
             self.page.evaluate(
                 "mat => { localStorage.setItem('arachne:mat', mat);"
@@ -727,6 +778,7 @@ class PilotTests(unittest.TestCase):
             f"/web/project.html?project={project.id}#research",
             f"/web/project.html?project={project.id}#library",
             "/web/library.html",
+            f"/web/project.html?project={project.id}#repository",
         ):
             self.open(path)
             expect(self.page.locator("h1")).to_be_visible()
