@@ -290,42 +290,50 @@ class RoutedAttemptTests(unittest.TestCase):
 
 class RoutesApiTests(unittest.TestCase):
     def test_routes_are_read_and_saved_over_http(self):
-        with TemporaryDirectory() as folder:
-            server = create_server(
+        # Close the server inside the folder, or Windows can't delete its database.
+        with (
+            TemporaryDirectory() as folder,
+            create_server(
                 Path(folder) / "pilot.sqlite3",
                 0,
                 runners={"codex": Recording("Codex")},
                 local_models=lambda: {"qwen-coder:7b"},
-            )
-            Thread(target=server.serve_forever, daemon=True).start()
-            self.addCleanup(server.server_close)
-            self.addCleanup(server.shutdown)
+            ) as server,
+        ):
+            worker = Thread(target=server.serve_forever)
+            worker.start()
+            try:
 
-            def call(method, body=None):
-                with closing(HTTPConnection("127.0.0.1", server.server_port)) as http:
-                    data = json.dumps(body).encode() if body is not None else None
-                    http.request(
-                        method,
-                        "/api/routes",
-                        data,
-                        {"Content-Type": "application/json"},
-                    )
-                    response = http.getresponse()
-                    return response.status, json.loads(response.read())
+                def call(method, body=None):
+                    with closing(
+                        HTTPConnection("127.0.0.1", server.server_port)
+                    ) as http:
+                        data = json.dumps(body).encode() if body is not None else None
+                        http.request(
+                            method,
+                            "/api/routes",
+                            data,
+                            {"Content-Type": "application/json"},
+                        )
+                        response = http.getresponse()
+                        return response.status, json.loads(response.read())
 
-            status, found = call("GET")
-            self.assertEqual((status, found["revision"]), (200, 0))
-            self.assertEqual(found["ollama"]["models"], ["qwen-coder:7b"])
-            self.assertEqual(found["hosts"]["codex"], ["local", "hosted"])
-            settings = {
-                "models": MODELS[:1],
-                "routes": {"implementation": [route("codex", "big")]},
-            }
-            status, saved = call("POST", {"revision": 0, "config": settings})
-            self.assertEqual((status, saved["revision"]), (200, 1))
-            status, refused = call("POST", {"revision": 0, "config": settings})
-            self.assertEqual(status, 409)
-            self.assertIn("Reload", refused["error"])
+                status, found = call("GET")
+                self.assertEqual((status, found["revision"]), (200, 0))
+                self.assertEqual(found["ollama"]["models"], ["qwen-coder:7b"])
+                self.assertEqual(found["hosts"]["codex"], ["local", "hosted"])
+                settings = {
+                    "models": MODELS[:1],
+                    "routes": {"implementation": [route("codex", "big")]},
+                }
+                status, saved = call("POST", {"revision": 0, "config": settings})
+                self.assertEqual((status, saved["revision"]), (200, 1))
+                status, refused = call("POST", {"revision": 0, "config": settings})
+                self.assertEqual(status, 409)
+                self.assertIn("Reload", refused["error"])
+            finally:
+                server.shutdown()
+                worker.join()
 
 
 if __name__ == "__main__":
