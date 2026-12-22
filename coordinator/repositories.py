@@ -433,12 +433,14 @@ def clone(source: str, root: Path, folder: str) -> Path:
     """Clone a repository into a new folder inside the allowed checkouts folder."""
     if not folder or folder.startswith(".") or not set(folder) <= REPOSITORY_CHARS:
         raise ValueError("Name the folder with letters, digits, '-', '_' or '.'.")
-    base = os.path.realpath(root)
-    target = Path(os.path.realpath(os.path.join(base, folder)))
-    if not str(target).startswith(base + os.sep):
+    # Links are resolved first, so a folder inside the root cannot lead out of it.
+    allowed = os.path.join(os.path.realpath(root), "")
+    path = os.path.realpath(os.path.join(allowed, folder))
+    if not path.startswith(allowed):
         raise ValueError("The checkout must stay inside the checkouts folder.")
-    if target.exists():
-        raise ValueError(f"{target} already exists. Choose another folder name.")
+    if os.path.exists(path):
+        raise ValueError(f"{path} already exists. Choose another folder name.")
+    target = Path(path)
     try:
         subprocess.run(  # nosec B603 B607: Fixed Git arguments, no shell.
             ["git", "clone", "--quiet", "--", source, str(target)],
