@@ -258,7 +258,7 @@ class PilotTests(unittest.TestCase):
         # What was chosen is kept while the evidence is open.
         expect(page.get_by_role("radio", name="Calendar date")).to_be_checked()
         record.click()
-        self.click("Roadmap", "link")
+        self.click("Roadmap", "link", exact=True)
         expect(self.lane("In review")).to_contain_text("Expiry dates")
         tasks = {t.title: t for t in self.store.board_tasks(project.id, 1)}
         self.assertEqual(len(tasks["Item list"].attempts), 1)
@@ -358,12 +358,15 @@ class PilotTests(unittest.TestCase):
             "AC-1: Reminders (#2)\nAC-2: Items can be listed (#1)"
         )
         # The builder adds their own requirement to what was already planned.
-        criteria.press("ControlOrMeta+End")
-        criteria.press_sequentially("\nA shopping list can be printed.")
+        criteria.fill(criteria.input_value() + "\nA shopping list can be printed.")
         self.click("Save draft")
-        page.get_by_label("Approval rationale").fill("It matches the repository.")
-        self.click("Approve saved revision")
-        expect(page.locator("#spec-status")).to_contain_text("Approved")
+        added = page.get_by_role("listitem").filter(has_text="AC-3")
+        expect(added).to_contain_text("A shopping list can be printed.")
+        page.get_by_label("Why approve it?").fill("It matches the repository.")
+        self.click(re.compile(r"^Approve revision \d+$"))
+        expect(
+            page.get_by_text(re.compile(r"^Revision \d+ is approved$"))
+        ).to_be_visible()
         self.click("Existing plan", "link")
         for name in ("Item list", "Reminders"):
             page.get_by_role("checkbox", name=name).check()
@@ -371,6 +374,109 @@ class PilotTests(unittest.TestCase):
         expect(self.lane("Ready")).to_contain_text("Item list")
         expect(self.lane("Waiting")).to_contain_text("Waits for Item list")
         expect(page.get_by_text("1 criterion has no task")).to_be_visible()
+        self.assertEqual(self.problems, [])
+
+    def test_planning_screens_work_by_keyboard(self):
+        project, _ = self.pantry()
+        page = self.page
+        address = f"http://127.0.0.1:{self.port}/api/library"
+        item = {
+            "kind": "api",
+            "title": "Open Food Facts",
+            "url": "https://example.org/off",
+        }
+        page.request.post(
+            address, data={"action": "add", "item": item | {"detail": "Barcodes."}}
+        )
+        self.open(f"/web/project.html?project={project.id}#overview")
+        expect(page.get_by_text("0 of 3")).to_be_visible()
+        expect(page.get_by_text("Nothing is waiting to merge.")).to_be_visible()
+
+        # Research: references are grouped by topic, with the claim each supports.
+        self.click("Research", "link", exact=True)
+        page.get_by_label("Title").fill("Temporal PlainDate")
+        page.get_by_label("URL").fill("https://tc39.es/proposal-temporal")
+        page.get_by_label("Topic").fill("Storing dates")
+        page.get_by_label("Added by").select_option("AI suggestion")
+        claim = page.get_by_label("Claim or decision it supports")
+        claim.fill("A calendar date stays on the same day.")
+        page.get_by_label("Title").press("Enter")
+        dates = page.get_by_role("region", name="Storing dates")
+        expect(dates).to_contain_text("A calendar date stays on the same day.")
+        expect(dates).to_contain_text("AI suggestion")
+        page.get_by_role("button", name="Keep: Temporal PlainDate").press("Enter")
+        expect(dates.get_by_text("AI suggestion")).to_have_count(0)
+        page.get_by_label("Or insert from your Library").select_option(
+            "Open Food Facts"
+        )
+        expect(page.get_by_role("region", name="No topic")).to_contain_text(
+            "From your Library"
+        )
+        self.click("AI suggestions", "link")
+        expect(page.get_by_text("No reference matches this filter.")).to_be_visible()
+
+        # Brainstorm: the board moves by keyboard, and a layout is previewed.
+        self.click("Brainstorm", "link", exact=True)
+        page.get_by_role("textbox", name="Notes").fill(
+            "Scan a barcode\nNudge before expiry"
+        )
+        self.click("Save notes")
+        self.click("Add saved notes")
+        nodes = page.locator(".sketch-node")
+        expect(nodes).to_have_count(2)
+        nodes.last.press("ArrowRight")
+        expect(page.get_by_text("Sketch saved.")).to_be_visible()
+        nodes.last.press("Enter")
+        expect(page.get_by_label("Text", exact=True)).to_be_focused()
+        self.click("Tidy the layout")
+        expect(page.get_by_role("button", name="Apply layout")).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("button", name="Undo layout")).to_be_enabled()
+        self.click("Undo layout")
+        expect(page.get_by_role("button", name="Undo layout")).to_be_disabled()
+
+        # Spec: a new revision marks what it adds and needs a reason to approve.
+        self.click("Specs", "link", exact=True)
+        expect(page.get_by_role("listitem").filter(has_text="AC-2")).to_contain_text(
+            "Expiry dates are saved."
+        )
+        page.get_by_text("Start a new revision").click()
+        criteria = page.get_by_label("Acceptance criteria")
+        criteria.fill(criteria.input_value() + "\nA list can be printed.")
+        self.click("Save draft")
+        added = page.get_by_role("listitem").filter(has_text="AC-4")
+        expect(added).to_contain_text("Added in r2")
+        page.get_by_label("Why approve it?").fill("Printing helps shopping.")
+        self.click("Approve revision 2")
+        expect(page.get_by_text("Revision 2 is approved")).to_be_visible()
+        expect(page.get_by_text("Temporal PlainDate").first).to_be_visible()
+
+        # Learn: an inferred reason is confirmed in the builder's own words.
+        self.click("Roadmap", "link", exact=True)
+        self.click("Start: Item list")
+        expect(self.lane("In review")).to_contain_text("Item list")
+        self.click("Learn", "link", exact=True)
+        expect(page.get_by_text("Inferred · no decision explains this")).to_be_visible()
+        page.get_by_role("textbox", name="Inferred reason").fill("A list comes first.")
+        self.click("Confirm and record it")
+        expect(page.get_by_text("A list comes first.").first).to_be_visible()
+        expect(page.get_by_text("Your reason")).to_be_visible()
+        self.click("Overview", "link", exact=True)
+        expect(page.get_by_role("link", name="Review and merge")).to_be_visible()
+
+        # Library: add, filter, and search what is saved.
+        self.click("Library", "link", exact=True)
+        page.get_by_label("Title").fill("Scripted journey")
+        page.get_by_label("Kind").select_option("Check template")
+        page.get_by_label("What it is for").fill("python -m unittest")
+        self.click("Save to Library")
+        expect(page.get_by_text("Saved · 2")).to_be_visible()
+        self.click("Check template 1")
+        expect(page.get_by_text("Showing 1 of 2")).to_be_visible()
+        self.click("Everything 2")
+        page.get_by_label("Search the Library").press_sequentially("food")
+        expect(page.get_by_text("Showing 1 of 2")).to_be_visible()
+        expect(page.get_by_label("Search the Library")).to_be_focused()
         self.assertEqual(self.problems, [])
 
     def test_a_frame_and_a_theme_are_checked_then_saved_to_the_spec(self):
@@ -593,6 +699,7 @@ class PilotTests(unittest.TestCase):
         expect(self.lane("In review")).to_contain_text("Item list")
         views = ("roadmap", "timeline", "dependencies", "agents", "build", "build/map")
         views += ("needs", "merge", "settings", "ui", "ui/theme", "ui/frame/new")
+        views += ("overview", "brainstorm", "research", "specs", "learn", "library")
         for mat in ("green", "black", "blue", "cream"):
             self.page.evaluate(
                 "mat => { localStorage.setItem('arachne:mat', mat);"
@@ -615,7 +722,11 @@ class PilotTests(unittest.TestCase):
             f"/web/project.html?project={project.id}#ui/theme",
             f"/web/project.html?project={project.id}#ui/frame/new",
             f"/web/project.html?project={project.id}#timeline",
-            f"/prototype/plan.html?project={project.id}",
+            f"/web/project.html?project={project.id}#brainstorm",
+            f"/web/project.html?project={project.id}#specs",
+            f"/web/project.html?project={project.id}#research",
+            f"/web/project.html?project={project.id}#library",
+            "/web/library.html",
         ):
             self.open(path)
             expect(self.page.locator("h1")).to_be_visible()

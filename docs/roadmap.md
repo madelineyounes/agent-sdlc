@@ -4,7 +4,7 @@ The goal is to take one personal project from a sketch to a verified prototype. 
 
 ## Starting point
 
-The app saves projects, specs, tasks, attempts, and decisions through the coordinator, and can run a task with a live agent. Welcome, Roadmap, Agents, Needs you, Ready to merge, and Settings follow the [v2 mockups](mockups/README.md). Brainstorm, Sketch, Spec, Learn, and Library keep their earlier layout in the new colors until milestone 4 rebuilds them. An existing GitHub repository can be attached to build on what it already plans. [Pilot screens #67](https://github.com/madelineyounes/agent-sdlc/issues/67) Build shows live work and the Code map ahead of the rest of milestone 4. [Live build and Code map #70](https://github.com/madelineyounes/agent-sdlc/issues/70)
+The app saves projects, specs, tasks, attempts, and decisions through the coordinator, and can run a task with a live agent. Welcome, Overview, Brainstorm, Research, Spec, Roadmap, Agents, Needs you, Ready to merge, Learn, Library, and Settings follow the [v2 mockups](mockups/README.md). [Remaining screens #107](https://github.com/madelineyounes/agent-sdlc/issues/107) An existing GitHub repository can be attached to build on what it already plans. [Pilot screens #67](https://github.com/madelineyounes/agent-sdlc/issues/67) Build shows live work and the Code map ahead of the rest of milestone 4. [Live build and Code map #70](https://github.com/madelineyounes/agent-sdlc/issues/70)
 
 ## Milestones
 
@@ -30,7 +30,7 @@ Milestones 1 to 3 deliver the pilot. Start with one repository and a small resul
 | 5 | [Timeline](mockups/RoadmapTimeline.dc.html), [Agent health](mockups/AgentHealth.dc.html), [Spec evals](mockups/SpecEvals.dc.html), runners, routing, and budgets in [Settings](mockups/Settings.dc.html) |
 | 6 | Hosts and phone in [Settings](mockups/Settings.dc.html), [phone screens](mockups/phone-companion.pdf) |
 
-Restyling Overview, Brainstorm, Research, Spec, Learn, and Library has no issue yet. Neither do Spec evals or the rest of Settings.
+Spec evals and the rest of Settings have no issue yet.
 
 ## First implementation tickets
 

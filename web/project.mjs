@@ -1,19 +1,27 @@
 import { agentsView } from "./agents.mjs";
 import { coordinatorRequest } from "./api.mjs";
+import { brainstormView } from "./brainstorm.mjs";
 import { buildView } from "./build.mjs";
 import { h, replaceView } from "./dom.mjs";
 import { active } from "./format.mjs";
+import { learnView } from "./learn.mjs";
+import { libraryView } from "./library.mjs";
 import { mergeView } from "./merge.mjs";
 import { needsView } from "./needs.mjs";
+import { overviewView } from "./overview.mjs";
 import { planView } from "./plan.mjs";
+import { researchView } from "./research.mjs";
 import { dependenciesView, roadmapView, timelineView } from "./roadmap.mjs";
 import { save, saved, settingsView } from "./settings.mjs";
 import { emptyState, loadingState, sidebar } from "./shell.mjs";
+import { specView } from "./spec.mjs";
 import { uiView } from "./ui.mjs";
 
 const views = new Map(Object.entries({
-  roadmap: roadmapView, dependencies: dependenciesView, timeline: timelineView, agents: agentsView,
-  build: buildView, needs: needsView, merge: mergeView, plan: planView, settings: settingsView, ui: uiView,
+  roadmap: roadmapView, dependencies: dependenciesView, timeline: timelineView, agents: agentsView, build: buildView,
+  needs: needsView, merge: mergeView, plan: planView, settings: settingsView, ui: uiView,
+  overview: overviewView, brainstorm: brainstormView, research: researchView, specs: specView,
+  learn: learnView, library: libraryView,
 }));
 const id = new URLSearchParams(location.search).get("project");
 const app = document.querySelector("#app");
@@ -23,7 +31,8 @@ let timer;
 let shown = "";
 
 const context = {
-  local: {}, runners: [], library: [], board: null, plan: null, needs: [], build: null,
+  local: {}, runners: [], library: [], proposals: [], board: null, plan: null, needs: [], build: null,
+  brainstorm: null, sketch: null,
   request: (url, body) => coordinatorRequest(url, { project: id, revision: context.board?.spec.number, ...body }),
   query: (url, values) => coordinatorRequest(`${url}?${new URLSearchParams({ project: id, revision: context.board.spec.number, ...values })}`),
   fail: error => { failure.textContent = error.message; },
@@ -34,7 +43,8 @@ const context = {
     save("runner", runner);
     paint();
   },
-  paint: () => paint(),
+  paint: (finished = "") => paint(finished),
+  reload: () => load(),
   act,
 };
 
@@ -71,7 +81,7 @@ function paint(finished = "") {
   const view = show(context);
   const { board, project, needs } = context;
   const tasks = board?.tasks ?? [];
-  const heading = h("div", {}, h("h1", { tabindex: -1 }, view.title), view.lead && h("p", { class: "muted" }, view.lead));
+  const heading = h("div", {}, view.kicker, h("h1", { tabindex: -1 }, view.heading ?? view.title), view.lead && h("p", { class: "muted" }, view.lead));
   document.title = `${view.title} · ${project.name} · Arachne`;
   replaceView(app, [
     sidebar(project, ["dependencies", "timeline"].includes(name) ? "roadmap" : name, {
@@ -146,6 +156,8 @@ addEventListener("hashchange", () => {
     const panel = document.querySelector("#task-panel-title");
     panel?.scrollIntoView({ block: "start" });
     (document.querySelector("#roadmap-new") ?? (selected === "new" ? document.querySelector("#task-title") : panel))?.focus({ preventScroll: true });
+  } else if (name === "library" && selected) {
+    document.getElementById(selected)?.focus();
   } else if (name !== before) {
     scrollTo(0, 0);
     document.querySelector("h1").focus({ preventScroll: true });
@@ -156,14 +168,14 @@ addEventListener("focus", refresh);
 app.replaceChildren(h("main", { class: "sheet" }, loadingState()));
 try {
   const query = new URLSearchParams({ project: id ?? "" });
-  const [{ project }, { runners }, { items }, { plan }] = await Promise.all([
+  const [{ project, brainstorm, sketch }, { runners }, { items, proposals }, { plan }] = await Promise.all([
     coordinatorRequest(`/api/projects?${query}`), coordinatorRequest("/api/runners"),
     coordinatorRequest("/api/library"), coordinatorRequest(`/api/plan?${query}`),
   ]);
   const found = runners.filter(({ available }) => available).map(runner => runner.id);
   const usual = found.find(name => name !== "scripted") ?? found[0] ?? "";
   const runner = found.includes(saved("runner")) ? saved("runner") : usual;
-  Object.assign(context, { project, runners, library: items, plan, runner });
+  Object.assign(context, { project, brainstorm, sketch, runners, library: items, proposals, plan, runner });
   await load();
   watch();
 } catch (error) {

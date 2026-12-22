@@ -146,9 +146,8 @@ function shown(task, { search = "", tag = "", waiting }) {
 function noTasks(context, view) {
   const { spec, project } = context;
   if (!context.board) {
-    const query = new URLSearchParams({ project: project.id });
     return emptyState("No tasks yet", spec.latest ? "Approve your spec draft to make tasks." : "Approve a spec to make tasks.",
-      h("a", { class: "primary", href: `/prototype/plan.html?${query}#spec-title` }, spec.latest ? "Review the draft" : "Write the first spec"),
+      h("a", { class: "primary", href: "#specs" }, spec.latest ? "Review the draft" : "Write the first spec"),
       project.repository && h("a", { class: "button", href: "#plan" }, "See the existing plan"));
   }
   return emptyState("No tasks yet", `Revision ${context.board.spec.number} is approved. Add the first task${context.plan ? ", or bring one in from the existing plan" : ""}.`,

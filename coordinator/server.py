@@ -49,7 +49,7 @@ from coordinator.ui_spec import STARTERS, described_themes
 
 ROOT = Path(__file__).resolve().parents[1]
 # The only folders a browser can read. Each URL matches its path in the repository.
-PAGES = (ROOT / "web", ROOT / "prototype")
+PAGES = (ROOT / "web",)
 SPEC_ROUTE = "/api/spec"
 BOARD_ROUTE = "/api/tasks"
 ENHANCE_ROUTE = "/api/task-enhancements"
