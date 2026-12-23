@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import time
 import unittest
@@ -7,13 +8,21 @@ from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
+from unittest.mock import patch
 from uuid import uuid4
 
 from coordinator.attempts import ROUTED, Attempts, find_checkout
-from coordinator.routing import NoRoute, select, validate
-from coordinator.runners import RunnerInfo, ScriptedRunner
+from coordinator.routing import NoRoute, installed_models, select, validate
+from coordinator.runners import CodexRunner, RunnerInfo, ScriptedRunner
 from coordinator.server import create_server
-from coordinator.store import MIGRATIONS, BoardTask, Project, StaleRevision, Store
+from coordinator.store import (
+    MIGRATIONS,
+    BoardTask,
+    Project,
+    RunLimits,
+    StaleRevision,
+    Store,
+)
 from tests.test_pause_and_moves import git
 
 PROJECT = str(uuid4())
@@ -202,6 +211,30 @@ class SelectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "context size"):
             validate({"models": [{**MODELS[0], "context": "lots"}]}, RUNNERS)
 
+    def test_cline_cannot_be_routed_to_a_model_it_cannot_select(self):
+        runners = {**RUNNERS, "cline": Recording("Cline")}
+        for model in ("big", "coder"):
+            with (
+                self.subTest(model=model),
+                self.assertRaisesRegex(ValueError, "cline can't run"),
+            ):
+                config({"implementation": [route("cline", model)]}, runners=runners)
+
+    def test_cloud_stubs_are_not_eligible_as_local_models(self):
+        with patch("coordinator.routing.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value.read.return_value = json.dumps(
+                {
+                    "models": [
+                        {"name": "local:latest"},
+                        {"name": "aliased", "remote_host": "https://ollama.com"},
+                        {"name": "remote", "remote_model": "cloud-model"},
+                        {"name": "example:cloud"},
+                        {"name": "example-cloud:latest"},
+                    ]
+                }
+            )
+            self.assertEqual(installed_models(), {"local:latest", "local"})
+
 
 class StoreTests(unittest.TestCase):
     def test_routes_are_saved_as_revisions_and_a_stale_save_is_refused(self):
@@ -307,6 +340,128 @@ class RoutedAttemptTests(unittest.TestCase):
         self.attempts.start(PROJECT, 1, "first", "scripted")
         attempt = self.finished()
         self.assertEqual((attempt.model, attempt.route), ("", ""))
+
+    def test_manual_runner_cannot_bypass_local_only_policy(self):
+        self.store.save_routing(
+            0,
+            config(
+                {"implementation": [route("codex", "big")]},
+                {PROJECT: {"local_only": True}},
+                self.runners,
+            ),
+        )
+        self.attempts.start(PROJECT, 1, "first", "codex")
+        self.assertEqual(self.task().state, "Waiting")
+        self.assertEqual(self.codex.requests, [])
+
+    def test_waiting_route_preserves_the_builder_note_and_retry(self):
+        settings = config(
+            {"implementation": [route("codex", "coder")]},
+            {PROJECT: {"local_only": True}},
+            self.runners,
+        )
+        self.store.save_routing(0, settings)
+        self.attempts.start(
+            PROJECT,
+            1,
+            "first",
+            ROUTED,
+            retry=1,
+            changes="Fix the heading",
+            guidance="Keep the title",
+        )
+        self.attempts.retry_waiting()
+        self.installed = {"qwen-coder:7b"}
+        self.attempts.retry_waiting()
+        attempt = self.finished()
+        self.assertEqual((attempt.changes, attempt.retry), ("Fix the heading", 1))
+        self.assertIn("Fix the heading", self.codex.requests[-1].brief)
+        self.assertIn("Keep the title", self.codex.requests[-1].brief)
+
+
+class LiveRoutingTests(unittest.TestCase):
+    def run_route(self, model, host):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            repository = root / "app"
+            repository.mkdir()
+            git(repository, "init")
+            git(repository, "commit", "--allow-empty", "-m", "Start")
+            project = str(uuid4())
+            store = Store(root / "pilot.sqlite3")
+            store.save_spec(
+                Project(project, "Routing check"), None, "Open.", "It opens.", ()
+            )
+            store.approve_spec(project, 1, "Agreed")
+            task = BoardTask(
+                "first",
+                "Reply with verified-route and finish. Do not use tools or edit files.",
+                (),
+                (),
+                False,
+            )
+            store.save_board_task(project, 1, task, create=True)
+            store.save_checkout(project, find_checkout(str(repository)))
+            store.save_run_limits(project, RunLimits(minutes=5, quiet_minutes=4))
+            runner = CodexRunner((os.environ["ARACHNE_LIVE_CODEX"],))
+            runners = {"codex": runner}
+            settings = validate(
+                {
+                    "models": [
+                        {
+                            "key": "live",
+                            "model": model,
+                            "host": host,
+                            "tools": True,
+                            "context": 64_000,
+                        }
+                    ],
+                    "routes": {"implementation": [route("codex", "live")]},
+                    "projects": {project: {"local_only": host == "local"}},
+                },
+                runners,
+            )
+            store.save_routing(0, settings)
+            attempts = Attempts(store, runners)
+            try:
+                attempts.start(project, 1, "first", ROUTED)
+                deadline = time.monotonic() + 320
+                while time.monotonic() < deadline:
+                    attempt = store.board_tasks(project, 1)[0].attempts[0]
+                    if attempt.status not in ("queued", "running"):
+                        break
+                    time.sleep(0.5)
+                self.assertEqual(attempt.status, "succeeded", str(attempt))
+                self.assertEqual(
+                    (
+                        attempt.runner_id,
+                        attempt.model,
+                        attempt.host,
+                        attempt.route_revision,
+                    ),
+                    ("codex", model, host, 1),
+                )
+                self.assertTrue(attempt.session_id)
+                self.assertGreater(attempt.input_tokens or 0, 0)
+                self.assertGreater(attempt.output_tokens or 0, 0)
+            finally:
+                attempts.close()
+
+    @unittest.skipUnless(
+        os.environ.get("ARACHNE_LIVE_CODEX")
+        and os.environ.get("ARACHNE_LIVE_LOCAL_MODEL"),
+        "Set ARACHNE_LIVE_CODEX and ARACHNE_LIVE_LOCAL_MODEL",
+    )
+    def test_local_route(self):
+        self.run_route(os.environ["ARACHNE_LIVE_LOCAL_MODEL"], "local")
+
+    @unittest.skipUnless(
+        os.environ.get("ARACHNE_LIVE_CODEX")
+        and os.environ.get("ARACHNE_LIVE_HOSTED_MODEL"),
+        "Set ARACHNE_LIVE_CODEX and ARACHNE_LIVE_HOSTED_MODEL",
+    )
+    def test_hosted_route(self):
+        self.run_route(os.environ["ARACHNE_LIVE_HOSTED_MODEL"], "hosted")
 
 
 class RoutesApiTests(unittest.TestCase):

@@ -169,9 +169,17 @@ class Attempts:
             raise ValueError("Set the project's local checkout first.")
         repository = Path(find_checkout(checkout))
         continues = self._continuing(project, revision, task_id)
+        route_revision, config = self.store.routing()
+        local_only = (
+            config.get("projects", {}).get(project, {}).get("local_only", False)
+        )
+        if local_only:
+            runner_id = ROUTED
         choice, selection = runner_id, None
         if runner_id == ROUTED:
-            selection = self._route(project, task_id)
+            selection = self._route(
+                project, task_id, route_revision, config, retry, changes, guidance
+            )
             if selection is None:
                 return
             runner_id = selection.runner
@@ -242,7 +250,12 @@ class Attempts:
             brief += f"\n\n{changes_text(self.store, project, task, changes)}"
         told = f"The builder's guidance:\n{guidance}\n\n" if guidance else ""
         if continues:
-            same = continues.runner_id == runner_id and info.resume
+            same = (
+                continues.runner_id == runner_id
+                and info.resume
+                and continues.model == attempt.model
+                and continues.host == attempt.host
+            )
             paused = continues.status == "paused"
             if same and continues.session_id and (continues.decision or paused):
                 resume = continues.session_id
@@ -270,9 +283,17 @@ class Attempts:
         self.live[thread] = None
         thread.start()
 
-    def _route(self, project: str, task_id: str) -> Selection | None:
+    def _route(
+        self,
+        project: str,
+        task_id: str,
+        revision: int,
+        config: dict,
+        retry: int,
+        changes: str,
+        guidance: str,
+    ) -> Selection | None:
         """Pick a route for the task, or hold a local-only task until one can run."""
-        revision, config = self.store.routing()
         try:
             return select(
                 config,
@@ -286,17 +307,27 @@ class Attempts:
             policy = config.get("projects", {}).get(project, {})
             if not policy.get("local_only"):
                 raise
-            self.store.wait_for_route(project, task_id, str(error))
+            self.store.wait_for_route(
+                project, task_id, str(error), retry, changes, guidance
+            )
             return None
 
     def retry_waiting(self) -> None:
         """Start tasks that waited for a route, now that one may be able to run."""
-        for project, task in self.store.route_waits():
+        for project, task, retry, changes, guidance in self.store.route_waits():
             approved = self.store.get_spec(project).approved
             try:
                 if approved is None:
                     raise ValueError("No approved spec.")
-                self.start(project, approved.number, task, ROUTED)
+                self.start(
+                    project,
+                    approved.number,
+                    task,
+                    ROUTED,
+                    retry=retry,
+                    changes=changes,
+                    guidance=guidance,
+                )
             except (OSError, ValueError):
                 # The task can't start for another reason, so it stops waiting and
                 # the board shows it as it is.

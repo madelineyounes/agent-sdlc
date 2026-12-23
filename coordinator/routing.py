@@ -41,6 +41,7 @@ RUNNER_HOSTS = {
     "scripted": ("local", "hosted"),
     "claude": ("hosted",),
     "codex": ("local", "hosted"),
+    "cline": (),
 }
 HOSTS = ("local", "hosted")
 KEY = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
@@ -204,8 +205,18 @@ def installed_models() -> set[str] | None:
         return None
     names = set()
     for model in data.get("models", []) if isinstance(data, dict) else []:
-        name = model.get("name", "") if isinstance(model, dict) else ""
-        if isinstance(name, str) and name:
+        if (
+            not isinstance(model, dict)
+            or model.get("remote_model")
+            or model.get("remote_host")
+        ):
+            continue
+        name = model.get("name", "")
+        if (
+            isinstance(name, str)
+            and name
+            and not name.removesuffix(":latest").endswith((":cloud", "-cloud"))
+        ):
             names.add(name)
             names.add(name.removesuffix(":latest"))
     return names

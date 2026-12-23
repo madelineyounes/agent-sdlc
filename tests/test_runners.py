@@ -170,6 +170,25 @@ class RunnerTests(unittest.TestCase):
                 )
                 assert_lifecycle(self, events, self.request.attempt)
 
+    def test_codex_local_route_pins_ollama_and_its_endpoint(self):
+        request = replace(self.request, model="qwen3.5:9b", local=True)
+        with (
+            patch.dict(
+                "os.environ", {"AGENT_SDLC_OLLAMA_URL": "http://127.0.0.1:12345"}
+            ),
+            patch("coordinator.runners._launch") as launch,
+        ):
+            self.codex.start(request)
+        args, _, _ = launch.call_args.args
+        self.assertEqual(
+            args[-6:],
+            ["--oss", "--local-provider", "ollama", "--model", "qwen3.5:9b", "-"],
+        )
+        self.assertEqual(
+            launch.call_args.kwargs["overrides"],
+            {"CODEX_OSS_BASE_URL": "http://127.0.0.1:12345/v1"},
+        )
+
     def test_a_runner_sees_its_own_login_but_no_coordinator_credentials(self):
         names = ("OPENAI_API_KEY", "AGENT_SDLC_GITHUB_TOKEN", "UNLISTED_TOKEN")
         coordinator = dict.fromkeys((*names, "CODEX_API_KEY"), "test-placeholder")
