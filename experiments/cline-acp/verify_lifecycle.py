@@ -169,7 +169,7 @@ class ProbeSession:
         while True:
             with self.client.ready:
                 ready = self.client.ready.wait_for(
-                    lambda: self.number in self.client.replies
+                    lambda cursor=cursor: self.number in self.client.replies
                     or len(self.client.updates) > cursor,
                     max(0, deadline - time.monotonic()),
                 )
