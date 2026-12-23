@@ -37,7 +37,7 @@ pip-audit --strict -r requirements-ci.txt
 
 ## When GitHub has no Mac available
 
-GitHub cancels the macOS job when no Mac is free. `ci-required` then accepts a `macos-local` status on the same commit. A macOS job that ran and failed still blocks merging.
+CI uses the macOS 15 Intel hosted runner. GitHub cancels the macOS job when no Mac is free. `ci-required` then accepts a `macos-local` status on the same commit. A macOS job that ran and failed still blocks merging.
 
 On a Mac, run the Python checks above on the pushed commit with a clean working tree. If they all pass, record it:
 
