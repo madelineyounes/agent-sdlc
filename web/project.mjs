@@ -7,7 +7,7 @@ import { active } from "./format.mjs";
 import { healthView } from "./health.mjs";
 import { learnView } from "./learn.mjs";
 import { libraryView } from "./library.mjs";
-import { mergeView } from "./merge.mjs";
+import { mergeView, selectedCandidate } from "./merge.mjs";
 import { needsView } from "./needs.mjs";
 import { overviewView } from "./overview.mjs";
 import { planView } from "./plan.mjs";
@@ -34,7 +34,7 @@ let timer;
 let shown = "";
 
 const context = {
-  local: {}, runners: [], library: [], proposals: [], board: null, plan: null, needs: [], build: null, routes: null,
+  local: {}, runners: [], library: [], proposals: [], board: null, plan: null, needs: [], build: null, routes: null, reviewMap: null,
   brainstorm: null, sketch: null,
   request: (url, body) => coordinatorRequest(url, { project: id, revision: context.board?.spec.number, ...body }),
   query: (url, values) => coordinatorRequest(`${url}?${new URLSearchParams({ project: id, revision: context.board.spec.number, ...values })}`),
@@ -129,6 +129,11 @@ async function load() {
     context.needs = context.board.needs;
     // Reading worktrees costs more than the board, so only Build asks for it.
     context.build = route()[0] === "build" ? await coordinatorRequest(`/api/build?${query}`) : null;
+    const selected = route()[0] === "merge" && selectedCandidate(context.board, route());
+    if (selected) {
+      const commit = context.board.reviews[selected.id].commit;
+      context.reviewMap = { commit, ...await context.query("/api/reviews", { task: selected.id, commit, impact: 1 }) };
+    } else context.reviewMap = null;
     // Settings and Agent health also ask the local model servers what they have, so only they load the routes.
     if (["settings", "health"].includes(route()[0])) context.routes = await coordinatorRequest("/api/routes");
   } else {
@@ -136,7 +141,7 @@ async function load() {
     context.board = null;
     context.needs = projects.find(project => project.id === id)?.needs ?? [];
   }
-  const now = JSON.stringify([context.spec, context.board, context.needs, context.build, context.routes]);
+  const now = JSON.stringify([context.spec, context.board, context.needs, context.build, context.routes, context.reviewMap]);
   if (now !== shown || !context.route) {
     shown = now;
     paint();
@@ -174,7 +179,7 @@ addEventListener("hashchange", () => {
   failure.textContent = "";
   const [before, part] = context.route ?? [];
   paint();
-  if (["build", "settings", "health"].includes(context.route[0]) && before !== context.route[0]) refresh();
+  if ((["build", "settings", "health"].includes(context.route[0]) && before !== context.route[0]) || context.route[0] === "merge") refresh();
   const [name, selected] = context.route;
   // Move to what was opened, so a keyboard or screen reader starts there.
   if (name === "roadmap" && selected && selected !== part) {

@@ -13,7 +13,7 @@ function status(attempt, review) {
   if (review?.attempt === attempt.id) {
     if (review.busy) return ["Checks running", "run"];
     if (mergeable(review)) return ["Checks passed", "pass"];
-    if (review.checks.some(check => check.status === "failed")) return ["Check failed", "fail"];
+    if (review.checks.some(check => check.required !== false && check.status === "failed")) return ["Check failed", "fail"];
     return ["Waiting for checks", ""];
   }
   return [{ candidate: "Finished", "no changes": "No changes", held: "Paused · needs you", error: "Not committed" }[attempt.result?.outcome] ?? "Finished",
