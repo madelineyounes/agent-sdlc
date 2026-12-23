@@ -60,6 +60,20 @@ class FrameRulesTests(unittest.TestCase):
             with self.subTest(words), self.assertRaisesRegex(ValueError, words):
                 clean_theme({**THEME, **change})
 
+    def test_flow_order_and_canvas_positions_are_preserved(self):
+        known = {"AC-1": "Scan", "AC-2": "List"}
+        scan = {**SCAN, "flow": "Add an item", "x": 24, "y": 48}
+        listing = {**LIST, "flow": "Add an item"}
+        self.assertEqual(clean_frames([scan, listing], known), (scan, listing))
+        self.assertEqual(
+            changed_criteria([scan, listing], [listing, scan], None, None),
+            {"AC-1", "AC-2"},
+        )
+        with self.assertRaises(ValueError):
+            clean_frames([{**scan, "x": -1}], known)
+        with self.assertRaises(ValueError):
+            clean_frames([{**scan, "y": True}], known)
+
     def test_changes_are_traced_to_the_criteria_they_touch(self):
         moved = {**LIST, "lines": "# Pantry"}
         self.assertEqual(
@@ -69,6 +83,9 @@ class FrameRulesTests(unittest.TestCase):
         both = changed_criteria([SCAN, LIST], [SCAN, LIST], None, THEME)
         self.assertEqual(both, {"AC-1", "AC-2"})
         self.assertEqual(changed_criteria([SCAN], [SCAN], THEME, THEME), set())
+        self.assertEqual(
+            changed_criteria([SCAN], [{**SCAN, "x": 24, "y": 48}], None, None), set()
+        )
 
     def test_descriptions_pick_looks_from_their_words(self):
         themes, note = described_themes("Warm and playful, like a fridge magnet")
@@ -164,6 +181,21 @@ class FrameApiTests(unittest.TestCase):
         status, themes = call("GET", f"/api/ui?project={PROJECT.id}&description=calm")
         self.assertEqual((status, themes["described"][0]["name"]), (200, "Calm"))
         self.assertEqual(len(themes["starters"]), len(STARTERS))
+        item = {
+            "kind": "theme",
+            "title": THEME["name"],
+            "url": "",
+            "detail": json.dumps(THEME),
+        }
+        self.assertEqual(
+            call("POST", "/api/library", {"action": "add", "item": item})[0], 200
+        )
+        status, themes = call("GET", f"/api/ui?project={PROJECT.id}")
+        self.assertEqual((status, themes["library"]), (200, [THEME]))
+        bad_theme = {**item, "detail": '{"name":"Invalid"}'}
+        self.assertEqual(
+            call("POST", "/api/library", {"action": "add", "item": bad_theme})[0], 400
+        )
         edit = {"project": PROJECT.id, "revision": 1, "frames": [SCAN], "theme": THEME}
         self.assertEqual(
             call("POST", "/api/ui", {**edit, "action": "affects"}), (200, {"tasks": []})
