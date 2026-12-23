@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 from dataclasses import asdict
+from datetime import date
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -648,6 +649,10 @@ def create_server(
                     "local_only": bool(policy.get("local_only")),
                 },
                 "reviews": found,
+                "github_synced_at": max(
+                    store.github_synced_at(project),
+                    (store.github_plan(project) or {}).get("read_at", ""),
+                ),
                 "needs": needs_you(spec, tasks, found),
                 "checkout": store.checkout(project),
                 "limits": asdict(store.run_limits(project)),
@@ -966,9 +971,26 @@ def create_server(
             create = body["create"]
             if not isinstance(create, bool):
                 raise TypeError("Send the create state as a boolean.")
+            project = _project_id(body["project"])
+            revision = _revision(body["revision"])
+            if not create and "milestone" not in body:
+                existing = next(
+                    (
+                        task
+                        for task in store.board_tasks(project, revision)
+                        if task.id == body["id"]
+                    ),
+                    None,
+                )
+                if existing:
+                    body = {
+                        **body,
+                        "milestone": existing.milestone,
+                        "milestone_due": existing.milestone_due,
+                    }
             return store.save_board_task(
-                _project_id(body["project"]),
-                _revision(body["revision"]),
+                project,
+                revision,
                 self._board_task(body),
                 create=create,
             )
@@ -986,7 +1008,9 @@ def create_server(
                 if url:
                     links.append(github_link(url, kind))
             snapshots = tuple(sync_github_link(link) for link in links)
-            return store.save_github_links(project_id, revision, task_id, snapshots)
+            return store.save_github_links(
+                project_id, revision, task_id, snapshots, synced=True
+            )
 
         def _publication(self, body: dict) -> tuple[BoardTask, ...]:
             project = _project_id(body["project"])
@@ -1045,6 +1069,10 @@ def create_server(
             for value in tags:
                 tag = _text(value, limit=40)
                 known_tags.setdefault(tag.lower(), tag)
+            milestone = _text(body.get("milestone", ""), limit=120, required=False)
+            due = _text(body.get("milestone_due", ""), limit=10, required=False)
+            if due and (not milestone or date.fromisoformat(due).isoformat() != due):
+                raise ValueError("Choose a milestone and a target date.")
             return BoardTask(
                 _project_id(body["id"]),
                 _text(body["title"], limit=120),
@@ -1056,6 +1084,8 @@ def create_server(
                     dict.fromkeys(_text(item, limit=20) for item in criteria)
                 ),
                 checks=_checks(body["checks"]),
+                milestone=milestone,
+                milestone_due=due,
             )
 
         @staticmethod
