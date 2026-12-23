@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import signal
 import subprocess  # nosec B404: Runs the Cline executable the caller names.
 import sys
@@ -32,13 +31,15 @@ class ScriptedModel(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         models.add(body["model"])
         messages = body["messages"]
-        turns = [
-            (index, re.search(r"RUN<<(.*?)>>", json.dumps(message["content"])))
-            for index, message in enumerate(messages)
-            if message["role"] == "user"
-        ]
-        index, found = [turn for turn in turns if turn[1]][-1]
-        command = json.loads(f'"{found[1]}"')
+        turns = []
+        for index, message in enumerate(messages):
+            if message["role"] == "user":
+                _, start, rest = json.dumps(message["content"]).partition("RUN<<")
+                command, end, _ = rest.partition(">>")
+                if start and end:
+                    turns.append((index, command))
+        index, found = turns[-1]
+        command = json.loads(f'"{found}"')
         ran = any(message["role"] == "tool" for message in messages[index:])
         tools = {tool["function"]["name"] for tool in body.get("tools", [])}
         if not ran:
