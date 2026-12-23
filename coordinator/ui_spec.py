@@ -45,7 +45,17 @@ def clean_frames(raw, criteria: dict[str, str]) -> tuple[dict, ...]:
                 )
         lines = _short(item.get("lines", ""), "frame lines", 4_000, required=False)
         ordered = sorted(set(links), key=lambda link: int(link[3:]))
-        frames.append({"id": key, "name": name, "criteria": ordered, "lines": lines})
+        frame = {"id": key, "name": name, "criteria": ordered, "lines": lines}
+        flow = _short(item.get("flow", ""), "flow name", 80, required=False)
+        if flow:
+            frame["flow"] = flow
+        if "x" in item or "y" in item:
+            for axis in ("x", "y"):
+                coordinate = item.get(axis)
+                if type(coordinate) is not int or not 0 <= coordinate <= 6000:
+                    raise ValueError("Keep frame coordinates from 0 to 6000.")
+                frame[axis] = coordinate
+        frames.append(frame)
     return tuple(frames)
 
 
@@ -82,9 +92,17 @@ def changed_criteria(old_frames, new_frames, old_theme, new_theme) -> set[str]:
 
     def linked(frames) -> dict[str, list[str]]:
         result: dict[str, list[str]] = {}
+        positions: dict[str, int] = {}
         for frame in frames:
+            content = {
+                key: value for key, value in frame.items() if key not in ("x", "y")
+            }
+            flow = frame.get("flow", "")
+            if flow:
+                positions[flow] = positions.get(flow, 0) + 1
+                content["step"] = positions[flow]
             for link in frame["criteria"]:
-                result.setdefault(link, []).append(json.dumps(frame, sort_keys=True))
+                result.setdefault(link, []).append(json.dumps(content, sort_keys=True))
         return {link: sorted(texts) for link, texts in result.items()}
 
     before, after = linked(old_frames), linked(new_frames)
@@ -99,11 +117,16 @@ def changed_criteria(old_frames, new_frames, old_theme, new_theme) -> set[str]:
 def frames_brief(frames, theme, criteria: tuple[str, ...]) -> list[str]:
     """Describe the frames for these criteria, and the theme, to an agent."""
     rows = []
+    positions: dict[str, int] = {}
     for frame in frames:
+        flow = frame.get("flow", "")
+        if flow:
+            positions[flow] = positions.get(flow, 0) + 1
         if set(frame["criteria"]) & set(criteria):
             links = ", ".join(frame["criteria"])
             body = frame["lines"] or "(No layout yet. Only the screen's name is set.)"
-            rows.append(f"Screen: {frame['name']} ({links})\n{body}")
+            step = f"Flow: {flow}, step {positions[flow]}\n" if flow else ""
+            rows.append(f"{step}Screen: {frame['name']} ({links})\n{body}")
     if rows and theme:
         colours = ", ".join(f"{colour} {theme[colour]}" for colour in COLOURS)
         rows.append(

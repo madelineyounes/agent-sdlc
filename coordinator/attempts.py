@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
-from threading import Thread, current_thread
+from threading import Event, Thread, current_thread
 from uuid import uuid4
 
 from coordinator.candidates import collect, publish
+from coordinator.routing import NoRoute, Selection, installed_models, select
 from coordinator.runners import (
     QUESTION_FILE,
     Limits,
@@ -27,6 +29,9 @@ from coordinator.store import (
 from coordinator.ui_spec import frames_brief
 from coordinator.verification import integration_commit
 from coordinator.worktrees import allocate_worktree, contains, git
+
+# The runner choice that asks the routes to pick a runner and model.
+ROUTED = "route"
 
 
 def allowed_checkout(value: str, root: Path) -> str:
@@ -132,10 +137,17 @@ def task_brief(task: BoardTask, spec: SpecRevision) -> str:
 class Attempts:
     """Start attempts in background threads and save everything they report."""
 
-    def __init__(self, store: Store, runners: dict[str, Runner]):
+    def __init__(
+        self,
+        store: Store,
+        runners: dict[str, Runner],
+        local_models: Callable[[str, str], set[str] | None] = installed_models,
+    ):
         self.store = store
         self.runners = runners
+        self.local_models = local_models
         self.closing = False
+        self.stopped = Event()
         self.live: dict[Thread, Session | None] = {}
         # Running sessions by attempt, so the builder can pause or guide one.
         self.sessions: dict[str, tuple[Thread, Session]] = {}
@@ -152,13 +164,39 @@ class Attempts:
         changes: str = "",
         guidance: str = "",
     ) -> None:
-        runner = self.runners.get(runner_id)
-        if runner is None:
-            raise ValueError("Choose a listed runner.")
         checkout = self.store.checkout(project)
         if not checkout:
             raise ValueError("Set the project's local checkout first.")
         repository = Path(find_checkout(checkout))
+        continues = self._continuing(project, revision, task_id)
+        route_revision, config = self.store.routing()
+        local_only = (
+            config.get("projects", {}).get(project, {}).get("local_only", False)
+        )
+        if local_only:
+            runner_id = ROUTED
+        choice, selection = runner_id, None
+        if runner_id == ROUTED:
+            selection = self._route(
+                project, task_id, route_revision, config, retry, changes, guidance
+            )
+            if selection is None:
+                return
+            runner_id = selection.runner
+        elif continues and continues.runner_id == runner_id and continues.model:
+            # Carrying on keeps the model the route chose for the earlier attempt.
+            selection = Selection(
+                runner_id,
+                continues.model,
+                continues.host,
+                continues.route,
+                continues.route_revision or 0,
+                provider=continues.provider,
+                address=continues.address,
+            )
+        runner = self.runners.get(runner_id)
+        if runner is None:
+            raise ValueError("Choose a listed runner.")
         info = runner.describe()
         if not info.available:
             raise ValueError(info.detail)
@@ -170,7 +208,6 @@ class Attempts:
             )
         key = uuid4()
         root = repository.parent / f"{repository.name}-attempts"
-        continues = self._continuing(project, revision, task_id)
         if continues:
             worktree, starting = Path(continues.worktree), continues.starting_commit
             changes = changes or continues.changes
@@ -192,6 +229,13 @@ class Attempts:
             runner_id=runner_id,
             continues=continues.id if continues else "",
             changes=changes,
+            model=selection.model if selection else "",
+            host=selection.host if selection else "",
+            route=selection.label if selection else "",
+            route_revision=selection.revision if selection else None,
+            fallback=selection.fallback if selection else "",
+            provider=selection.provider if selection else "",
+            address=selection.address if selection else "",
         )
         # Saved before anything launches, so a crash from here on can be found.
         task, spec = self.store.create_attempt(project, revision, attempt, os.getpid())
@@ -210,7 +254,12 @@ class Attempts:
             brief += f"\n\n{changes_text(self.store, project, task, changes)}"
         told = f"The builder's guidance:\n{guidance}\n\n" if guidance else ""
         if continues:
-            same = continues.runner_id == runner_id and info.resume
+            same = (
+                continues.runner_id == runner_id
+                and info.resume
+                and continues.model == attempt.model
+                and continues.host == attempt.host
+            )
             paused = continues.status == "paused"
             if same and continues.session_id and (continues.decision or paused):
                 resume = continues.session_id
@@ -230,11 +279,75 @@ class Attempts:
             worktree,
             brief,
             Limits(limits.minutes, limits.quiet_minutes, limits.dollars),
+            selection.model if selection else "",
+            bool(selection and selection.host == "local"),
+            selection.provider if selection else "",
+            selection.address if selection else "",
         )
-        args = (project, task_id, runner_id, request, retry, resume, changes)
+        args = (project, task_id, runner_id, request, retry, resume, changes, choice)
         thread = Thread(target=self._run, args=args, daemon=True)
         self.live[thread] = None
         thread.start()
+
+    def _route(
+        self,
+        project: str,
+        task_id: str,
+        revision: int,
+        config: dict,
+        retry: int,
+        changes: str,
+        guidance: str,
+    ) -> Selection | None:
+        """Pick a route for the task, or hold a local-only task until one can run."""
+        try:
+            return select(
+                config,
+                revision,
+                project,
+                "implementation",
+                self.runners,
+                self.local_models,
+            )
+        except NoRoute as error:
+            policy = config.get("projects", {}).get(project, {})
+            if not policy.get("local_only"):
+                raise
+            self.store.wait_for_route(
+                project, task_id, str(error), retry, changes, guidance
+            )
+            return None
+
+    def retry_waiting(self) -> None:
+        """Start tasks that waited for a route, now that one may be able to run."""
+        for project, task, retry, changes, guidance in self.store.route_waits():
+            approved = self.store.get_spec(project).approved
+            try:
+                if approved is None:
+                    raise ValueError("No approved spec.")
+                self.start(
+                    project,
+                    approved.number,
+                    task,
+                    ROUTED,
+                    retry=retry,
+                    changes=changes,
+                    guidance=guidance,
+                )
+            except (OSError, ValueError):
+                # The task can't start for another reason, so it stops waiting and
+                # the board shows it as it is.
+                self.store.end_route_wait(project, task)
+
+    def watch(self, seconds: float = 30) -> None:
+        """Check waiting tasks now and then, so one starts once Ollama is up."""
+
+        def loop() -> None:
+            while not self.stopped.wait(seconds):
+                with suppress(Exception):
+                    self.retry_waiting()
+
+        Thread(target=loop, daemon=True).start()
 
     def request_changes(
         self, project: str, revision: int, key: str, runner_id: str, changes: str
@@ -385,6 +498,7 @@ class Attempts:
     def _retry(
         self, project: str, task: str, runner: str, retry: int, changes: str
     ) -> None:
+        # A routed attempt is retried through the routes, so it can fall back.
         """Try a failed task again, up to the limit the builder set."""
         approved = self.store.get_spec(project).approved
         if self.closing or approved is None:
@@ -409,6 +523,7 @@ class Attempts:
         retry: int,
         resume: str | None,
         changes: str,
+        choice: str = "",
     ) -> None:
         thread = current_thread()
 
@@ -440,7 +555,7 @@ class Attempts:
         self.sessions.pop(request.attempt, None)
         try:
             if failed:
-                self._retry(project, task_id, runner_id, retry, changes)
+                self._retry(project, task_id, choice or runner_id, retry, changes)
         finally:
             del self.live[thread]
 
@@ -452,6 +567,7 @@ class Attempts:
     def close(self) -> None:
         """Stop every running session and wait for its last event to be saved."""
         self.closing = True
+        self.stopped.set()
         for thread, session in list(self.live.items()):
             if session is not None:
                 with suppress(OSError):

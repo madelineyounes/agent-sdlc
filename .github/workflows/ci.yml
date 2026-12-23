@@ -197,13 +197,13 @@ jobs:
           # Only documentation changed, so the Python jobs were not needed.
           if [[ "$CODE_CHANGED" == false && "$PYTHON_RESULT" == skipped ]]; then exit 0; fi
 
-          # A local pass counts only when GitHub never assigned a Mac (runner_id 0), not when the job ran and failed.
+          # A local pass counts only when GitHub never assigned a Mac (runner_id 0 or null and no steps), not when the job ran and failed.
           failed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest" \
-            --jq '.jobs[] | select((.name | startswith("Python (")) and .conclusion != "success") | "\(.name) \(.conclusion) \(.runner_id)"')
+            --jq '.jobs[] | select((.name | startswith("Python (")) and .conclusion != "success") | "\(.name) \(.conclusion) \(.runner_id // 0) \(.steps | length)"')
           local_mac=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/status" \
             --jq '.statuses[] | select(.context == "macos-local") | .state')
           printf 'Not passed: %s\nmacos-local: %s\n' "$failed" "${local_mac:-none}"
-          [[ "$failed" == "Python (macos-15) cancelled 0" && "$local_mac" == success ]]
+          [[ "$failed" == "Python (macos-15) cancelled 0 0" && "$local_mac" == success ]]
 
   codeql:
     name: CodeQL (Python and JavaScript)

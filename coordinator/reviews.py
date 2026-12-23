@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import shlex
 import subprocess  # nosec B404: Opens the prototype the builder asked for.
@@ -77,7 +78,7 @@ class Reviews:
         self.prototypes: dict[tuple[str, str], Prototype] = {}
         self.files: dict[tuple[str, str], tuple[str, ...]] = {}
 
-    def _candidate(
+    def candidate(
         self, project: str, revision: int, key: str, commit: str
     ) -> tuple[BoardTask, Attempt]:
         """Find the latest candidate, and refuse a commit the builder did not see."""
@@ -118,7 +119,7 @@ class Reviews:
 
     def check(self, project: str, revision: int, key: str, commit: str) -> None:
         """Run the approved commands on a candidate."""
-        task, attempt = self._candidate(project, revision, key, commit)
+        task, attempt = self.candidate(project, revision, key, commit)
         if not any(check.command and check.approved for check in task.checks):
             raise ValueError("Approve a check with a command first.")
         repository = self._repository(project)
@@ -131,7 +132,7 @@ class Reviews:
         self, project: str, revision: int, key: str, commit: str, launch: str
     ) -> None:
         """Combine a verified candidate with the other approved work."""
-        self._candidate(project, revision, key, commit)
+        self.candidate(project, revision, key, commit)
         # Say what blocks approval now, not after the combined checks have run.
         self.store.require_passing(project, key, commit)
         work = partial(integrate, self.store, project, key, commit, launch)
@@ -141,12 +142,12 @@ class Reviews:
         self, project: str, revision: int, key: str, commit: str, result: CheckResult
     ) -> None:
         """Save a person's review of a check that has no command."""
-        self._candidate(project, revision, key, commit)
+        self.candidate(project, revision, key, commit)
         self.store.save_check_result(project, key, commit, result)
 
     def diff(self, project: str, revision: int, key: str, commit: str) -> dict:
         """Return a candidate's changes since the task's work began."""
-        task, attempt = self._candidate(project, revision, key, commit)
+        task, attempt = self.candidate(project, revision, key, commit)
         starting = first_start(task, attempt)
         options = ("--no-color", "--no-ext-diff", "--no-textconv", "--end-of-options")
         text = git(self._repository(project), "diff", *options, starting, commit, "--")
@@ -156,7 +157,7 @@ class Reviews:
         self, project: str, revision: int, key: str, commit: str, launch: str
     ) -> None:
         """Run the builder's command in a fresh checkout of one commit."""
-        self._candidate(project, revision, key, commit)
+        self.candidate(project, revision, key, commit)
         command = _command(launch)
         self.stop(project, key)
         repository = self._repository(project)
@@ -243,6 +244,66 @@ class Reviews:
             self.files[(starting, commit)] = found
         return self.files[(starting, commit)]
 
+    def import_pomona(
+        self, project: str, revision: int, key: str, commit: str, report: dict
+    ) -> None:
+        self.candidate(project, revision, key, commit)
+        if (
+            not isinstance(report, dict)
+            or report.get("schema_version") != 1
+            or not isinstance(report.get("cases"), list)
+        ):
+            raise ValueError("Choose a Pomona version 1 report.")
+        cases = [
+            case
+            for case in report["cases"]
+            if isinstance(case, dict)
+            and case.get("id") == key
+            and isinstance(case.get("run"), dict)
+            and case["run"].get("commit") == commit
+        ]
+        if len(cases) != 1:
+            raise ValueError(
+                "The report must contain one case for this task and exact commit."
+            )
+        metrics = cases[0].get("metrics")
+        if not isinstance(metrics, dict) or not 1 <= len(metrics) <= 40:
+            raise ValueError("The report must contain metric results.")
+        scores = []
+        for name, result in metrics.items():
+            if (
+                not isinstance(name, str)
+                or not name
+                or len(name) > 120
+                or not isinstance(result, dict)
+            ):
+                raise ValueError("Invalid metric result.")
+            score = result.get("score")
+            if score is not None and (
+                type(score) not in (int, float)
+                or not -1e308 <= score <= 1e308
+                or not math.isfinite(score)
+            ):
+                raise ValueError("Metric scores must be finite numbers or unknown.")
+            status = result.get("status", "unknown")
+            if not isinstance(status, str) or len(status) > 40:
+                raise ValueError("Invalid metric status.")
+            scores.append({"name": name, "score": score, "status": status})
+        self.store.save_pomona_report(project, key, commit, {"metrics": scores})
+
+    def _check_rows(self, project: str, task: BoardTask, commit: str) -> list[dict]:
+        definitions = {(check.name, check.command): check for check in task.checks}
+        rows = []
+        for result in self.store.check_results(project, task.id, commit):
+            check = definitions.get((result.name, result.command))
+            row = asdict(replace(result, output=result.output[-SHOWN_OUTPUT:]))
+            if check:
+                row.update(
+                    kind=check.kind, criteria=check.criteria, required=check.required
+                )
+            rows.append(row)
+        return rows
+
     def describe(self, project: str, tasks: tuple[BoardTask, ...]) -> dict[str, dict]:
         """Describe each task's latest candidate with its evidence."""
         launches = self.store.launch_commands(project)
@@ -258,7 +319,6 @@ class Reviews:
                 failed, error = self.errors.get(key, ("", ""))
                 prototype = self.prototypes.get(key)
                 running = prototype.describe() if prototype else None
-            results = self.store.check_results(project, task.id, commit)
             starting = first_start(task, attempt)
             described[task.id] = {
                 "attempt": attempt.id,
@@ -269,10 +329,15 @@ class Reviews:
                 "launch": launches.get(task.id, usual),
                 "busy": kind,
                 "error": error if failed == commit else "",
-                "checks": [
-                    asdict(replace(result, output=result.output[-SHOWN_OUTPUT:]))
-                    for result in results
-                ],
+                "checks": self._check_rows(project, task, commit),
+                "pomona": self.store.pomona_report(project, task.id, commit),
+                "earlier_checks": {
+                    earlier.id: self._check_rows(project, task, earlier.result.commit)
+                    for earlier in task.attempts
+                    if earlier.id != attempt.id
+                    and earlier.result
+                    and earlier.result.commit
+                },
                 "changed_tests": self.store.test_changes(project, task.id, commit),
                 "prototype": running,
             }

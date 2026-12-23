@@ -1,17 +1,27 @@
 import { choice, facts, field, h, webLink } from "./dom.mjs";
-import { formatChecks, parseChecks, parseTags } from "./format.mjs";
+import { checkKinds, formatChecks, parseChecks, parseTags } from "./format.mjs";
 import { startButton } from "./roadmap.mjs";
 
 function draft(form, task, context) {
   const values = new FormData(form);
+  const criteria = values.getAll("criterion");
+  const checks = parseChecks(values.get("checks")).map(check => {
+    const index = (task?.checks ?? []).findIndex(saved => saved.name === check.name && saved.command === check.command);
+    if (index < 0) return check;
+    return { ...check,
+      kind: values.get(`check-kind-${index}`) || "",
+      required: values.has(`check-required-${index}`),
+      criteria: values.getAll(`check-criterion-${index}`).filter(key => criteria.includes(key)),
+    };
+  });
   return {
     id: task?.id ?? (context.local.newTask ??= crypto.randomUUID()),
     create: !task,
     title: values.get("title"),
     goal: values.get("goal"),
     tags: parseTags(values.get("tags")),
-    criteria: values.getAll("criterion"),
-    checks: parseChecks(values.get("checks")),
+    criteria,
+    checks,
     prerequisites: values.getAll("prerequisite"),
     done: values.has("done"),
   };
@@ -61,6 +71,14 @@ function editor(context, task) {
     Object.entries(board.criteria).map(([id, text]) => choice("checkbox", "criterion", id, `${id}: ${text}`, task?.criteria.includes(id)))),
   field("Required checks", h("textarea", { name: "checks", rows: 3 }, formatChecks(task?.checks ?? [])),
     "One per line, as Name: command. Enter only a name for a review by a person."),
+  task?.checks.length > 0 && h("details", { "data-key": key }, h("summary", {}, "Check kinds, criteria and gates"),
+    task.checks.map((check, index) => h("fieldset", {}, h("legend", {}, check.name),
+      field("Kind", h("select", { name: `check-kind-${index}` },
+        [["", "Default"], ...Object.entries(checkKinds)]
+          .map(([value, label]) => h("option", { value, selected: (check.kind || "") === value }, label)))),
+      choice("checkbox", `check-required-${index}`, "on", "Required for approval", check.required !== false),
+      Object.entries(board.criteria).filter(([key]) => task.criteria.includes(key)).map(([key, title]) => choice("checkbox", `check-criterion-${index}`, key, `${key}: ${title}`, check.criteria?.includes(key))))),
+    h("p", { class: "small muted" }, "Save a new check first. Then set its kind, linked criteria and approval requirement here.")),
   checks.length > 0 && field("Add a check from the Library", h("select", { "aria-label": "Add a check from the Library", onchange: event => {
     const item = checks.find(({ id }) => id === event.target.value);
     event.target.value = "";
@@ -142,7 +160,7 @@ export function issueForm({ act, project, plan }, task) {
 export function checkApproval({ act }, task) {
   if (!task.checks.some(({ approved }) => !approved)) return null;
   return h("div", { class: "note pink stack" }, h("p", {}, "These checks run on this computer as you. Approve them before they can run or count."),
-    h("ul", {}, task.checks.map(({ name, command }) => h("li", {}, name, ": ", command ? h("code", {}, command) : "reviewed by a person"))),
+    h("ul", {}, task.checks.map(({ name, command, required }) => h("li", {}, name, required === false ? " (optional): " : " (required): ", command ? h("code", {}, command) : "reviewed by a person"))),
     h("button", { class: "primary", type: "button", "aria-label": `Approve checks for ${task.title}`,
       onclick: () => act("/api/tasks", { action: "approve-checks", id: task.id, checks: task.checks }) }, "Approve checks"));
 }

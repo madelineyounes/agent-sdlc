@@ -50,7 +50,7 @@ test("sources are trimmed and unsafe or untitled ones are refused", () => {
 });
 
 test("browser projects are copied once and removed only when asked", async () => {
-  const sketch = { nodes: [], edges: [], undo: null };
+  const sketch = { nodes: [], edges: [], groups: [], undo: null };
   const storage = browserWith("first", { notes: "Idea", sketch });
   const sent = [];
   const save = async body => { sent.push(body); return { kept: ["sketch"] }; };

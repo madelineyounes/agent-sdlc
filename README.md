@@ -54,7 +54,7 @@ Skip `xcode-select --install` if Git already works. You can also install Python 
 | `--db <file>` | Database file to use. Default: `agent-sdlc.sqlite3`. |
 | `--checkouts <folder>` | Allow task runs in checkouts under this folder. Default: your home folder. |
 | `AGENT_SDLC_GITHUB_TOKEN` | GitHub token. **Read** access syncs issue and PR status on private repositories. **Issues write** lets you publish issues. **Pull requests write** lets you open draft PRs. **Administration write** lets you create repositories, and **Contents write** with **Workflows** lets you add CI checks to them. |
-| `OPENAI_API_KEY` and `AGENT_SDLC_LAYOUT_MODEL` | Turn on the optional AI layout in the sketch canvas. This sends canvas item text to OpenAI. |
+| `OPENAI_API_KEY` and `AGENT_SDLC_LAYOUT_MODEL` | Turn on **Group notes** and **Clean up wording** in Brainstorm. These send the board's item text to OpenAI. |
 
 ## How it works
 
@@ -68,11 +68,11 @@ Plan  →  Break into tasks  →  Run agents  →  Review and verify  →  Learn
 
 - **Projects.** Create a named project and, optionally, add a repository URL. Reopen it later from **Saved projects**. Everything is stored in the coordinator's database, so every browser on this computer sees the same projects.
 - **Overview.** See a project at a glance: tasks done, what waits on you, time and spend so far, what is ready to merge, and recent activity.
-- **Brainstorm.** Add notes, boxes, ellipses, and connectors to the board. Changes save as you go. **Tidy the layout** or **Ask AI to tidy** shows a preview before anything moves, and **Undo layout** goes back. Keep plain notes under **Your notes**, and choose **Add saved notes** to put each line on the board.
+- **Brainstorm.** Add sticky notes, shapes, text, arrows, pencil drawings, and Library cards to the board, and change their colors. Changes save as you go, and **Undo** goes back. **Tidy the layout** works on this computer. **Group notes** and **Clean up wording** send the item text to the OpenAI API, and need `OPENAI_API_KEY` and `AGENT_SDLC_LAYOUT_MODEL`. Each shows a preview before anything changes. **Make spec from notes** puts the chosen notes, or all of them, into the spec draft for you to reword and save. Keep a plain list under **Plain notes**, and choose **Add to the board** to make a note from each line.
 - **Research.** Save references grouped by topic, with the claim or decision each one supports, whether it came from you or an AI suggestion, and which spec revision uses it. **Keep** or **Dismiss** an AI suggestion.
 - **Library.** Keep reusable tools, patterns, prompts, and check commands, linked from the home page. Choose **Insert from Library** in Research or Brainstorm to add one to a project. Arachne also suggests Library entries from approved specs and passing checks, but saves one only when you choose **Save to Library**.
 - **Spec.** Save a spec draft. It copies the saved sources and links each cited claim to its source. Each acceptance criterion gets a number, such as `AC-3`. A draft marks the criteria it adds or rewords. To approve a revision, enter a rationale and choose **Approve revision**.
-- **UI specs.** Sketch each screen of the app as a frame, and link it to the criteria it meets. Write one line per element, such as `# Pantry`, `[Add an item]`, or `- Milk | 3 days`. Under **Theme**, make theme options from a photo, a description, another project's theme, or a starter theme. Before a frame or theme is saved, Arachne lists the tasks it changes. Each save makes a new spec draft. Once you approve it, an agent's brief includes the frames for its task's criteria, and the theme.
+- **UI specs.** Sketch each screen of the app as a frame, and link it to the criteria it meets. Name a flow to group its screens. Use **Earlier** and **Later** to set the step order, then drag a frame's **Move** button or press its arrow keys to arrange the canvas. Write one line per element, such as `# Pantry`, `[Add an item]`, or `- Milk | 3 days`. Save reusable layout lines as UI components in the Library and insert them in a frame. Under **Theme**, use a photo, a description, another project's theme, a starter theme, or a theme from your Library. Save a chosen theme to the Library to reuse it. Before a frame or theme is saved, Arachne lists the tasks it changes. Each save makes a new spec draft. Once you approve it, an agent's brief includes the frames, flow steps and theme for its task's criteria. Components remain editable layout lines and changes to Library items do not rewrite saved frames or themes.
 
 > **Tip:** Keep a criterion's number when you reword it, so its tasks stay linked. If your spec was approved before criteria had numbers, save and approve it again.
 
@@ -87,7 +87,7 @@ Projects saved in the browser by an older version are copied to the coordinator 
 
 After the spec is approved, open the **Task board**.
 
-- Give each task a goal, the acceptance criteria it meets, its prerequisites, and its required checks. A check is a command, or just a name when a person reviews it.
+- Give each task a goal, the acceptance criteria it meets, its prerequisites, and its checks. A check is a command, or just a name when a person reviews it. After saving it, open **Check kinds, criteria and gates** in the task editor to set its kind, link criteria, or make it optional.
 - Choose **Approve checks** on the card. Checks can't run or count until you do.
 - The board and dependency graph update together. The board also lists any criteria that no task covers.
 - Add tags, then use **Filter by tag** to narrow the board. The graph highlights matches and keeps their dependencies visible.
@@ -111,7 +111,12 @@ When you approve a later spec revision, its tasks carry forward with their statu
 2. Choose a runner:
    - **Scripted** makes no changes. Use it to try the flow.
    - **Claude Code** and **Codex** run as you, use your account, and edit files.
+   - **Routes** lets Arachne choose the runner and model from your routes. It appears once a route is set up, or when the project keeps its work on this computer.
 3. Select **Start** on a ready card, or drag it to **In progress**.
+
+**Routes.** In **Settings → Models**, add the models your runners can use: a short name, the model ID, whether it runs hosted or on this computer through Ollama or Unsloth, whether it supports tool calling, and its context size. A local model can also name its server's address on this computer. Credentials stay with each runner, never in Arachne's database. In **Routes**, list runner and model pairs for each role, in order. Routes for every project are the default, and a project can have its own list for a role. **Keep this project's work on this computer** skips hosted routes for that project. Each attempt takes the first route that can run: allowed by the project's policy, with its runner installed and a model that has the tool calling and context the role needs. A local model also needs its server running with that model installed or loaded. **Agents** shows the model, the route, the routes revision, and every route it passed over and why. A local-only task with no route that can run waits in **Waiting** with the reason, and starts by itself once one can: Arachne checks again when you save routes and every 30 seconds. Only the Implementation role runs today. Codex runs local models on either server. Claude Code runs hosted models only, and Cline doesn't take a route's model yet. Arachne looks for Ollama at `http://127.0.0.1:11434` and Unsloth at `http://127.0.0.1:8888`, unless a model names its own address or `AGENT_SDLC_OLLAMA_URL` or `AGENT_SDLC_UNSLOTH_URL` is set. For Unsloth, set `AGENT_SDLC_UNSLOTH_API_KEY` to its API key before you start Arachne. Only the Codex process that uses it receives the key. Setup for both servers is in [local model servers](docs/runners.md#local-model-servers).
+
+**Agent health.** **Agents → Health** shows each route that ran in this project or is set up for it: a route is a runner, a model, and whether the model runs hosted or on this computer. For each one it shows attempts, how many tasks it passed the first time (its first attempt on the task passed every required check or was approved), how often it asked you a question, the median time of a finished attempt, and the cost per verified task. A measurement Arachne doesn't have, such as the cost of an attempt whose runner did not report one, shows as **Unknown**, never as zero. Routes ran different tasks, so the page says the numbers are not a fair race, and links to a comparison for each task that ran on more than one route. A route whose runner is not installed, whose local model is missing or whose Ollama or Unsloth server is down, or that failed its last two attempts, says what is wrong and what to do next. **Pause route** saves a new routes revision that routing passes over, and records why on the next attempt. **Resume route** undoes it, and **Change the fallback order** opens the routes in Settings.
 
 **Moving cards.** Drag a card to another column, or use **Move** on the card with the keyboard. Arachne does what the column means: **In progress** starts or resumes the work, **Waiting** pauses it, and **Done** approves its commit once every required check has passed. A move it can't make is refused with the reason, such as a task whose prerequisites aren't approved yet.
 
@@ -153,9 +158,11 @@ python -m coordinator.verification --project <project-id> launch <task-id> --wor
 - Each check records how long it ran, shown under **Took** in **Ready to merge**.
 - Use `review` to record a check that has no command.
 - Check commands run without a shell, so `&&` and pipes don't work.
-- To score a result in [Pomona](https://github.com/madelineyounes/agent-eval-harness), also `run` the starting commit, then use `export --baseline <starting-commit>`.
+- To score a result in [Pomona](https://github.com/madelineyounes/agent-eval-harness), also `run` the starting commit, then use `export --baseline <starting-commit>`. Score that suite in Pomona and import its JSON report in **Ready to merge**. Arachne accepts a case only when its task ID and full commit ID match the current candidate. The metric scores and statuses are advisory and stay separate from required checks.
 
-**Integration branch.** `approve` merges the commit into a local branch named `arachne/integration-<start of project ID>`, then reruns the checks for every included task. If the merge conflicts or a check fails, nothing changes and **Needs you** lists the affected tasks, files, and checks. Tasks that depend on approved work start from this combined commit. Approving never touches `main` or GitHub; merge the pull request yourself when ready.
+**Ready to merge** lists required and optional checks, their linked acceptance criteria, and earlier attempts' results for the current check definitions. Optional failures are visible and only required passing checks gate approval. **What this affects** uses the import map at the candidate commit and compares its changed and affected files with other attempts' live edits. It can miss non-import dependencies or files outside the map. The caps card shows the task's attempt count and reported token usage, with unknown values where the runner omits measurements. Running time, spend and retry limits still apply per attempt. Turn counts, review-round counts and their limits remain unavailable in the runner contract. Pomona reports are imported by the builder because scoring remains a separate tool.
+
+**Integration branch.** `approve` merges the commit into a local branch named `arachne/integration-<start of project ID>`, then reruns approved command checks for every included task. If the merge conflicts or a required check fails, nothing changes and **Needs you** lists the affected tasks, files, and checks. Tasks that depend on approved work start from this combined commit. Approving never touches `main` or GitHub; merge the pull request yourself when ready.
 
 ### 5. Learn why the code looks the way it does
 
@@ -167,7 +174,7 @@ The main screen has three panels:
 
 - **Needs you.** Design decisions, proposed GitHub issues, and review requests. Each card leads with the question, the recommendation, and what your choice would change.
 - **Issue board.** Backlog, Ready, In progress, Waiting, Review, and Done. Cards link to GitHub issues and PRs and show the assigned agent, blockers, and passing checks.
-- **Agents.** Each agent's task, model, status, and latest activity. Open a session to read the evidence, send guidance, or pause work.
+- **Agents.** Each agent's task, model, status, and latest activity. Open a session to read the evidence, send guidance, or pause work. **Health** compares routes and lets you pause one.
 
 To explore without a project, choose **Open board demo**. Changes in the demo stay in that browser tab.
 
@@ -178,7 +185,7 @@ To explore without a project, choose **Open board demo**. Changes in the demo st
 | [Product specification](docs/spec.md) | The full workflow |
 | [Delivery roadmap](docs/roadmap.md) | Implementation milestones |
 | [Runtime design](docs/design.md) | Decisions, persistence, agent handoffs, and model routing |
-| [Runner adapters](docs/runners.md) | Planned Cline, Codex, and Claude Code integrations |
+| [Runner adapters](docs/runners.md) | Cline, Codex, and Claude Code integrations |
 | [Reference designs](docs/reference-designs.md) | Existing systems to evaluate |
 | [Frontend mockups](docs/mockups/README.md) | Every planned screen, and how to change it |
 | [Quality checks](docs/quality-checks.md) | CI checks and how to make them required on GitHub |

@@ -327,6 +327,46 @@ CREATE TABLE repository_setups (
     note TEXT NOT NULL DEFAULT ''
 )
 """,
+    """
+ALTER TABLE attempts ADD COLUMN model TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN host TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN route TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN route_revision INTEGER;
+ALTER TABLE attempts ADD COLUMN fallback TEXT NOT NULL DEFAULT '';
+CREATE TABLE routing_revisions (
+    revision INTEGER PRIMARY KEY,
+    content TEXT NOT NULL,
+    saved_at TEXT NOT NULL
+);
+CREATE TABLE route_waits (
+    project_id TEXT NOT NULL REFERENCES projects (id),
+    task_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    since TEXT NOT NULL,
+    PRIMARY KEY (project_id, task_id),
+    FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
+)
+""",
+    """
+ALTER TABLE route_waits ADD COLUMN retry INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE route_waits ADD COLUMN changes TEXT NOT NULL DEFAULT '';
+ALTER TABLE route_waits ADD COLUMN guidance TEXT NOT NULL DEFAULT ''
+""",
+    """
+ALTER TABLE attempts ADD COLUMN provider TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN address TEXT NOT NULL DEFAULT '';
+UPDATE attempts SET provider = 'ollama' WHERE host = 'local';
+""",
+    """
+CREATE TABLE pomona_reports (
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    commit_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    PRIMARY KEY (project_id, task_id, commit_id),
+    FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
+)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -383,7 +423,17 @@ class RunLimits:
     retries: int = 0
 
 
-LIBRARY_KINDS = ("tool", "library", "api", "pattern", "check", "prompt", "reference")
+LIBRARY_KINDS = (
+    "tool",
+    "library",
+    "api",
+    "pattern",
+    "check",
+    "prompt",
+    "reference",
+    "component",
+    "theme",
+)
 
 
 @dataclass(frozen=True)
@@ -467,6 +517,15 @@ class Attempt:
     changes: str = ""
     decision: Decided | None = None
     comments: tuple[Comment, ...] = ()
+    # The route that chose the runner and model. Empty when the builder chose.
+    model: str = ""
+    host: str = ""
+    route: str = ""
+    route_revision: int | None = None
+    fallback: str = ""
+    # The local server that ran the model, and where it listened. Empty when hosted.
+    provider: str = ""
+    address: str = ""
 
 
 @dataclass(frozen=True)
@@ -575,11 +634,17 @@ class RepositorySetup:
 
 @dataclass(frozen=True)
 class Check:
-    """A required check. Without a command, a person reviews it."""
+    """A task check. Without a command, a person reviews it."""
 
     name: str
     command: str = ""
     approved: bool = False
+    kind: str = ""
+    criteria: tuple[str, ...] = ()
+    required: bool = True
+
+    def __post_init__(self):
+        object.__setattr__(self, "criteria", tuple(self.criteria))
 
 
 @dataclass(frozen=True)
@@ -615,6 +680,8 @@ class BoardTask:
     approved_commit: str = ""
     # Why each commit is the way it is, in the builder's words.
     reasons: tuple[tuple[str, str], ...] = ()
+    # Why a local-only task is waiting for a route, while it waits.
+    route_wait: str = ""
 
 
 @dataclass(frozen=True)
@@ -688,7 +755,10 @@ def _number_criteria(text: str, history: list[str]) -> str:
 
 
 def _task_state(
-    done: bool, blockers: tuple[tuple[str, str], ...], attempts: tuple[Attempt, ...]
+    done: bool,
+    blockers: tuple[tuple[str, str], ...],
+    attempts: tuple[Attempt, ...],
+    route_wait: str = "",
 ) -> str:
     """Derive a task's column from its newest attempt and its blockers."""
     status = attempts[0].status if attempts else ""
@@ -700,6 +770,8 @@ def _task_state(
     if status == "needs_input" and decision and not decision.answer:
         return "Waiting"
     if status == "paused":
+        return "Waiting"
+    if route_wait:
         return "Waiting"
     result = attempts[0].result if attempts else None
     if status == "succeeded" and not (result and result.outcome == "no changes"):
@@ -1158,9 +1230,9 @@ class Store:
         """Approve the checks the builder saw, unless they have changed since."""
         with self._transaction(write=True) as db:
             self._require_approved_spec(db, project_id, revision)
-            saved = self._required_checks(db, project_id, task_id)
-            if [(c.name, c.command) for c in saved] != [
-                (c.name, c.command) for c in checks
+            saved = self._checks(db, project_id, task_id)
+            if [replace(c, approved=False) for c in saved] != [
+                replace(c, approved=False) for c in checks
             ]:
                 raise StaleRevision("The checks changed. Reload them before approving.")
             approved = [{**asdict(check), "approved": True} for check in saved]
@@ -1171,7 +1243,7 @@ class Store:
             )
 
     @staticmethod
-    def _required_checks(
+    def _checks(
         db: sqlite3.Connection, project_id: str, task_id: str
     ) -> tuple[Check, ...]:
         row = db.execute(
@@ -1439,16 +1511,19 @@ class Store:
             approved = self._get_spec(db, project_id).approved
             if not set(spec_criteria(approved.criteria)).issuperset(task.criteria):
                 raise ValueError("Choose acceptance criteria from this spec revision.")
+            if any(
+                not set(task.criteria).issuperset(check.criteria)
+                for check in task.checks
+            ):
+                raise ValueError("Link each check to acceptance criteria on this task.")
             # Saving a task never approves a check. An unchanged one stays approved.
             approved_checks = {
-                (check.name, check.command)
-                for check in (
-                    () if create else self._required_checks(db, project_id, task.id)
-                )
+                replace(check, approved=False)
+                for check in (() if create else self._checks(db, project_id, task.id))
                 if check.approved
             }
             checks = [
-                {**asdict(c), "approved": (c.name, c.command) in approved_checks}
+                {**asdict(c), "approved": replace(c, approved=False) in approved_checks}
                 for c in task.checks
             ]
             details = (
@@ -1521,6 +1596,11 @@ class Store:
             key, title, tags, done, created, review, goal, criteria, checks, by = row
             blockers = self._blockers(db, project_id, key)
             attempts = self._attempts(db, project_id, key)
+            wait = db.execute(
+                "SELECT reason FROM route_waits WHERE project_id = ? AND task_id = ?",
+                (project_id, key),
+            ).fetchone()
+            wait = wait[0] if wait else ""
             edges = db.execute(
                 """SELECT prerequisite_id FROM task_dependencies
                    WHERE project_id = ? AND task_id = ? ORDER BY prerequisite_id""",
@@ -1543,10 +1623,11 @@ class Store:
                     tuple(Check(**check) for check in json.loads(checks)),
                     by,
                     attempts,
-                    _task_state(bool(done), blockers, attempts),
+                    _task_state(bool(done), blockers, attempts, wait),
                     self._integration_problem(db, project_id, key),
                     approved.get(key, ""),
                     self._reasons(db, project_id, key),
+                    wait,
                 )
             )
         return tuple(results)
@@ -1656,13 +1737,20 @@ class Store:
                 raise ValueError("Work already went on from this decision.")
             paused = latest and latest.status == "paused"
             resuming = paused and attempt.continues == latest.id
-            if task.state not in ("Ready", "In review") and not resuming:
+            startable = ("Ready", "In review")
+            if task.state not in startable and not resuming and not task.route_wait:
                 raise ValueError(f"This task is already {task.state.lower()}.")
+            db.execute(
+                "DELETE FROM route_waits WHERE project_id = ? AND task_id = ?",
+                (project_id, task.id),
+            )
             db.execute(
                 f"""INSERT INTO attempts (project_id, id, task_id, session_id, status,
                        runner, version, worktree, starting_commit, retry,
-                       runner_id, continues, changes, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
+                       runner_id, continues, changes, model, host, route,
+                       route_revision, fallback, provider, address, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                       ?, ?, {NOW})""",  # nosec B608: Fixed text.
                 (
                     project_id,
                     attempt.id,
@@ -1677,6 +1765,13 @@ class Store:
                     attempt.runner_id,
                     attempt.continues,
                     attempt.changes,
+                    attempt.model,
+                    attempt.host,
+                    attempt.route,
+                    attempt.route_revision,
+                    attempt.fallback,
+                    attempt.provider,
+                    attempt.address,
                 ),
             )
             db.execute(
@@ -1731,13 +1826,14 @@ class Store:
             """SELECT id, task_id, session_id, status, runner, version, worktree,
                    starting_commit, created_at, finished_at,
                    retry, dollars, input_tokens, output_tokens, runner_id, continues,
-                   changes
+                   changes, model, host, route, route_revision, fallback,
+                   provider, address
                FROM attempts WHERE project_id = ? AND task_id = ? ORDER BY rowid DESC""",
             (project_id, task_id),
         )
         attempts = []
         for stored in rows:
-            row, extra = stored[:10], stored[10:]
+            row, extra, routed = stored[:10], stored[10:17], stored[17:]
             events = db.execute(
                 """SELECT kind, message, at FROM attempt_events
                    WHERE project_id = ? AND attempt_id = ?
@@ -1760,7 +1856,9 @@ class Store:
                 (project_id, row[0]),
             )
             comments = tuple(Comment(*note[:4], bool(note[4])) for note in notes)
-            attempts.append(Attempt(*row, history, result, *extra, decision, comments))
+            attempts.append(
+                Attempt(*row, history, result, *extra, decision, comments, *routed)
+            )
         return tuple(attempts)
 
     def note_event(
@@ -1878,6 +1976,85 @@ class Store:
                        (project_id, task_id, kind, url, status, stale)
                    VALUES (?, ?, 'pull', ?, 'draft', 0)""",
                 (project_id, task_id, url),
+            )
+
+    def routing(self) -> tuple[int, dict]:
+        """Return the latest routing settings and their revision. Zero means none."""
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT revision, content FROM routing_revisions"
+                " ORDER BY revision DESC LIMIT 1"
+            ).fetchone()
+        if row is None:
+            return 0, {"models": [], "routes": {}, "projects": {}}
+        return row[0], json.loads(row[1])
+
+    def save_routing(self, expected: int, content: dict) -> int:
+        """Save checked routing settings as a new revision, if nobody saved first."""
+        with self._transaction(write=True) as db:
+            (latest,) = db.execute(
+                "SELECT COALESCE(MAX(revision), 0) FROM routing_revisions"
+            ).fetchone()
+            if latest != expected:
+                raise StaleRevision("Routes changed since you opened them. Reload.")
+            db.execute(
+                f"""INSERT INTO routing_revisions (revision, content, saved_at)
+                   VALUES (?, ?, {NOW})""",  # nosec B608: Fixed text.
+                (latest + 1, json.dumps(content)),
+            )
+            return latest + 1
+
+    def wait_for_route(
+        self,
+        project_id: str,
+        task_id: str,
+        reason: str,
+        retry: int = 0,
+        changes: str = "",
+        guidance: str = "",
+    ) -> None:
+        """Hold a Ready task until a route can run it, and say why it waits."""
+        with self._transaction(write=True) as db:
+            row = db.execute(
+                "SELECT done FROM tasks WHERE project_id = ? AND id = ?",
+                (project_id, task_id),
+            ).fetchone()
+            if row is None or row[0]:
+                raise ValueError("Choose an open task from this board.")
+            blockers = self._blockers(db, project_id, task_id)
+            if blockers:
+                raise ValueError(
+                    "Complete the prerequisites before starting this task."
+                )
+            attempts = self._attempts(db, project_id, task_id)
+            state = _task_state(False, blockers, attempts)
+            paused = attempts and attempts[0].status == "paused"
+            if state not in ("Ready", "In review") and not paused:
+                raise ValueError(f"This task is already {state.lower()}.")
+            db.execute(
+                f"""INSERT INTO route_waits (project_id, task_id, reason, since,
+                   retry, changes, guidance)
+                   VALUES (?, ?, ?, {NOW}, ?, ?, ?)
+                   ON CONFLICT (project_id, task_id)
+                   DO UPDATE SET reason = excluded.reason, retry = excluded.retry,
+                   changes = excluded.changes, guidance = excluded.guidance""",  # nosec B608: Fixed text.
+                (project_id, task_id, reason[:2_000], retry, changes, guidance),
+            )
+
+    def route_waits(self) -> tuple[tuple[str, str, int, str, str], ...]:
+        """List every task waiting for a route, as project and task, oldest first."""
+        with self._transaction() as db:
+            rows = db.execute(
+                "SELECT project_id, task_id, retry, changes, guidance"
+                " FROM route_waits ORDER BY since, rowid"
+            )
+            return tuple(rows)
+
+    def end_route_wait(self, project_id: str, task_id: str) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                "DELETE FROM route_waits WHERE project_id = ? AND task_id = ?",
+                (project_id, task_id),
             )
 
     def save_run_limits(self, project_id: str, limits: RunLimits) -> None:
@@ -2222,8 +2399,12 @@ class Store:
         if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit):
             raise ValueError("Record results against a full Git commit ID.")
         with self._transaction(write=True) as db:
-            checks = self._required_checks(db, project_id, task_id)
-            if Check(result.name, result.command, True) not in checks:
+            checks = self._checks(db, project_id, task_id)
+            if not any(
+                check.approved
+                and (check.name, check.command) == (result.name, result.command)
+                for check in checks
+            ):
                 raise ValueError("The task has no approved check like this.")
             db.execute(
                 """INSERT OR REPLACE INTO check_results
@@ -2260,12 +2441,30 @@ class Store:
     def check_results(
         self, project_id: str, task_id: str, commit: str
     ) -> tuple[CheckResult, ...]:
-        """List each required check. One without current evidence is missing.
+        """List each check. One without current evidence is missing.
 
         A check the builder has not approved is unapproved, whatever its evidence.
         """
         with self._transaction() as db:
             return self._check_results(db, project_id, task_id, commit)
+
+    def save_pomona_report(
+        self, project: str, task: str, commit: str, report: dict
+    ) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO pomona_reports VALUES (?, ?, ?, ?)",
+                (project, task, commit, json.dumps(report)),
+            )
+
+    def pomona_report(self, project: str, task: str, commit: str) -> dict | None:
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT content FROM pomona_reports"
+                " WHERE project_id = ? AND task_id = ? AND commit_id = ?",
+                (project, task, commit),
+            ).fetchone()
+            return json.loads(row[0]) if row else None
 
     def _check_results(
         self, db: sqlite3.Connection, project_id: str, task_id: str, commit: str
@@ -2283,13 +2482,22 @@ class Store:
             )
             if check.approved
             else CheckResult(check.name, check.command, "unapproved")
-            for check in self._required_checks(db, project_id, task_id)
+            for check in self._checks(db, project_id, task_id)
         )
 
     def _require_passing(
         self, db: sqlite3.Connection, project_id: str, task_id: str, commit: str
     ) -> None:
-        results = self._check_results(db, project_id, task_id, commit)
+        required = {
+            (check.name, check.command)
+            for check in self._checks(db, project_id, task_id)
+            if check.required
+        }
+        results = tuple(
+            result
+            for result in self._check_results(db, project_id, task_id, commit)
+            if (result.name, result.command) in required
+        )
         if not results:
             raise ValueError("Add a required check to the task before approval.")
         blocking = [f"{r.name} ({r.status})" for r in results if r.status != "passed"]

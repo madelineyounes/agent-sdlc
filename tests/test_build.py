@@ -158,6 +158,16 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(files["page.py"]["from"], ["t3"])
         self.assertEqual(found["map"]["unread"], 1)
 
+        candidate = Build().describe(
+            str(self.repository), "p" * 36, tasks, commit=self.starting
+        )
+        self.assertEqual(candidate["base"], self.starting)
+        exact = {file["path"]: file for file in candidate["map"]["files"]}
+        self.assertNotIn("reminders.py", exact)
+        self.assertNotIn("dates.py", exact)
+        self.assertEqual(exact["page.py"]["uses"], ["search.py"])
+        self.assertEqual(candidate["overlaps"], found["overlaps"])
+
     def test_without_a_checkout_it_says_what_to_do(self):
         found = Build().describe("", "p", ())
         self.assertEqual(

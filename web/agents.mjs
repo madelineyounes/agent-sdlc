@@ -1,5 +1,7 @@
 import { facts, field, h } from "./dom.mjs";
 import { active, checkSummary, clock, duration, mergeable, money, numberedAttempts, shortCommit } from "./format.mjs";
+import { tabs } from "./health.mjs";
+import { PROVIDER_NAMES } from "./routes.mjs";
 import { emptyState } from "./shell.mjs";
 
 function status(attempt, review) {
@@ -11,7 +13,7 @@ function status(attempt, review) {
   if (review?.attempt === attempt.id) {
     if (review.busy) return ["Checks running", "run"];
     if (mergeable(review)) return ["Checks passed", "pass"];
-    if (review.checks.some(check => check.status === "failed")) return ["Check failed", "fail"];
+    if (review.checks.some(check => check.required !== false && check.status === "failed")) return ["Check failed", "fail"];
     return ["Waiting for checks", ""];
   }
   return [{ candidate: "Finished", "no changes": "No changes", held: "Paused · needs you", error: "Not committed" }[attempt.result?.outcome] ?? "Finished",
@@ -76,7 +78,10 @@ function detail({ task, attempt, number }, context) {
       h("div", { class: "stack" }, h("h3", {}, "Run"), facts([
         ["Status", pill(status(attempt, review))],
         ["Runner", `${attempt.runner} ${attempt.version}`],
-        ["Model", "Not reported by the runner"],
+        ["Model", attempt.model ? `${attempt.model} (${attempt.host === "local" ? `on this computer through ${PROVIDER_NAMES[attempt.provider || "ollama"]}` : "hosted"})` : "The runner's default"],
+        ["Route", attempt.route || "Chosen by you under Run with"],
+        ["Routes revision", attempt.route_revision && `Number ${attempt.route_revision}`],
+        ["Fallback", attempt.fallback],
         ["Time", running ? "" : duration(attempt.created_at, attempt.finished_at || undefined)],
         ["Cost", running ? "Reported when it ends" : money(attempt.dollars)],
         ["Tokens", running ? "" : `${attempt.input_tokens ?? "Unknown"} in, ${attempt.output_tokens ?? "unknown"} out`],
@@ -94,7 +99,7 @@ function detail({ task, attempt, number }, context) {
 export function agentsView(context) {
   const { board, route } = context;
   const rows = board ? numberedAttempts(board.tasks) : [];
-  const view = { title: "Agents", lead: "Every attempt is one agent's try at a task. It runs from a recorded starting commit in its own copy of the code." };
+  const view = { title: "Agents", tabs: tabs("agents"), lead: "Every attempt is one agent's try at a task. It runs from a recorded starting commit in its own copy of the code." };
   if (!rows.length) {
     return { ...view, body: [emptyState("No attempts yet", "Start a ready task and its attempt appears here.",
       h("a", { class: "primary", href: "#roadmap" }, "Open the roadmap"))] };
@@ -111,7 +116,7 @@ export function agentsView(context) {
         h("thead", {}, h("tr", {}, ["Attempt", "Task", "Runner", "Cost", "Status"].map(name => h("th", { scope: "col" }, name)))),
         h("tbody", {}, rows.map(row => h("tr", { "data-current": row === selected },
           h("th", { scope: "row" }, h("a", { href: `#agents/${row.attempt.id}`, "aria-current": row === selected && "true", "aria-label": `Attempt ${row.number}` }, `#${row.number}`)),
-          h("td", {}, row.task.title), h("td", {}, `${row.attempt.runner} ${row.attempt.version}`),
+          h("td", {}, row.task.title), h("td", {}, `${row.attempt.runner} ${row.attempt.version}${row.attempt.model ? ` · ${row.attempt.model}` : ""}`),
           h("td", {}, active.includes(row.attempt.status) ? "" : money(row.attempt.dollars)),
           h("td", {}, pill(status(row.attempt, board.reviews[row.task.id])))))))),
       detail(selected, context),

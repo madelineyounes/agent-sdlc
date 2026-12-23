@@ -4,9 +4,10 @@ import { brainstormView } from "./brainstorm.mjs";
 import { buildView } from "./build.mjs";
 import { h, replaceView } from "./dom.mjs";
 import { active } from "./format.mjs";
+import { healthView } from "./health.mjs";
 import { learnView } from "./learn.mjs";
 import { libraryView } from "./library.mjs";
-import { mergeView } from "./merge.mjs";
+import { mergeView, selectedCandidate } from "./merge.mjs";
 import { needsView } from "./needs.mjs";
 import { overviewView } from "./overview.mjs";
 import { planView } from "./plan.mjs";
@@ -19,7 +20,7 @@ import { specView } from "./spec.mjs";
 import { uiView } from "./ui.mjs";
 
 const views = new Map(Object.entries({
-  roadmap: roadmapView, dependencies: dependenciesView, timeline: timelineView, agents: agentsView, build: buildView,
+  roadmap: roadmapView, dependencies: dependenciesView, timeline: timelineView, agents: agentsView, health: healthView, build: buildView,
   needs: needsView, merge: mergeView, plan: planView, settings: settingsView, ui: uiView,
   overview: overviewView, brainstorm: brainstormView, research: researchView, specs: specView,
   learn: learnView, library: libraryView,
@@ -33,7 +34,7 @@ let timer;
 let shown = "";
 
 const context = {
-  local: {}, runners: [], library: [], proposals: [], board: null, plan: null, needs: [], build: null,
+  local: {}, runners: [], library: [], proposals: [], board: null, plan: null, needs: [], build: null, routes: null, reviewMap: null,
   brainstorm: null, sketch: null,
   request: (url, body) => coordinatorRequest(url, { project: id, revision: context.board?.spec.number, ...body }),
   query: (url, values) => coordinatorRequest(`${url}?${new URLSearchParams({ project: id, revision: context.board.spec.number, ...values })}`),
@@ -48,7 +49,27 @@ const context = {
   paint: (finished = "") => paint(finished),
   reload: () => load(),
   act,
+  saveRoutes,
 };
+
+// Routes belong to every project, so they are saved on their own and not with the board.
+async function saveRoutes(config, form = "") {
+  failure.textContent = "";
+  app.inert = true;
+  try {
+    context.routes = await coordinatorRequest("/api/routes", { revision: context.routes.revision, config });
+    status.textContent = "Saved";
+    app.inert = false;
+    paint(form);
+    // The board shows Routes under Run with, and waiting tasks may now start.
+    await load().catch(() => {});
+  } catch (error) {
+    app.inert = false;
+    context.routes = await coordinatorRequest("/api/routes").catch(() => context.routes);
+    paint();
+    context.fail(error);
+  }
+}
 
 async function act(url, body, form = "") {
   failure.textContent = "";
@@ -86,7 +107,7 @@ function paint(finished = "") {
   const heading = h("div", {}, view.kicker, h("h1", { tabindex: -1 }, view.heading ?? view.title), view.lead && h("p", { class: "muted" }, view.lead));
   document.title = `${view.title} · ${project.name} · Arachne`;
   replaceView(app, [
-    sidebar(project, ["dependencies", "timeline"].includes(name) ? "roadmap" : name, {
+    sidebar(project, ["dependencies", "timeline"].includes(name) ? "roadmap" : name === "health" ? "agents" : name, {
       running: tasks.filter(({ state }) => state === "In progress").length,
       needs: needs.length,
       ready: needs.filter(({ kind }) => kind === "merge").length,
@@ -108,12 +129,19 @@ async function load() {
     context.needs = context.board.needs;
     // Reading worktrees costs more than the board, so only Build asks for it.
     context.build = route()[0] === "build" ? await coordinatorRequest(`/api/build?${query}`) : null;
+    const selected = route()[0] === "merge" && selectedCandidate(context.board, route());
+    if (selected) {
+      const commit = context.board.reviews[selected.id].commit;
+      context.reviewMap = { commit, ...await context.query("/api/reviews", { task: selected.id, commit, impact: 1 }) };
+    } else context.reviewMap = null;
+    // Settings and Agent health also ask the local model servers what they have, so only they load the routes.
+    if (["settings", "health"].includes(route()[0])) context.routes = await coordinatorRequest("/api/routes");
   } else {
     const { projects } = await coordinatorRequest("/api/overview");
     context.board = null;
     context.needs = projects.find(project => project.id === id)?.needs ?? [];
   }
-  const now = JSON.stringify([context.spec, context.board, context.needs, context.build]);
+  const now = JSON.stringify([context.spec, context.board, context.needs, context.build, context.routes, context.reviewMap]);
   if (now !== shown || !context.route) {
     shown = now;
     paint();
@@ -151,7 +179,7 @@ addEventListener("hashchange", () => {
   failure.textContent = "";
   const [before, part] = context.route ?? [];
   paint();
-  if (context.route[0] === "build" && before !== "build") refresh();
+  if ((["build", "settings", "health"].includes(context.route[0]) && before !== context.route[0]) || context.route[0] === "merge") refresh();
   const [name, selected] = context.route;
   // Move to what was opened, so a keyboard or screen reader starts there.
   if (name === "roadmap" && selected && selected !== part) {
@@ -176,7 +204,7 @@ try {
   ]);
   const found = runners.filter(({ available }) => available).map(runner => runner.id);
   const usual = found.find(name => name !== "scripted") ?? found[0] ?? "";
-  const runner = found.includes(saved("runner")) ? saved("runner") : usual;
+  const runner = [...found, "route"].includes(saved("runner")) ? saved("runner") : usual;
   Object.assign(context, { project, brainstorm, sketch, runners, library: items, proposals, plan, runner });
   await load();
   watch();

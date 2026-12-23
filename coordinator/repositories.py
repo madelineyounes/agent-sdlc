@@ -128,7 +128,12 @@ def proposals(
     approved: dict[str, dict] = {}
     for task in tasks:
         for check in task.checks:
-            if check.approved and check.command and "${{" not in check.command:
+            if (
+                check.required
+                and check.approved
+                and check.command
+                and "${{" not in check.command
+            ):
                 approved.setdefault(
                     check.command, {"name": check.name, "command": check.command}
                 )

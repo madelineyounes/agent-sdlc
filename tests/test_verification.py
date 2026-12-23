@@ -92,6 +92,15 @@ class VerificationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"Fix \(missing\)"):
             self.store.approved_candidate("p", "t")
 
+    def test_optional_failures_do_not_gate_approval_but_required_checks_still_do(self):
+        optional = Check("Fix", self.fix.command, required=False)
+        self.save_checks(self.kept, optional)
+        self.assertEqual(self.verify(self.failing), {"Kept": "passed", "Fix": "failed"})
+        self.approve(self.failing)
+        self.save_checks(optional)
+        with self.assertRaisesRegex(ValueError, "Add a required check"):
+            self.approve(self.failing)
+
     def test_reviews_need_a_recorded_result_and_no_checks_blocks(self):
         self.save_checks()
         with self.assertRaisesRegex(ValueError, "Add a required check"):
