@@ -54,7 +54,7 @@ Skip `xcode-select --install` if Git already works. You can also install Python 
 | `--db <file>` | Database file to use. Default: `agent-sdlc.sqlite3`. |
 | `--checkouts <folder>` | Allow task runs in checkouts under this folder. Default: your home folder. |
 | `AGENT_SDLC_GITHUB_TOKEN` | GitHub token. **Read** access syncs issue and PR status on private repositories. **Issues write** lets you publish issues. **Pull requests write** lets you open draft PRs. **Administration write** lets you create repositories, and **Contents write** with **Workflows** lets you add CI checks to them. |
-| `OPENAI_API_KEY` and `AGENT_SDLC_LAYOUT_MODEL` | Turn on the optional AI layout in the sketch canvas. This sends canvas item text to OpenAI. |
+| `OPENAI_API_KEY` and `AGENT_SDLC_LAYOUT_MODEL` | Turn on **Group notes** and **Clean up wording** in Brainstorm. These send the board's item text to OpenAI. |
 
 ## How it works
 
@@ -68,7 +68,7 @@ Plan  →  Break into tasks  →  Run agents  →  Review and verify  →  Learn
 
 - **Projects.** Create a named project and, optionally, add a repository URL. Reopen it later from **Saved projects**. Everything is stored in the coordinator's database, so every browser on this computer sees the same projects.
 - **Overview.** See a project at a glance: tasks done, what waits on you, time and spend so far, what is ready to merge, and recent activity.
-- **Brainstorm.** Add notes, boxes, ellipses, and connectors to the board. Changes save as you go. **Tidy the layout** or **Ask AI to tidy** shows a preview before anything moves, and **Undo layout** goes back. Keep plain notes under **Your notes**, and choose **Add saved notes** to put each line on the board.
+- **Brainstorm.** Add sticky notes, shapes, text, arrows, pencil drawings, and Library cards to the board, and change their colors. Changes save as you go, and **Undo** goes back. **Tidy the layout** works on this computer. **Group notes** and **Clean up wording** send the item text to the OpenAI API, and need `OPENAI_API_KEY` and `AGENT_SDLC_LAYOUT_MODEL`. Each shows a preview before anything changes. **Make spec from notes** puts the chosen notes, or all of them, into the spec draft for you to reword and save. Keep a plain list under **Plain notes**, and choose **Add to the board** to make a note from each line.
 - **Research.** Save references grouped by topic, with the claim or decision each one supports, whether it came from you or an AI suggestion, and which spec revision uses it. **Keep** or **Dismiss** an AI suggestion.
 - **Library.** Keep reusable tools, patterns, prompts, and check commands, linked from the home page. Choose **Insert from Library** in Research or Brainstorm to add one to a project. Arachne also suggests Library entries from approved specs and passing checks, but saves one only when you choose **Save to Library**.
 - **Spec.** Save a spec draft. It copies the saved sources and links each cited claim to its source. Each acceptance criterion gets a number, such as `AC-3`. A draft marks the criteria it adds or rewords. To approve a revision, enter a rationale and choose **Approve revision**.

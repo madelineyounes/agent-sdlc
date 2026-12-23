@@ -23,7 +23,14 @@ from playwright.sync_api import expect, sync_playwright
 from coordinator.routing import validate
 from coordinator.runners import RunnerEvent, ScriptedRunner, ScriptedSession
 from coordinator.server import create_server
-from coordinator.store import BoardTask, Check, Project, Question, Store
+from coordinator.store import (
+    BoardTask,
+    Check,
+    LibraryItem,
+    Project,
+    Question,
+    Store,
+)
 from tests.test_existing_plan import fake_github
 from tests.test_repositories import FakeGitHub
 
@@ -422,25 +429,24 @@ class PilotTests(unittest.TestCase):
 
         # Brainstorm: the board moves by keyboard, and a layout is previewed.
         self.click("Brainstorm", "link", exact=True)
+        page.get_by_text("Plain notes", exact=True).click()
         page.get_by_role("textbox", name="Notes").fill(
             "Scan a barcode\nNudge before expiry"
         )
-        self.click("Save notes")
-        # Add saved notes reads what was saved, so wait for the save to finish.
-        expect(page.locator("#status")).to_have_text("Saved")
-        self.click("Add saved notes")
+        self.click("Add to the board")
         nodes = page.locator(".sketch-node")
         expect(nodes).to_have_count(2)
         nodes.last.press("ArrowRight")
         expect(page.get_by_text("Sketch saved.")).to_be_visible()
         nodes.last.press("Enter")
-        expect(page.get_by_label("Text", exact=True)).to_be_focused()
+        expect(page.get_by_label("Item text")).to_be_focused()
+        page.keyboard.press("Escape")
         self.click("Tidy the layout")
-        expect(page.get_by_role("button", name="Apply layout")).to_be_focused()
+        expect(page.get_by_role("button", name="Apply")).to_be_focused()
         page.keyboard.press("Enter")
-        expect(page.get_by_role("button", name="Undo layout")).to_be_enabled()
-        self.click("Undo layout")
-        expect(page.get_by_role("button", name="Undo layout")).to_be_disabled()
+        expect(page.get_by_text("Last change: Tidy the layout")).to_be_visible()
+        self.click("Undo")
+        expect(page.get_by_text("Last change: Move")).to_be_visible()
 
         # Spec: a new revision marks what it adds and needs a reason to approve.
         self.click("Specs", "link", exact=True)
@@ -746,6 +752,113 @@ class PilotTests(unittest.TestCase):
         )
         self.server.attempts.pause(project.id, 1, latest.id)
         self.assertEqual(self.problems, [])
+
+    def test_the_board_draws_joins_styles_and_groups(self):
+        page = self.page
+        project = Project(str(uuid4()), "Pantry", "")
+        self.store.create_project(project)
+        self.store.save_library_item(
+            LibraryItem("api", "Open Food Facts API", "", "Barcode to product name")
+        )
+        self.open(f"/web/project.html?project={project.id}#brainstorm")
+        nodes = page.locator("button.sketch-node")
+
+        def note(text):
+            self.click("Sticky note")
+            page.get_by_label("Item text").fill(text)
+            page.keyboard.press("Enter")
+            expect(page.get_by_role("button", name=text)).to_be_focused()
+
+        for text in ("Scan a barcode", "Type it in", "Show what expires"):
+            note(text)
+        self.click("Rectangle")
+        page.keyboard.press("Escape")
+
+        # An arrow joins two items by keyboard, and can be removed again.
+        self.click("Arrow")
+        page.get_by_role("button", name="Scan a barcode").press("Enter")
+        page.get_by_role("button", name="Type it in").press("Enter")
+        expect(page.locator(".sketch-lines line")).to_have_count(1)
+        expect(
+            page.get_by_role("button", name="Remove arrow from Scan a barcode")
+        ).to_be_visible()
+
+        # Two chosen notes change paper together, and go to the spec.
+        page.get_by_role("button", name="Scan a barcode").first.click()
+        nodes.filter(has_text="Type it in").click(modifiers=["Shift"])
+        self.click("Teal paper")
+        expect(page.locator('.sketch-node[data-color="teal"]')).to_have_count(2)
+        expect(page.get_by_role("link", name="Make spec from 2 notes")).to_be_visible()
+
+        # The pencil draws, and zooming keeps the drawing where the pointer was.
+        self.click("Zoom out")
+        self.click("Pencil")
+        box = page.locator(".sketch-canvas").bounding_box()
+        page.mouse.move(box["x"] + 40, box["y"] + 330)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 120, box["y"] + 360, steps=8)
+        page.mouse.up()
+        drawing = page.get_by_role("button", name="Drawing", exact=True)
+        expect(drawing).to_be_visible()
+        self.assertAlmostEqual(drawing.bounding_box()["x"], box["x"] + 40, delta=12)
+        self.click("Select")
+        self.click("Zoom in")
+
+        # Dragging moves an item with the pointer.
+        moved = nodes.filter(has_text="Show what expires")
+        start = moved.bounding_box()
+        page.mouse.move(start["x"] + 60, start["y"] + 40)
+        page.mouse.down()
+        page.mouse.move(start["x"] + 90, start["y"] + 240, steps=6)
+        page.mouse.up()
+        self.assertAlmostEqual(moved.bounding_box()["y"], start["y"] + 200, delta=4)
+
+        self.click("Insert from Library")
+        page.get_by_label("Search the Library").fill("food")
+        page.keyboard.press("Enter")
+        expect(nodes.filter(has_text="From Library")).to_contain_text("Barcode to")
+
+        # AI groups are previewed, applied, saved, and undone.
+        ids = {node["text"]: node["id"] for node in self.sketch(project)["nodes"]}
+        pair = [ids["Scan a barcode"], ids["Type it in"]]
+        with patch("coordinator.server.ai_sketch_groups") as ai:
+            ai.return_value = [{"name": "Adding items", "nodes": pair}]
+            self.click("Group notes")
+            expect(page.get_by_text("Adding items: 2 notes")).to_be_visible()
+            self.assertEqual(self.sketch(project)["groups"], [])
+            self.click("Apply")
+        expect(page.get_by_text("Adding items · AI")).to_be_visible()
+        expect(page.get_by_text("Sketch saved.")).to_be_visible()
+        with patch("coordinator.server.ai_sketch_wording") as ai:
+            ai.side_effect = lambda cards: [
+                {**card, "text": card["text"].replace("Type it in", "Type the name")}
+                for card in cards
+            ]
+            self.click("Clean up wording")
+            expect(page.locator("ins")).to_have_text("Type the name")
+            self.click("Discard")
+        page.reload()
+        expect(page.get_by_text("Adding items · AI")).to_be_visible()
+        expect(page.get_by_text("Last change: Group notes")).to_be_visible()
+        self.click("Undo")
+        expect(page.get_by_text("Adding items · AI")).to_have_count(0)
+        expect(page.get_by_text("Sketch saved.")).to_be_visible()
+
+        # The notes wait in the spec draft until the builder saves it.
+        self.assertTrue(self.sketch(project)["nodes"][-1]["library"])
+        self.click("Make spec from 3 notes", "link")
+        criteria = page.get_by_label("Acceptance criteria")
+        expect(criteria).to_have_value("Scan a barcode\nType it in\nShow what expires")
+        self.click("Save draft")
+        expect(page.get_by_role("listitem").filter(has_text="AC-1")).to_contain_text(
+            "Scan a barcode"
+        )
+        expect(page.get_by_text("from Brainstorm are added")).to_have_count(0)
+        self.assertEqual(self.problems, [])
+
+    def sketch(self, project):
+        _, documents = self.store.open_project(project.id)
+        return documents["sketch"].content
 
     def test_a_local_only_task_waits_for_a_local_route_then_runs_on_it(self):
         project, _ = self.pantry()

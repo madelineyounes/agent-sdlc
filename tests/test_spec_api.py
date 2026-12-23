@@ -188,9 +188,24 @@ class SpecTests(unittest.TestCase):
             self.assertEqual(self.request(client, self.draft(revision=1))[0], 409)
             self.assertIsNone(self.request(client)[1]["approved"])
 
-    def test_ai_layout_accepts_only_a_reordering_of_existing_cards(self):
-        first, second = str(uuid4()), str(uuid4())
-        cards = [{"id": first, "text": "Original idea"}, {"id": second, "text": "Next"}]
+    def test_ai_tidy_keeps_to_the_existing_cards(self):
+        first, second, third = (str(uuid4()) for _ in range(3))
+        cards = [{"id": key, "text": "Idea"} for key in (first, second, third)]
+        group = {"name": " Adding ", "nodes": [second, first]}
+        alone = {"name": "Alone", "nodes": [third]}
+        clean = [{"id": key, "text": "Clear idea"} for key in (third, first, second)]
+        cases = (
+            ("group", [group, alone], [{**group, "name": "Adding"}]),
+            ("group", [], []),
+            ("group", [{**group, "nodes": [first, "unknown"]}], None),
+            ("group", [group, {**group, "name": "Again"}], None),
+            ("group", [{**group, "name": " "}], None),
+            ("wording", clean, clean),
+            ("wording", clean[:2], None),
+            ("wording", [*clean[:2], {"id": second, "text": " "}], None),
+            ("wording", [*clean[:2], {"id": second, "text": "x" * 401}], None),
+            ("wording", "nothing", None),
+        )
         route = "/api/sketch-layout"
         environment = {
             "OPENAI_API_KEY": "test-placeholder",
@@ -201,15 +216,20 @@ class SpecTests(unittest.TestCase):
             patch.dict("os.environ", environment),
             patch("coordinator.sketch_layout._request_layout") as model,
         ):
-            for ids, status in (([second, first], 200), ([first, "unknown"], 400)):
-                content = [{"type": "output_text", "text": json.dumps({"order": ids})}]
+            for action, answer, expected in cases:
+                name = "groups" if action == "group" else "texts"
+                content = [{"type": "output_text", "text": json.dumps({name: answer})}]
                 message = {"type": "message", "content": content}
                 model.return_value = {"output": [message]}
-                actual, result = self.request(client, {"nodes": cards}, route)
-                self.assertEqual(actual, status)
-                if status == 200:
-                    self.assertEqual(result, {"order": ids})
+                body = {"action": action, "nodes": cards}
+                with self.subTest(action=action, answer=answer):
+                    status, result = self.request(client, body, route)
+                    self.assertEqual(status, 400 if expected is None else 200)
+                    if expected is not None:
+                        self.assertEqual(result, {name: expected})
             self.assertEqual(model.call_args.args[2], cards)
+            body = {"action": "invent", "nodes": cards}
+            self.assertEqual(self.request(client, body, route)[0], 400)
 
     def test_github_sync_preserves_local_state_and_last_known_remote_status(self):
         with self.client() as client:
@@ -478,8 +498,18 @@ class SpecTests(unittest.TestCase):
             self.assertEqual(save("sketch", 0, sketch)[1]["version"], 1)
             self.assertEqual(save("brainstorm", 1, {**notes, "notes": "B"})[0], 200)
             self.assertEqual(save("brainstorm", 1, notes)[0], 409)
+            point = {**nodes[0], "kind": "drawing", "points": [[0, 5], [4, 9]]}
             for change in (
                 {"nodes": nodes[:1]},
+                {"nodes": [{**nodes[0], "color": "url(x)"}, nodes[1]]},
+                {"nodes": [{**nodes[0], "stroke": "red"}, nodes[1]]},
+                {"nodes": [{**nodes[0], "fill": "none"}, nodes[1]]},
+                {"nodes": [{**nodes[0], "library": "item"}, nodes[1]]},
+                {"nodes": [{**point, "points": [[0, 0]] * 301}, nodes[1]]},
+                {"nodes": [{**point, "points": [[0, -1]]}, nodes[1]]},
+                {"groups": [{"name": "A", "nodes": [ids[0], ids[0]]}]},
+                {"groups": [{"name": "A", "nodes": [str(uuid4())]}]},
+                {"groups": [{"name": " ", "nodes": ids}]},
                 {"nodes": [nodes[0], nodes[0]]},
                 {"nodes": [{**nodes[0], "x": 9_999}, nodes[1]]},
                 {"nodes": [{**nodes[0], "text": "x" * 401}, nodes[1]]},
@@ -494,7 +524,22 @@ class SpecTests(unittest.TestCase):
             status, found = self.request(client, None, route)
             self.assertEqual((status, found["project"]), (200, PROJECT))
             self.assertEqual(found["brainstorm"]["content"]["notes"], "B")
-            self.assertEqual(found["sketch"]["content"], {**sketch, "undo": None})
+            # A board from an older version gains the parts it did not have.
+            extra = {"color": "paper", "stroke": "ink", "fill": "solid"}
+            extra |= {"library": "", "points": []}
+            filled = [{**node, **extra} for node in nodes]
+            board = {**sketch, "nodes": filled, "groups": []}
+            self.assertEqual(found["sketch"]["content"], {**board, "undo": None})
+            groups = [{"name": "Adding", "nodes": ids}]
+            pencil = [{**point, **extra, "points": point["points"]}, filled[1]]
+            before = {**board, "label": "Group notes", "at": "2026-12-22T10:00:00Z"}
+            newer = {**board, "nodes": pencil, "groups": groups, "undo": before}
+            self.assertEqual(save("sketch", 1, newer)[0], 200)
+            found = self.request(client, None, route)[1]
+            self.assertEqual(found["sketch"]["content"], newer)
+            legacy = save("sketch", 2, {**sketch, "undo": nodes})[1]["content"]
+            self.assertEqual(legacy["undo"]["nodes"], filled)
+            self.assertEqual(legacy["undo"]["label"], "Tidy the layout")
 
     def test_importing_keeps_what_the_coordinator_already_has(self):
         route = "/api/projects"

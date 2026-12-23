@@ -27,6 +27,7 @@ export function compareCriteria(latest, approved) {
 async function send(context, body, finished) {
   try {
     context.spec = await coordinatorRequest("/api/spec", body);
+    if (body.action === "save") context.local.fromNotes = null;
     await context.reload();
     context.say("Saved");
     context.paint(finished);
@@ -35,7 +36,14 @@ async function send(context, body, finished) {
   }
 }
 
+// Notes carried over from Brainstorm wait in the form until the builder saves them.
+function withNotes(criteria, notes) {
+  const known = new Set(criteriaRows(criteria).map(({ text }) => text));
+  return [criteria, ...notes.filter(note => !known.has(note))].filter(Boolean).join("\n");
+}
+
 function draftForm(context, latest) {
+  const notes = context.local.fromNotes ?? [];
   return h("form", { class: "form", id: "spec-draft", "data-key": "spec-draft", "aria-labelledby": "draft-title",
     oninput: event => {
       // A changed draft has to be saved before it can be approved.
@@ -50,8 +58,10 @@ function draftForm(context, latest) {
       }, "spec-draft");
     } },
   h("h2", { id: "draft-title" }, latest ? "Edit the draft" : "Write the first draft"),
+  notes.length > 0 && h("p", { class: "note pink", role: "status" }, `${notes.length} ${notes.length === 1 ? "note" : "notes"} from Brainstorm ${notes.length === 1 ? "is" : "are"} added to the criteria below. Reword them, then save the draft. `,
+    h("button", { class: "link", type: "button", onclick: () => { context.local.fromNotes = null; context.paint("spec-draft"); } }, "Leave them out")),
   field("User journey", h("textarea", { name: "journey", rows: 5, maxlength: 20000 }, latest?.journey ?? ""), "Who uses it, and what they do from start to finish."),
-  field("Acceptance criteria", h("textarea", { name: "criteria", rows: 6, maxlength: 20000 }, latest?.criteria ?? ""),
+  field("Acceptance criteria", h("textarea", { name: "criteria", rows: 6, maxlength: 20000 }, withNotes(latest?.criteria ?? "", notes)),
     "One per line. Saving numbers each one, such as AC-3. Keep the number when you reword a criterion."),
   h("p", { class: "small muted" }, "Saving also copies the references from Research into this revision."),
   h("button", { class: "primary" }, "Save draft"));
@@ -68,7 +78,7 @@ function criteriaList(latest, approved) {
 
 function approvalCard(context, state) {
   const { latest } = state;
-  const ready = latest?.journey && latest.criteria && latest.rationale === null;
+  const ready = latest?.journey && latest.criteria && latest.rationale === null && !context.local.fromNotes?.length;
   if (!ready) return null;
   return h("section", { class: "card dashed", "data-approve": "", "aria-labelledby": "approve-title" },
     h("p", { class: "small muted" }, "Before you approve"),
@@ -122,7 +132,7 @@ export function specView(context) {
           h("a", { class: "card pick", href: "#brainstorm" }, h("strong", {}, "Brainstorm board"), h("span", { class: "small muted" }, `${context.sketch?.content.nodes.length ?? 0} items`)),
           h("a", { class: "card pick", href: "#ui" }, h("strong", {}, "UI specs"), h("span", { class: "small muted" }, `${latest.frames.length} frames${latest.theme ? " and a theme" : ""}`))),
         shownSources.length > 0 && h("ul", {}, shownSources.map(source => sourceItem(source, id => `#library/${id}`))),
-        h("details", { "data-key": "edit-draft", open: latest.rationale === null || null }, h("summary", {}, latest.rationale === null ? "Edit the draft" : "Start a new revision"),
+        h("details", { "data-key": "edit-draft", open: latest.rationale === null || context.local.fromNotes?.length > 0 || null }, h("summary", {}, latest.rationale === null ? "Edit the draft" : "Start a new revision"),
           draftForm(context, latest))),
       h("div", { class: "stack" },
         approvalCard(context, state),

@@ -24,7 +24,7 @@ One Python process serves the app, starts the runners, and owns every write to t
 
 | Part | Can reach | Limits |
 | --- | --- | --- |
-| Coordinator | The SQLite file, your chosen checkout, and GitHub when you set `AGENT_SDLC_GITHUB_TOKEN`. Choosing **Preview AI layout** sends sketch text to OpenAI. | Accepts requests only from this computer. A checkout must be inside your home folder, or the folder given with `--checkouts`. It pushes a branch only when you choose **Push and open draft PR**, and never changes `main`. |
+| Coordinator | The SQLite file, your chosen checkout, and GitHub when you set `AGENT_SDLC_GITHUB_TOKEN`. Choosing **Group notes** or **Clean up wording** in Brainstorm sends sketch text to OpenAI. | Accepts requests only from this computer. A checkout must be inside your home folder, or the folder given with `--checkouts`. It pushes a branch only when you choose **Push and open draft PR**, and never changes `main`. |
 | Agents | Their worktree, plus the files, commands, and network access their runner's own settings allow. They run as you and use your runner account. | They get an [allowlist of environment variables](runners.md#what-a-runner-can-read-from-the-environment), so the coordinator's keys and tokens stay out. Codex runs with its `workspace-write` sandbox. Claude Code may edit files, and other tools need an allow rule in its settings. Cline runs every tool without asking and has no sandbox. |
 | Checks | A separate checkout of the exact commit. They run as you. | Only commands you approved can run, without a shell, for up to 15 minutes each. They get the same basic variables as a runner and no credentials. |
 

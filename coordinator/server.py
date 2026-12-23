@@ -51,7 +51,7 @@ from coordinator.routing import (
     validate,
 )
 from coordinator.runners import Runner, local_runners
-from coordinator.sketch_layout import ai_sketch_order
+from coordinator.sketch_layout import ai_sketch_groups, ai_sketch_wording
 from coordinator.slots import process_alive
 from coordinator.store import (
     LIBRARY_KINDS,
@@ -168,36 +168,84 @@ def _brainstorm(value: dict) -> dict:
     return {"notes": notes, "sources": [asdict(_source(source)) for source in sources]}
 
 
-def _sketch(value: dict) -> dict:
-    def items(nodes: list) -> list[dict]:
-        if not isinstance(nodes, list) or len(nodes) > 60:
-            raise ValueError("The canvas can hold up to 60 items.")
-        saved = []
-        for node in nodes:
-            x, y, text = node["x"], node["y"], node["text"]
-            if node["kind"] not in ("note", "box", "ellipse"):
-                raise ValueError("Use a note, box, or ellipse.")
-            if type(x) is not int or type(y) is not int:
-                raise TypeError("Place sketch items at whole numbers.")
-            if not (0 <= x <= 440 and 0 <= y <= 12_000):
-                raise ValueError("Keep sketch items on the canvas.")
-            if not isinstance(text, str) or len(text) > 400:
-                raise ValueError("Use up to 400 characters for each item.")
-            key = _project_id(node["id"])
-            item = {"id": key, "kind": node["kind"], "text": text, "x": x, "y": y}
-            saved.append(item)
-        if len({item["id"] for item in saved}) != len(saved):
-            raise ValueError("Sketch items must have different IDs.")
-        return saved
+SKETCH_KINDS = ("note", "box", "ellipse", "text", "library", "drawing")
+SKETCH_COLORS = ("paper", "yellow", "pink", "teal", "blue")
+SKETCH_STROKES = ("ink", "coral", "green", "blue", "purple")
 
-    nodes, undo = items(value["nodes"]), value.get("undo")
+
+def _whole(value: object, most: int) -> int:
+    if type(value) is not int:
+        raise TypeError("Place sketch items at whole numbers.")
+    if not 0 <= value <= most:
+        raise ValueError("Keep sketch items on the canvas.")
+    return value
+
+
+def _sketch_node(node: dict) -> dict:
+    kind, text, points = node["kind"], node["text"], node.get("points", [])
+    if kind not in SKETCH_KINDS:
+        raise ValueError("Use a note, box, ellipse, text, Library item, or drawing.")
+    if not isinstance(text, str) or len(text) > 400:
+        raise ValueError("Use up to 400 characters for each item.")
+    if not isinstance(points, list) or len(points) > 300:
+        raise ValueError("Use up to 300 points for each drawing.")
+    saved = {
+        "id": _project_id(node["id"]),
+        "kind": kind,
+        "text": text,
+        "x": _whole(node["x"], 1_400),
+        "y": _whole(node["y"], 12_000),
+        "color": node.get("color", "yellow" if kind == "note" else "paper"),
+        "stroke": node.get("stroke", "ink"),
+        "fill": node.get("fill", "solid"),
+        "library": node.get("library", ""),
+        "points": [[_whole(x, 3_000), _whole(y, 12_000)] for x, y in points],
+    }
+    if saved["color"] not in SKETCH_COLORS or saved["stroke"] not in SKETCH_STROKES:
+        raise ValueError("Use one of the board's colors.")
+    if saved["fill"] not in ("solid", "hatched"):
+        raise ValueError("Use a solid or hatched fill.")
+    if saved["library"]:
+        _project_id(saved["library"])
+    return saved
+
+
+def _sketch_board(value: dict) -> dict:
+    nodes, edges, groups = value["nodes"], value["edges"], value.get("groups", [])
+    if not isinstance(nodes, list) or len(nodes) > 60:
+        raise ValueError("The canvas can hold up to 60 items.")
+    nodes = [_sketch_node(node) for node in nodes]
     ids = {node["id"] for node in nodes}
-    if not isinstance(value["edges"], list) or len(value["edges"]) > 60 * 60:
+    if len(ids) != len(nodes):
+        raise ValueError("Sketch items must have different IDs.")
+    if not isinstance(edges, list) or len(edges) > 60 * 60:
         raise ValueError("The sketch has too many connectors.")
-    edges = [{"from": edge["from"], "to": edge["to"]} for edge in value["edges"]]
+    edges = [{"from": edge["from"], "to": edge["to"]} for edge in edges]
     if any(edge["from"] not in ids or edge["to"] not in ids for edge in edges):
         raise ValueError("Connect items that are on the canvas.")
-    return {"nodes": nodes, "edges": edges, "undo": items(undo) if undo else None}
+    if not isinstance(groups, list):
+        raise TypeError("Send a list of groups.")
+    groups = [
+        {"name": _text(group["name"], limit=60), "nodes": list(group["nodes"])}
+        for group in groups
+    ]
+    grouped = [key for group in groups for key in group["nodes"]]
+    if len(set(grouped)) != len(grouped) or not ids.issuperset(grouped):
+        raise ValueError("Put each item on the canvas in at most one group.")
+    return {"nodes": nodes, "edges": edges, "groups": groups}
+
+
+def _sketch(value: dict) -> dict:
+    board, undo = _sketch_board(value), value.get("undo")
+    if isinstance(undo, list):
+        # Older versions kept only the items from before a layout.
+        undo = {"nodes": undo, "edges": value["edges"], "label": "Tidy the layout"}
+    if undo:
+        label, at = undo["label"], undo.get("at", "")
+        if not isinstance(at, str) or len(at) > 40:
+            raise ValueError("Send when the last change was made.")
+        undo = {**_sketch_board(undo), "label": _text(label, limit=60), "at": at}
+    return {**board, "undo": undo or None}
 
 
 DOCUMENTS = {"brainstorm": _brainstorm, "sketch": _sketch}
@@ -443,7 +491,7 @@ def create_server(
                 elif self.path == ROUTES_ROUTE:
                     result = self._write_routes(body)
                 elif self.path == SKETCH_LAYOUT_ROUTE:
-                    result = {"order": self._sketch_layout(body)}
+                    result = self._sketch_layout(body)
                 elif self.path == ENHANCE_ROUTE:
                     preview = store.preview_task_enhancement(
                         _project_id(body["project"]),
@@ -706,7 +754,7 @@ def create_server(
             return body
 
         @staticmethod
-        def _sketch_layout(body: dict) -> list[str]:
+        def _sketch_layout(body: dict) -> dict:
             nodes = body["nodes"]
             if not isinstance(nodes, list) or not 2 <= len(nodes) <= 60:
                 raise ValueError("Send between two and 60 sketch items.")
@@ -716,7 +764,11 @@ def create_server(
             ]
             if len({card["id"] for card in cards}) != len(cards):
                 raise ValueError("Sketch items must have different IDs.")
-            return ai_sketch_order(cards)
+            if body["action"] == "group":
+                return {"groups": ai_sketch_groups(cards)}
+            if body["action"] == "wording":
+                return {"texts": ai_sketch_wording(cards)}
+            raise ValueError("Choose group or wording.")
 
         def _attempt(self, body: dict) -> tuple[BoardTask, ...]:
             project = _project_id(body["project"])
