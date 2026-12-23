@@ -4,6 +4,7 @@ This needs Playwright and an installed Google Chrome, so CI runs it as its own s
 python -m unittest tests.browser.test_pilot -v
 """
 
+import json
 import re
 import sqlite3
 import struct
@@ -12,6 +13,7 @@ import sys
 import time
 import unittest
 import zlib
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -243,6 +245,26 @@ class PilotTests(unittest.TestCase):
 
     def test_two_tasks_run_through_a_decision_a_restart_and_a_correction(self):
         project, _ = self.pantry()
+        (self.root / "pantry" / "page.py").write_text(
+            "import items\n", encoding="utf-8"
+        )
+        self.git("add", "page.py")
+        self.git("commit", "-m", "Add a user of the item list")
+        task = next(
+            t for t in self.store.board_tasks(project.id, 1) if t.title == "Item list"
+        )
+        checks = (
+            replace(task.checks[0], kind="unit", criteria=("AC-1",)),
+            Check(
+                "Optional example",
+                f'"{PYTHON}" -c "raise SystemExit(1)"',
+                required=False,
+            ),
+        )
+        self.store.save_board_task(
+            project.id, 1, replace(task, checks=checks), create=False
+        )
+        self.store.approve_checks(project.id, 1, task.id, checks)
         page = self.page
         self.open(f"/?project={project.id}")
         expect(self.lane("Waiting")).to_contain_text("Waits for Expiry dates")
@@ -299,6 +321,42 @@ class PilotTests(unittest.TestCase):
         expect(unit.get_by_role("cell").last).to_have_text(
             re.compile(r"^(under 0\.1|\d+\.\d) s$")
         )
+        expect(unit.get_by_role("cell").first).to_contain_text("Unit tests")
+        expect(unit.get_by_text("AC-1", exact=True)).to_be_visible()
+        optional = page.get_by_role("row").filter(
+            has=page.get_by_role("rowheader", name="Optional example")
+        )
+        expect(optional.get_by_text("Optional", exact=True)).to_be_visible()
+        expect(optional.get_by_text("Failed", exact=True)).to_be_visible()
+        expect(merge).to_be_enabled()
+        expect(
+            page.get_by_role("region", name="What this affects").get_by_text(
+                "page.py", exact=True
+            )
+        ).to_be_visible()
+        expect(page.get_by_text("Blocked: Unit failed.")).to_be_visible()
+        current = next(
+            t for t in self.store.board_tasks(project.id, 1) if t.id == task.id
+        )
+        report = {
+            "schema_version": 1,
+            "cases": [
+                {
+                    "id": task.id,
+                    "run": {"commit": current.attempts[0].result.commit},
+                    "metrics": {"quality": {"score": 0.2, "status": "fail"}},
+                }
+            ],
+        }
+        page.get_by_label("Import Pomona report").set_input_files(
+            {
+                "name": "report.json",
+                "mimeType": "application/json",
+                "buffer": json.dumps(report).encode(),
+            }
+        )
+        expect(page.get_by_text("0.2 · fail")).to_be_visible()
+        expect(merge).to_be_enabled()
 
         # A merge that waits for approval is listed in Needs you.
         page.get_by_role("link", name="Needs you").click()
@@ -315,7 +373,11 @@ class PilotTests(unittest.TestCase):
             page.get_by_role("link", name="Open http://127.0.0.1:9/")
         ).to_be_visible()
         self.click("Stop prototype")
-        expect(page.get_by_text("Running. ")).to_be_hidden()
+        expect(
+            page.get_by_role("region", name="Open the prototype").get_by_text(
+                "Running. "
+            )
+        ).to_be_hidden()
 
         approved = next(
             t.approved_commit

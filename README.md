@@ -87,7 +87,7 @@ Projects saved in the browser by an older version are copied to the coordinator 
 
 After the spec is approved, open the **Task board**.
 
-- Give each task a goal, the acceptance criteria it meets, its prerequisites, and its required checks. A check is a command, or just a name when a person reviews it.
+- Give each task a goal, the acceptance criteria it meets, its prerequisites, and its checks. A check is a command, or just a name when a person reviews it. After saving it, open **Check kinds, criteria and gates** in the task editor to set its kind, link criteria, or make it optional.
 - Choose **Approve checks** on the card. Checks can't run or count until you do.
 - The board and dependency graph update together. The board also lists any criteria that no task covers.
 - Add tags, then use **Filter by tag** to narrow the board. The graph highlights matches and keeps their dependencies visible.
@@ -158,9 +158,11 @@ python -m coordinator.verification --project <project-id> launch <task-id> --wor
 - Each check records how long it ran, shown under **Took** in **Ready to merge**.
 - Use `review` to record a check that has no command.
 - Check commands run without a shell, so `&&` and pipes don't work.
-- To score a result in [Pomona](https://github.com/madelineyounes/agent-eval-harness), also `run` the starting commit, then use `export --baseline <starting-commit>`.
+- To score a result in [Pomona](https://github.com/madelineyounes/agent-eval-harness), also `run` the starting commit, then use `export --baseline <starting-commit>`. Score that suite in Pomona and import its JSON report in **Ready to merge**. Arachne accepts a case only when its task ID and full commit ID match the current candidate. The metric scores and statuses are advisory and stay separate from required checks.
 
-**Integration branch.** `approve` merges the commit into a local branch named `arachne/integration-<start of project ID>`, then reruns the checks for every included task. If the merge conflicts or a check fails, nothing changes and **Needs you** lists the affected tasks, files, and checks. Tasks that depend on approved work start from this combined commit. Approving never touches `main` or GitHub; merge the pull request yourself when ready.
+**Ready to merge** lists required and optional checks, their linked acceptance criteria, and earlier attempts' results for the current check definitions. Optional failures are visible and only required passing checks gate approval. **What this affects** uses the import map at the candidate commit and compares its changed and affected files with other attempts' live edits. It can miss non-import dependencies or files outside the map. The caps card shows the task's attempt count and reported token usage, with unknown values where the runner omits measurements. Running time, spend and retry limits still apply per attempt. Turn counts, review-round counts and their limits remain unavailable in the runner contract. Pomona reports are imported by the builder because scoring remains a separate tool.
+
+**Integration branch.** `approve` merges the commit into a local branch named `arachne/integration-<start of project ID>`, then reruns approved command checks for every included task. If the merge conflicts or a required check fails, nothing changes and **Needs you** lists the affected tasks, files, and checks. Tasks that depend on approved work start from this combined commit. Approving never touches `main` or GitHub; merge the pull request yourself when ready.
 
 ### 5. Learn why the code looks the way it does
 

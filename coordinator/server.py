@@ -253,17 +253,40 @@ DOCUMENTS = {"brainstorm": _brainstorm, "sketch": _sketch}
 
 def _checks(values) -> tuple[Check, ...]:
     if not isinstance(values, list) or len(values) > 20:
-        raise ValueError("Send up to 20 required checks.")
-    checks = tuple(
-        Check(
-            _text(value["name"], limit=120),
-            _text(value["command"], limit=500, required=False),
+        raise ValueError("Send up to 20 checks.")
+    checks = []
+    for value in values:
+        if not isinstance(value, dict):
+            raise TypeError("Send checks as objects.")
+        kind = value.get("kind", "")
+        criteria = value.get("criteria", [])
+        required = value.get("required", True)
+        if kind not in (
+            "",
+            "command",
+            "unit",
+            "journey",
+            "build",
+            "repository",
+            "review",
+        ):
+            raise ValueError("Choose a listed check kind.")
+        if not isinstance(criteria, list) or not isinstance(required, bool):
+            raise TypeError(
+                "Send linked criteria and the required state for each check."
+            )
+        checks.append(
+            Check(
+                _text(value["name"], limit=120),
+                _text(value["command"], limit=500, required=False),
+                kind=kind,
+                criteria=tuple(dict.fromkeys(_text(key, limit=40) for key in criteria)),
+                required=required,
+            )
         )
-        for value in values
-    )
     if len({check.name.lower() for check in checks}) != len(checks):
-        raise ValueError("Give each required check a different name.")
-    return checks
+        raise ValueError("Give each check a different name.")
+    return tuple(checks)
 
 
 def _run_limits(body: dict) -> RunLimits:
@@ -444,7 +467,22 @@ def create_server(
                 elif route.path == REVIEWS_ROUTE:
                     revision = _revision(int(query["revision"][0]))
                     task, commit = _project_id(query["task"][0]), query["commit"][0]
-                    result = reviews.diff(project, revision, task, commit)
+                    if query.get("impact") == ["1"]:
+                        reviews.candidate(project, revision, task, commit)
+                        tasks = store.board_tasks(project, revision)
+                        result = build.describe(
+                            store.checkout(project), project, tasks, commit=commit
+                        )
+                        result["attempts"] = [
+                            {
+                                "attempt": row["attempt"],
+                                "task": row["task"],
+                                "files": row["files"],
+                            }
+                            for row in result.get("attempts", [])
+                        ]
+                    else:
+                        result = reviews.diff(project, revision, task, commit)
                     self._json(HTTPStatus.OK, result)
                 else:
                     revision = _revision(int(query["revision"][0]))
@@ -723,6 +761,8 @@ def create_server(
                 name, note = _text(body["check"], limit=120), body["note"]
                 note = _text(note, limit=4_000)
                 reviews.record(*candidate, CheckResult(name, "", body["result"], note))
+            elif action == "pomona":
+                reviews.import_pomona(*candidate, body["report"])
             elif action == "approve":
                 reviews.approve(*candidate, _text(body["launch"], limit=500))
             elif action == "open":
@@ -739,7 +779,7 @@ def create_server(
                 )
             else:
                 raise ValueError(
-                    "Choose check, review, approve, open, stop, or changes."
+                    "Choose check, review, pomona, approve, open, stop, or changes."
                 )
             return store.board_tasks(project, revision)
 

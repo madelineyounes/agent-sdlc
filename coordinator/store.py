@@ -357,6 +357,16 @@ ALTER TABLE attempts ADD COLUMN provider TEXT NOT NULL DEFAULT '';
 ALTER TABLE attempts ADD COLUMN address TEXT NOT NULL DEFAULT '';
 UPDATE attempts SET provider = 'ollama' WHERE host = 'local';
 """,
+    """
+CREATE TABLE pomona_reports (
+    project_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    commit_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    PRIMARY KEY (project_id, task_id, commit_id),
+    FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
+)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -614,11 +624,17 @@ class RepositorySetup:
 
 @dataclass(frozen=True)
 class Check:
-    """A required check. Without a command, a person reviews it."""
+    """A task check. Without a command, a person reviews it."""
 
     name: str
     command: str = ""
     approved: bool = False
+    kind: str = ""
+    criteria: tuple[str, ...] = ()
+    required: bool = True
+
+    def __post_init__(self):
+        object.__setattr__(self, "criteria", tuple(self.criteria))
 
 
 @dataclass(frozen=True)
@@ -1204,9 +1220,9 @@ class Store:
         """Approve the checks the builder saw, unless they have changed since."""
         with self._transaction(write=True) as db:
             self._require_approved_spec(db, project_id, revision)
-            saved = self._required_checks(db, project_id, task_id)
-            if [(c.name, c.command) for c in saved] != [
-                (c.name, c.command) for c in checks
+            saved = self._checks(db, project_id, task_id)
+            if [replace(c, approved=False) for c in saved] != [
+                replace(c, approved=False) for c in checks
             ]:
                 raise StaleRevision("The checks changed. Reload them before approving.")
             approved = [{**asdict(check), "approved": True} for check in saved]
@@ -1217,7 +1233,7 @@ class Store:
             )
 
     @staticmethod
-    def _required_checks(
+    def _checks(
         db: sqlite3.Connection, project_id: str, task_id: str
     ) -> tuple[Check, ...]:
         row = db.execute(
@@ -1485,16 +1501,19 @@ class Store:
             approved = self._get_spec(db, project_id).approved
             if not set(spec_criteria(approved.criteria)).issuperset(task.criteria):
                 raise ValueError("Choose acceptance criteria from this spec revision.")
+            if any(
+                not set(task.criteria).issuperset(check.criteria)
+                for check in task.checks
+            ):
+                raise ValueError("Link each check to acceptance criteria on this task.")
             # Saving a task never approves a check. An unchanged one stays approved.
             approved_checks = {
-                (check.name, check.command)
-                for check in (
-                    () if create else self._required_checks(db, project_id, task.id)
-                )
+                replace(check, approved=False)
+                for check in (() if create else self._checks(db, project_id, task.id))
                 if check.approved
             }
             checks = [
-                {**asdict(c), "approved": (c.name, c.command) in approved_checks}
+                {**asdict(c), "approved": replace(c, approved=False) in approved_checks}
                 for c in task.checks
             ]
             details = (
@@ -2370,8 +2389,12 @@ class Store:
         if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit):
             raise ValueError("Record results against a full Git commit ID.")
         with self._transaction(write=True) as db:
-            checks = self._required_checks(db, project_id, task_id)
-            if Check(result.name, result.command, True) not in checks:
+            checks = self._checks(db, project_id, task_id)
+            if not any(
+                check.approved
+                and (check.name, check.command) == (result.name, result.command)
+                for check in checks
+            ):
                 raise ValueError("The task has no approved check like this.")
             db.execute(
                 """INSERT OR REPLACE INTO check_results
@@ -2408,12 +2431,30 @@ class Store:
     def check_results(
         self, project_id: str, task_id: str, commit: str
     ) -> tuple[CheckResult, ...]:
-        """List each required check. One without current evidence is missing.
+        """List each check. One without current evidence is missing.
 
         A check the builder has not approved is unapproved, whatever its evidence.
         """
         with self._transaction() as db:
             return self._check_results(db, project_id, task_id, commit)
+
+    def save_pomona_report(
+        self, project: str, task: str, commit: str, report: dict
+    ) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO pomona_reports VALUES (?, ?, ?, ?)",
+                (project, task, commit, json.dumps(report)),
+            )
+
+    def pomona_report(self, project: str, task: str, commit: str) -> dict | None:
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT content FROM pomona_reports"
+                " WHERE project_id = ? AND task_id = ? AND commit_id = ?",
+                (project, task, commit),
+            ).fetchone()
+            return json.loads(row[0]) if row else None
 
     def _check_results(
         self, db: sqlite3.Connection, project_id: str, task_id: str, commit: str
@@ -2431,13 +2472,22 @@ class Store:
             )
             if check.approved
             else CheckResult(check.name, check.command, "unapproved")
-            for check in self._required_checks(db, project_id, task_id)
+            for check in self._checks(db, project_id, task_id)
         )
 
     def _require_passing(
         self, db: sqlite3.Connection, project_id: str, task_id: str, commit: str
     ) -> None:
-        results = self._check_results(db, project_id, task_id, commit)
+        required = {
+            (check.name, check.command)
+            for check in self._checks(db, project_id, task_id)
+            if check.required
+        }
+        results = tuple(
+            result
+            for result in self._check_results(db, project_id, task_id, commit)
+            if (result.name, result.command) in required
+        )
         if not results:
             raise ValueError("Add a required check to the task before approval.")
         blocking = [f"{r.name} ({r.status})" for r in results if r.status != "passed"]
