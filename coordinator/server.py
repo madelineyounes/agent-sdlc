@@ -381,7 +381,10 @@ def create_server(
             """Send / to Welcome, and an older project address to its workspace."""
             page = "project.html" if "project" in parse_qs(query) else "index.html"
             # Rebuild the query so only encoded text reaches the header.
-            query = urlencode(parse_qsl(query))
+            values = parse_qsl(query)
+            if page == "index.html":
+                values.append(("startup", "1"))
+            query = urlencode(values)
             self.send_response(HTTPStatus.FOUND)
             self.send_header(
                 "Location", f"/web/{page}" + (f"?{query}" if query else "")
@@ -710,6 +713,7 @@ def create_server(
                 number = spec.approved.number if spec.approved else None
                 tasks = store.board_tasks(project.id, number) if number else ()
                 found = reviews.describe(project.id, tasks)
+                attempts = [attempt for task in tasks for attempt in task.attempts]
                 projects.append(
                     {
                         **asdict(project),
@@ -719,9 +723,26 @@ def create_server(
                         "done": sum(task.done for task in tasks),
                         "running": sum(task.state == "In progress" for task in tasks),
                         "needs": needs_you(spec, tasks, found),
+                        "checkout": store.checkout(project.id),
+                        "last_activity": max(
+                            (
+                                at
+                                for attempt in attempts
+                                for at in (
+                                    attempt.created_at,
+                                    attempt.finished_at,
+                                    *(event[2] for event in attempt.events),
+                                )
+                            ),
+                            default="",
+                        ),
                     }
                 )
-            return {"projects": projects}
+            _, proposals = store.library()
+            return {
+                "projects": projects,
+                "proposals": [asdict(item) for item in proposals],
+            }
 
         def _write_plan(self, body: dict) -> dict:
             """Attach a repository, read its plan again, or build on what it says."""

@@ -26,7 +26,7 @@
       <div class="columns">
         <div class="stack">
           <section class="stack" aria-labelledby="recent-title">
-            <h2 id="recent-title">Your projects</h2>
+            <h2 id="recent-title">Your projects <kbd>O</kbd></h2>
             <ul id="projects" class="plain"></ul>
           </section>
           <section id="browser-projects" class="card" aria-labelledby="browser-projects-title" hidden>
@@ -37,6 +37,7 @@
           </section>
           <section class="stack" aria-labelledby="start-title">
             <h2 id="start-title">Start</h2>
+            <p class="small muted">New project <kbd>N</kbd> · Attach repository <kbd>R</kbd></p>
             <div id="start" class="stack"></div>
           </section>
         </div>
@@ -50,6 +51,18 @@
             <ul id="running" class="plain"></ul>
           </section>
           <section id="appearance" tabindex="-1" aria-label="Settings"></section>
+          <section class="stack" aria-labelledby="walkthrough-title">
+            <h2 id="walkthrough-title">Walkthroughs</h2>
+            <details class="card">
+              <summary>From sketch to spec</summary>
+              <p>Open a project and use Brainstorm to sketch the journey and collect references. In Specs, turn your notes into acceptance criteria, then approve the revision to start planning tasks.</p>
+            </details>
+            <details class="card">
+              <summary>How checks guard a prototype</summary>
+              <p>Add required checks to a task on the Roadmap. After its attempt leaves a candidate, open Ready to merge to see check results and launch the prototype. Only approve a candidate after its required checks pass.</p>
+            </details>
+          </section>
+          <label class="choice"><input type="checkbox" id="show-welcome" checked> Show this page when Arachne opens</label>
         </div>
       </div>
     </main>
