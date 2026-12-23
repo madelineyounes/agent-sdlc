@@ -15,7 +15,23 @@ Arachne coordinates tasks and owns the worktree, session record, approval state,
 - **Observe.** Emit progress, requests for input, and a terminal result in a versioned event format. Record artifacts and model or tool usage when the runner reports them. Treat unknown events as diagnostic data and keep sensitive fields out of the shared handoff cache.
 - **Control.** Advertise only controls verified on the installed runner, such as stop, resume, and live messages. Confirm that work stopped before releasing the slot. Queue handoffs for a later turn if live messages are unavailable. If the original session cannot resume, label a new attempt and link the previous evidence.
 
-The scheduler calls the adapter for the runner selected by role or repository configuration. A route's model reaches the adapter as `RunRequest.model`, and `RunRequest.local` says it runs on this computer through Ollama. Codex receives `--model`, plus `--oss` for a local model. Claude Code receives `--model` and refuses a local model, which has not been verified. Neither flag has been checked against a live CLI yet. The router checks runner and model compatibility together. A local-only route must resolve to a local model supported by that adapter. Runner-specific credentials and native session data stay with the runner. The coordinator accounts for each execution slot, including delegated work it controls.
+The scheduler calls the adapter for the runner selected by role or repository configuration. A route's model reaches the adapter as `RunRequest.model`, and `RunRequest.local` says it runs on this computer through Ollama. Codex receives `--model`, plus `--oss --local-provider ollama` for a local model. The same loopback Ollama address used for discovery is passed to Codex. Claude Code receives `--model` and refuses a local model. Cline's headless adapter cannot select a model, so it is unavailable for routes. The router checks runner and model compatibility together. A local-only project always uses routes, including when a runner is chosen manually. If no eligible route is available, the task waits with its requested changes, retry count and guidance. Runner-specific credentials and native session data stay with the runner. The coordinator accounts for each execution slot, including delegated work it controls.
+
+### Verify live model routes
+
+Set `ARACHNE_LIVE_CODEX` to the native Codex executable and set either
+`ARACHNE_LIVE_LOCAL_MODEL` to an installed Ollama model or
+`ARACHNE_LIVE_HOSTED_MODEL` to a model available to your Codex login. Run
+`python -m unittest tests.test_routing.LiveRoutingTests -v` from the repository
+root. The smoke tests dispatch through the real router and check the saved model,
+host, revision, native session and token usage in a disposable Git repository.
+
+On 23 December 2026, the local smoke test passed with Codex 0.179.0 on Windows
+and Ollama `qwen3.5:9b`. An earlier file-writing task reached the model but its
+nested sandbox denied tool writes. The hosted smoke test was blocked when Codex
+could not write to its login directory in the restricted verification
+environment. Run it from a normal authenticated Codex installation to complete
+hosted verification.
 
 ### Requests for input
 
