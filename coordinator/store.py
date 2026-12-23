@@ -1872,22 +1872,27 @@ class Store:
                 (project_id, attempt, kind, message),
             )
 
-    def mark_paused(self, project_id: str, attempt: str, message: str) -> None:
-        """Pause a running attempt. Its later events no longer change its status."""
+    def mark_halted(
+        self, project_id: str, attempt: str, status: str, message: str
+    ) -> None:
+        """Record a builder's pause or stop once the session has ended."""
+        if status not in ("paused", "stopped"):
+            raise ValueError("Choose paused or stopped.")
         with self._transaction(write=True) as db:
             result = db.execute(
-                f"""UPDATE attempts SET status = 'paused', finished_at = {NOW}
-                   WHERE project_id = ? AND id = ? AND status = 'running'""",  # nosec B608: Fixed text.
-                (project_id, attempt),
+                f"""UPDATE attempts SET status = ?, finished_at = {NOW}
+                   WHERE project_id = ? AND id = ?
+                       AND status IN ('running', 'stopped', 'succeeded', 'failed', 'needs_input')""",  # nosec B608: Fixed text.
+                (status, project_id, attempt),
             )
             if result.rowcount == 0:
                 raise ValueError(
-                    "Only a running attempt can be paused. Reload the page."
+                    f"Only a running attempt can be {status}. Reload the page."
                 )
             db.execute(
                 f"""INSERT INTO attempt_events (project_id, attempt_id, kind, message, at)
-                   VALUES (?, ?, 'paused', ?, {NOW})""",  # nosec B608: Fixed text.
-                (project_id, attempt, message),
+                   VALUES (?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
+                (project_id, attempt, status, message),
             )
 
     def add_comment(
