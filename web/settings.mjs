@@ -1,4 +1,5 @@
 import { choice, field, h } from "./dom.mjs";
+import { routesCards } from "./routes.mjs";
 
 const mats = ["green", "black", "blue", "cream"];
 
@@ -81,6 +82,7 @@ export function settingsView(context) {
       context.board
         ? h("div", { class: "columns" }, runCard(context), limitsCard(context))
         : h("p", { class: "note" }, "Approve a spec to set up runs for this project."),
+      routesCards(context),
       h("div", { class: "columns" }, appearanceCard(), runnersCard(context)),
     ],
   };
