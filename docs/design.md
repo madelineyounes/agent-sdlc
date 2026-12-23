@@ -114,6 +114,12 @@ provider = "ollama"
 model = "<installed-coding-model-id>"
 max_parallel = 1
 
+[models.local_unsloth]
+provider = "unsloth"
+model = "<loaded-model-id>"
+url = "http://127.0.0.1:8888"
+credential_env = "AGENT_SDLC_UNSLOTH_API_KEY"
+
 [routes]
 planning = ["hosted_coding"]
 implementation = ["hosted_coding"]
@@ -126,11 +132,11 @@ local_only = true
 
 [repositories."owner/private-project".routes]
 planning = ["local_coding"]
-implementation = ["local_coding"]
+implementation = ["local_coding", "local_unsloth"]
 review = ["local_coding"]
 ```
 
-Repository routes override the default for that role. Ordered routes can name fallback models. Filter them against repository policies before selecting a model. If a local-only repo has no eligible route, show why it is waiting and ask for a local route. Keep credentials out of the database and handoff files. Ollama is the proposed local adapter. [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling)
+Repository routes override the default for that role. Ordered routes can name fallback models. Filter them against repository policies before selecting a model. If a local-only repo has no eligible route, show why it is waiting and ask for a local route. Keep credentials out of the database and handoff files. A local model runs on Ollama or Unsloth, at an http address on this computer. The Unsloth API key comes from an environment variable and reaches only the runner that uses it. See [local model servers](runners.md#local-model-servers). [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling) · [Unsloth API](https://unsloth.ai/docs/basics/api)
 
 ## Runtime acceptance cases
 

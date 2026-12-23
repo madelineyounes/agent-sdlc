@@ -1,11 +1,15 @@
 import { facts, h } from "./dom.mjs";
 import { active, mergeable, money } from "./format.mjs";
 import { emptyState } from "./shell.mjs";
+import { PROVIDER_NAMES, serverFor } from "./routes.mjs";
 import { minutesText } from "./timeline.mjs";
+
+// A local model runs on Ollama unless it says otherwise. Hosted has no provider.
+const providerOf = ({ host = "", provider = "" }) => host === "local" ? provider || "ollama" : "";
 
 // A route is a runner, a model, and where the model runs. An attempt the builder
 // started with a runner of their choice has no model, so it uses the runner's default.
-export const routeKey = ({ runner_id, runner, model = "", host = "" }) => `${runner_id || runner}|${model}|${host}`;
+export const routeKey = item => `${item.runner_id || item.runner}|${item.model ?? ""}|${item.host ?? ""}|${providerOf(item)}`;
 
 const finished = attempt => !active.includes(attempt.status) && !["needs_input", "paused"].includes(attempt.status);
 const failed = attempt => ["failed", "interrupted"].includes(attempt.status) || attempt.result?.outcome === "error";
@@ -39,30 +43,38 @@ export function configuredRoutes(config, project) {
   const entries = own.length ? own : config.routes?.implementation ?? [];
   return entries.map((entry, index) => {
     const model = config.models.find(({ key }) => key === entry.model);
-    return model && { ...entry, modelId: model.model, host: model.host, order: index + 1, of: entries.length,
+    return model && { ...entry, modelId: model.model, host: model.host, provider: model.provider ?? "", url: model.url ?? "", order: index + 1, of: entries.length,
       paused: (config.paused ?? []).some(pair => pair.runner === entry.runner && pair.model === entry.model) };
   }).filter(Boolean);
 }
 
 // One row per route that ran here or is set up, with what is known about it. Null is unknown.
-export function routeHealth(tasks, reviews, { config = null, project = "", runners = [], ollama = null } = {}) {
+export function routeHealth(tasks, reviews, { config = null, project = "", runners = [], servers = null } = {}) {
   const rows = new Map();
-  const row = (runner, model, host) => {
-    const key = `${runner}|${model}|${host}`;
-    if (!rows.has(key)) rows.set(key, { key, runner, model, host, attempts: [], tasks: new Set(), first: [], verifiedTasks: new Set(), route: null });
+  const row = (runner, model, host, provider = "", url = "") => {
+    const key = routeKey({ runner, model, host, provider });
+    if (!rows.has(key)) {
+      rows.set(key, { key, runner, model, host, provider: providerOf({ host, provider }), url,
+        attempts: [], tasks: new Set(), first: [], verifiedTasks: new Set(), route: null });
+    }
     return rows.get(key);
   };
   for (const task of tasks) {
     const oldest = task.attempts.at(-1);
     for (const attempt of task.attempts) {
-      const found = row(attempt.runner_id || attempt.runner, attempt.model, attempt.host);
+      const found = row(attempt.runner_id || attempt.runner, attempt.model, attempt.host, attempt.provider, attempt.address);
       found.attempts.push(attempt);
       found.tasks.add(task.id);
       if (attempt === oldest) found.first.push(verified(task, attempt, reviews[task.id]));
       if (verified(task, attempt, reviews[task.id])) found.verifiedTasks.add(task.id);
     }
   }
-  for (const route of configuredRoutes(config, project)) row(route.runner, route.modelId, route.host).route = route;
+  for (const route of configuredRoutes(config, project)) {
+    const found = row(route.runner, route.modelId, route.host, route.provider);
+    found.route = route;
+    // The address in Settings is the one routing asks now.
+    found.url = route.url;
+  }
   return [...rows.values()].map(found => {
     const runner = runners.find(({ id }) => id === found.runner);
     const done = found.attempts.filter(finished);
@@ -75,7 +87,7 @@ export function routeHealth(tasks, reviews, { config = null, project = "", runne
     let streak = 0;
     while (streak < recent.length && failed(recent[streak])) streak += 1;
     const result = {
-      key: found.key, runner: found.runner, model: found.model, host: found.host, route: found.route,
+      key: found.key, runner: found.runner, model: found.model, host: found.host, provider: found.provider, route: found.route,
       name: runner?.name ?? found.runner,
       attempts: found.attempts.length,
       tasks: [...found.tasks],
@@ -86,21 +98,26 @@ export function routeHealth(tasks, reviews, { config = null, project = "", runne
       failedStreak: streak,
       latest: recent[0] ?? null,
     };
-    return { ...result, ...condition(result, runner, ollama) };
+    const server = found.host === "local" && servers ? serverFor(servers, found.provider, found.url) : null;
+    return { ...result, ...condition(result, runner, server) };
   }).sort((one, two) => (one.route?.order ?? 99) - (two.route?.order ?? 99) || two.attempts - one.attempts || one.key.localeCompare(two.key));
 }
 
 // What is wrong with a route, if anything, and what the builder can do next.
-function condition(row, runner, ollama) {
+function condition(row, runner, server) {
   if (row.route?.paused) return { status: "Paused", problem: "You paused this route. Routing passes over it.", next: "resume" };
   if (runner && !runner.available) {
     return { status: "Offline", problem: `${runner.name} is not available here. ${runner.detail || ""}`.trim(), next: "settings" };
   }
-  if (row.host === "local" && ollama && !ollama.running) {
-    return { status: "Offline", problem: `Ollama is not running at ${ollama.url}. Start it, then reload this page.`, next: "settings" };
+  if (server && !server.running) {
+    const key = server.provider === "unsloth" ? " and check that AGENT_SDLC_UNSLOTH_API_KEY is its API key" : "";
+    const where = server.url ? ` at ${server.url}` : `: ${server.error}`;
+    return { status: "Offline", problem: `${server.name} is not running${where}. Start it${key}, then reload this page.`, next: "settings" };
   }
-  if (row.host === "local" && ollama?.running && row.model && !ollama.models.includes(row.model)) {
-    return { status: "Offline", problem: `${row.model} is not installed in Ollama. Run ollama pull ${row.model}, then reload this page.`, next: "settings" };
+  if (server?.running && row.model && !server.models.includes(row.model)) {
+    const fix = server.provider === "unsloth" ? `Load ${row.model} in Unsloth` : `Run ollama pull ${row.model}`;
+    const verb = server.provider === "unsloth" ? "loaded" : "installed";
+    return { status: "Offline", problem: `${row.model} is not ${verb} in ${server.name}. ${fix}, then reload this page.`, next: "settings" };
   }
   if (row.failedStreak >= 2) {
     const note = row.latest?.result?.note || row.latest?.events?.at(-1)?.[1] || "";
@@ -117,8 +134,9 @@ export function sharedTasks(tasks) {
     .map(({ task, routes }) => ({ task, routes: routes.size }));
 }
 
-export function routeLabel({ name, model, host }) {
-  const where = host === "local" ? "on this computer" : host === "hosted" ? "hosted" : "where it ran is not recorded";
+export function routeLabel({ name, model, host, provider = "" }) {
+  const through = PROVIDER_NAMES[provider] ? ` through ${PROVIDER_NAMES[provider]}` : "";
+  const where = host === "local" ? `on this computer${through}` : host === "hosted" ? "hosted" : "where it ran is not recorded";
   return `${name} · ${model || "its default model"} · ${where}`;
 }
 
@@ -171,7 +189,7 @@ function selectedCard(row, context, shared) {
 function comparison(task, context) {
   const { board } = context;
   const { project, runners, routes } = context;
-  const rows = routeHealth([task], board.reviews, { config: routes?.config, project: project.id, runners, ollama: routes?.ollama })
+  const rows = routeHealth([task], board.reviews, { config: routes?.config, project: project.id, runners, servers: routes?.servers })
     .filter(row => row.attempts);
   return h("section", { class: "card stack", "aria-labelledby": "compare-title" },
     h("h2", { id: "compare-title" }, `${task.title} on ${rows.length} route${rows.length === 1 ? "" : "s"}`),
@@ -193,7 +211,7 @@ export function healthView(context) {
   const view = { title: "Agents", heading: "Agent health", tabs: tabs("health"),
     lead: "How each route is doing in this project: a route is a runner, a model, and where the model runs." };
   const tasks = board?.tasks ?? [];
-  const rows = routeHealth(tasks, board?.reviews ?? {}, { config: routes?.config, project: project.id, runners, ollama: routes?.ollama });
+  const rows = routeHealth(tasks, board?.reviews ?? {}, { config: routes?.config, project: project.id, runners, servers: routes?.servers });
   if (!rows.length) {
     return { ...view, body: [emptyState("No routes yet", "Start a task, or set up routes in Settings, and each route's health appears here.",
       h("a", { class: "primary", href: "#settings" }, "Set up routes"))] };
@@ -210,7 +228,7 @@ export function healthView(context) {
     ...view,
     note: `${rows.reduce((sum, row) => sum + row.attempts, 0)} attempts on ${ran} route${ran === 1 ? "" : "s"}`,
     body: [
-      !routes && h("p", { class: "note" }, "Checking routes and Ollama."),
+      !routes && h("p", { class: "note" }, "Checking routes and local model servers."),
       attention.length > 0 && h("section", { class: "note pink", role: "status", "aria-labelledby": "attention-title" },
         h("strong", { id: "attention-title" }, `${attention.length} route${attention.length === 1 ? " needs" : "s need"} attention. `),
         attention.map(row => `${routeLabel(row)}: ${row.problem} `)),

@@ -18,7 +18,7 @@ from threading import Event, Thread
 from typing import Protocol
 from uuid import UUID, uuid4
 
-from coordinator.routing import ollama_url
+from coordinator.routing import provider_url
 from coordinator.slots import run_in_slot
 from coordinator.store import Question, Store
 from coordinator.worktrees import allocate_worktree
@@ -122,6 +122,9 @@ class RunRequest:
     # runner's own default.
     model: str = ""
     local: bool = False
+    # For a local model: "ollama" or "unsloth", and the server's http address.
+    provider: str = ""
+    address: str = ""
 
     def directory(self) -> Path:
         directory = self.worktree.resolve(strict=True)
@@ -433,6 +436,26 @@ class CodexSession(CliSession):
         self.close()
 
 
+def codex_unsloth(address: str) -> list[str]:
+    """Point Codex at an Unsloth server as a custom OpenAI-compatible provider.
+
+    Routing checked the address is plain http on this computer, so it is safe
+    inside the TOML string. Codex reads the key from UNSLOTH_API_KEY.
+    """
+    # Codex speaks only the Responses API; Unsloth serves it at /v1/responses.
+    # shortcut: not yet run against a live Unsloth server with Codex.
+    provider = (
+        f'{{name="Unsloth", base_url="{address}/v1",'
+        ' env_key="UNSLOTH_API_KEY", wire_api="responses"}'
+    )
+    return [
+        "-c",
+        'model_provider="unsloth"',
+        "-c",
+        f"model_providers.unsloth={provider}",
+    ]
+
+
 class CodexRunner:
     environment = ("CODEX_HOME", "CODEX_API_KEY")
 
@@ -471,10 +494,18 @@ class CodexRunner:
             "--sandbox",
             "workspace-write",
         ]
-        overrides = None
-        if request.local:
+        overrides = {}
+        if request.local and request.provider == "unsloth":
+            args += codex_unsloth(request.address)
+            # The key reaches only this process, under the name the provider names.
+            key = os.environ.get("AGENT_SDLC_UNSLOTH_API_KEY", "")
+            if key:
+                overrides["UNSLOTH_API_KEY"] = key
+        elif request.local:
             args += ["--oss", "--local-provider", "ollama"]
-            overrides = {"CODEX_OSS_BASE_URL": f"{ollama_url()}/v1"}
+            # The same loopback address routing asked, so Codex finds the model.
+            address = request.address or provider_url("ollama")
+            overrides["CODEX_OSS_BASE_URL"] = f"{address}/v1"
         if request.model:
             args += ["--model", request.model]
         if resume is not None:

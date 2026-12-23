@@ -5,6 +5,7 @@ import time
 import unittest
 from contextlib import closing
 from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -26,6 +27,11 @@ from coordinator.store import (
 from tests.test_pause_and_moves import git
 
 PROJECT = str(uuid4())
+
+
+def nothing(*_):
+    """A local server that is running with no models."""
+    return set()
 
 
 class Missing(ScriptedRunner):
@@ -74,6 +80,18 @@ MODELS = [
 ]
 
 
+UNSLOTH = {
+    "key": "studio",
+    "model": "qwen3-coder",
+    "host": "local",
+    "provider": "unsloth",
+    "url": "http://127.0.0.1:8888/",
+    "tools": True,
+    "context": 64_000,
+}
+KEY = {"AGENT_SDLC_UNSLOTH_API_KEY": "unsloth-test-key"}  # nosec B105: fake
+
+
 def config(routes, projects=None, runners=RUNNERS):
     return validate(
         {"models": MODELS, "routes": routes, "projects": projects or {}}, runners
@@ -92,7 +110,7 @@ class SelectionTests(unittest.TestCase):
             PROJECT,
             "implementation",
             RUNNERS,
-            lambda: set(),
+            lambda *_: set(),
         )
         self.assertEqual(
             (chosen.runner, chosen.model, chosen.host, chosen.revision),
@@ -109,11 +127,16 @@ class SelectionTests(unittest.TestCase):
             {PROJECT: {"routes": {"implementation": [route("codex", "coder")]}}},
         )
         chosen = select(
-            settings, 1, PROJECT, "implementation", RUNNERS, lambda: {"qwen-coder:7b"}
+            settings,
+            1,
+            PROJECT,
+            "implementation",
+            RUNNERS,
+            lambda *_: {"qwen-coder:7b"},
         )
         self.assertEqual((chosen.model, chosen.host), ("qwen-coder:7b", "local"))
         self.assertTrue(chosen.label.startswith("Project implementation route 1"))
-        other = select(settings, 1, str(uuid4()), "implementation", RUNNERS, set)
+        other = select(settings, 1, str(uuid4()), "implementation", RUNNERS, nothing)
         self.assertEqual(other.model, "gpt-big")
 
     def test_local_only_skips_hosted_routes_and_says_why(self):
@@ -122,7 +145,12 @@ class SelectionTests(unittest.TestCase):
             {PROJECT: {"local_only": True}},
         )
         chosen = select(
-            settings, 1, PROJECT, "implementation", RUNNERS, lambda: {"qwen-coder:7b"}
+            settings,
+            1,
+            PROJECT,
+            "implementation",
+            RUNNERS,
+            lambda *_: {"qwen-coder:7b"},
         )
         self.assertEqual(chosen.model, "qwen-coder:7b")
         self.assertIn("route 1", chosen.fallback)
@@ -135,7 +163,7 @@ class SelectionTests(unittest.TestCase):
                 "summary": [route("codex", "tiny")],
             }
         )
-        installed = lambda: {"tiny:1b"}
+        installed = lambda *_: {"tiny:1b"}
         chosen = select(settings, 1, PROJECT, "implementation", RUNNERS, installed)
         self.assertEqual(chosen.model, "gpt-big")
         self.assertIn("tiny:1b has no tool calling", chosen.fallback)
@@ -154,22 +182,24 @@ class SelectionTests(unittest.TestCase):
             },
             runners=runners,
         )
-        chosen = select(settings, 1, PROJECT, "implementation", runners, lambda: None)
+        chosen = select(
+            settings, 1, PROJECT, "implementation", runners, lambda *_: None
+        )
         self.assertEqual(chosen.runner, "scripted")
         self.assertIn("Missing is not installed", chosen.fallback)
         self.assertIn("Ollama is not running", chosen.fallback)
-        chosen = select(settings, 1, PROJECT, "implementation", runners, set)
+        chosen = select(settings, 1, PROJECT, "implementation", runners, nothing)
         self.assertIn("qwen-coder:7b is not installed in Ollama", chosen.fallback)
 
     def test_no_route_explains_itself_and_asks_for_a_local_one(self):
         with self.assertRaisesRegex(NoRoute, "No implementation route is set up"):
-            select(config({}), 0, PROJECT, "implementation", RUNNERS, set)
+            select(config({}), 0, PROJECT, "implementation", RUNNERS, nothing)
         settings = config(
             {"implementation": [route("codex", "big")]},
             {PROJECT: {"local_only": True}},
         )
         with self.assertRaisesRegex(NoRoute, "Add a local route in Settings"):
-            select(settings, 1, PROJECT, "implementation", RUNNERS, set)
+            select(settings, 1, PROJECT, "implementation", RUNNERS, nothing)
 
     def test_a_paused_route_is_passed_over_until_the_builder_resumes_it(self):
         routes = {"implementation": [route("codex", "big"), route("scripted", "big")]}
@@ -178,14 +208,14 @@ class SelectionTests(unittest.TestCase):
             RUNNERS,
         )
         self.assertEqual(paused["paused"], [route("codex", "big")])
-        chosen = select(paused, 2, PROJECT, "implementation", RUNNERS, set)
+        chosen = select(paused, 2, PROJECT, "implementation", RUNNERS, nothing)
         self.assertEqual(chosen.runner, "scripted")
         self.assertIn("route 1: Codex with gpt-big", chosen.fallback)
         self.assertIn("you paused this route", chosen.fallback)
         resumed = config(routes)
         self.assertNotIn("paused", resumed)
         self.assertEqual(
-            select(resumed, 3, PROJECT, "implementation", RUNNERS, set).runner,
+            select(resumed, 3, PROJECT, "implementation", RUNNERS, nothing).runner,
             "codex",
         )
         for bad in ([route("nobody", "big")], [route("codex", "gone")], ["x"], {}):
@@ -235,6 +265,135 @@ class SelectionTests(unittest.TestCase):
             )
             self.assertEqual(installed_models(), {"local:latest", "local"})
 
+    def test_a_local_model_names_its_server_and_an_address_on_this_computer(self):
+        saved = validate({"models": [MODELS[1], UNSLOTH]}, RUNNERS)["models"]
+        # A local model saved before providers existed runs on Ollama.
+        self.assertEqual((saved[0]["provider"], saved[0]["url"]), ("ollama", ""))
+        self.assertEqual(
+            (saved[1]["provider"], saved[1]["url"]),
+            ("unsloth", "http://127.0.0.1:8888"),
+        )
+        for url in (
+            "http://example.com:8888",
+            "https://127.0.0.1:8888",
+            "http://127.0.0.1:8888/v1",
+            "http://user@127.0.0.1:8888",
+            "http://127.0.0.1:8888?x=1",
+        ):
+            with self.subTest(url), self.assertRaisesRegex(ValueError, "this computer"):
+                validate({"models": [{**UNSLOTH, "url": url}]}, RUNNERS)
+        with self.assertRaisesRegex(ValueError, "Ollama or Unsloth"):
+            validate({"models": [{**UNSLOTH, "provider": "lmstudio"}]}, RUNNERS)
+        other = {**RUNNERS, "other": Recording("Other")}
+        with self.assertRaisesRegex(ValueError, "other can't use a model served by"):
+            validate(
+                {
+                    "models": [UNSLOTH],
+                    "routes": {"implementation": [route("other", "studio")]},
+                },
+                other,
+            )
+
+
+class ProviderTests(unittest.TestCase):
+    def settings(self, routes, projects=None):
+        return validate(
+            {
+                "models": [*MODELS, UNSLOTH],
+                "routes": routes,
+                "projects": projects or {},
+            },
+            RUNNERS,
+        )
+
+    def test_an_unsloth_route_runs_on_the_model_its_server_has_loaded(self):
+        asked = []
+
+        def servers(provider, address):
+            asked.append((provider, address))
+            return {"qwen3-coder"} if provider == "unsloth" else None
+
+        settings = self.settings(
+            {"implementation": [route("codex", "coder"), route("codex", "studio")]}
+        )
+        chosen = select(settings, 1, PROJECT, "implementation", RUNNERS, servers)
+        self.assertEqual(
+            (chosen.model, chosen.host, chosen.provider, chosen.address),
+            ("qwen3-coder", "local", "unsloth", "http://127.0.0.1:8888"),
+        )
+        self.assertIn("Codex with qwen3-coder (Unsloth)", chosen.label)
+        self.assertIn("Ollama is not running", chosen.fallback)
+        self.assertEqual(
+            asked,
+            [
+                ("ollama", "http://127.0.0.1:11434"),
+                ("unsloth", "http://127.0.0.1:8888"),
+            ],
+        )
+
+    def test_a_local_only_project_waits_when_neither_server_has_the_model(self):
+        local = {"local_only": True}
+        settings = self.settings(
+            {"implementation": [route("codex", "coder"), route("codex", "studio")]},
+            {PROJECT: local},
+        )
+        with self.assertRaises(NoRoute) as raised:
+            select(settings, 1, PROJECT, "implementation", RUNNERS, nothing)
+        message = str(raised.exception)
+        self.assertIn("qwen-coder:7b is not installed in Ollama", message)
+        self.assertIn("qwen3-coder is not loaded in Unsloth", message)
+        self.assertIn("start Ollama or Unsloth", message)
+        with self.assertRaises(NoRoute) as raised:
+            select(settings, 1, PROJECT, "implementation", RUNNERS, lambda *_: None)
+        self.assertIn("AGENT_SDLC_UNSLOTH_API_KEY", str(raised.exception))
+        # Either server is enough.
+        ollama = select(
+            settings,
+            1,
+            PROJECT,
+            "implementation",
+            RUNNERS,
+            lambda *_: {"qwen-coder:7b"},
+        )
+        self.assertEqual(ollama.provider, "ollama")
+
+    def test_only_runners_that_can_reach_unsloth_are_offered_it(self):
+        runners = {**RUNNERS, "other": Recording("Other")}
+        settings = validate({"models": [UNSLOTH]}, runners)
+        settings["routes"] = {"implementation": [route("other", "studio")]}
+        with self.assertRaisesRegex(NoRoute, "Other can't use a model served by"):
+            select(settings, 1, PROJECT, "implementation", runners, nothing)
+
+    def test_unsloth_is_asked_for_its_models_with_the_key(self):
+        seen = []
+
+        class Unsloth(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("Authorization")))
+                body = json.dumps({"data": [{"id": "qwen3-coder"}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Unsloth) as server:
+            worker = Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                address = f"http://127.0.0.1:{server.server_port}"
+                with patch.dict("os.environ", KEY):
+                    found = installed_models("unsloth", address)
+            finally:
+                server.shutdown()
+                worker.join()
+        self.assertEqual(found, {"qwen3-coder"})
+        self.assertEqual(seen, [("/v1/models", "Bearer unsloth-test-key")])
+        # Nothing listens there now, so the server counts as not running.
+        self.assertIsNone(installed_models("unsloth", address))
+
 
 class StoreTests(unittest.TestCase):
     def test_routes_are_saved_as_revisions_and_a_stale_save_is_refused(self):
@@ -254,7 +413,8 @@ class StoreTests(unittest.TestCase):
                 columns = {row[1] for row in db.execute("PRAGMA table_info(attempts)")}
             self.assertEqual(version, len(MIGRATIONS))
             self.assertLessEqual(
-                {"model", "host", "route", "route_revision", "fallback"}, columns
+                {"model", "host", "route", "route_revision", "fallback", "provider"},
+                columns,
             )
 
 
@@ -274,7 +434,7 @@ class RoutedAttemptTests(unittest.TestCase):
         self.installed: set[str] | None = None
         self.codex = Recording("Codex")
         self.runners = {"scripted": Recording("Scripted"), "codex": self.codex}
-        self.attempts = Attempts(self.store, self.runners, lambda: self.installed)
+        self.attempts = Attempts(self.store, self.runners, lambda *_: self.installed)
         self.addCleanup(self.attempts.close)
 
     def task(self):
@@ -304,6 +464,28 @@ class RoutedAttemptTests(unittest.TestCase):
         self.assertIn("Ollama is not running", attempt.fallback)
         request = self.codex.requests[-1]
         self.assertEqual((request.model, request.local), ("gpt-big", False))
+
+    def test_an_unsloth_attempt_records_its_server_and_hands_it_to_the_runner(self):
+        settings = validate(
+            {
+                "models": [UNSLOTH],
+                "routes": {"implementation": [route("codex", "studio")]},
+            },
+            self.runners,
+        )
+        self.store.save_routing(0, settings)
+        self.installed = {"qwen3-coder"}
+        self.attempts.start(PROJECT, 1, "first", ROUTED)
+        attempt = self.finished()
+        self.assertEqual(
+            (attempt.model, attempt.host, attempt.provider, attempt.address),
+            ("qwen3-coder", "local", "unsloth", "http://127.0.0.1:8888"),
+        )
+        request = self.codex.requests[-1]
+        self.assertEqual(
+            (request.model, request.local, request.provider, request.address),
+            ("qwen3-coder", True, "unsloth", "http://127.0.0.1:8888"),
+        )
 
     def test_a_local_only_task_waits_then_starts_once_a_route_can_run(self):
         settings = config(
@@ -473,7 +655,7 @@ class RoutesApiTests(unittest.TestCase):
                 Path(folder) / "pilot.sqlite3",
                 0,
                 runners={"codex": Recording("Codex")},
-                local_models=lambda: {"qwen-coder:7b"},
+                local_models=lambda *_: {"qwen-coder:7b"},
             ) as server,
         ):
             worker = Thread(target=server.serve_forever)
@@ -494,9 +676,16 @@ class RoutesApiTests(unittest.TestCase):
                         response = http.getresponse()
                         return response.status, json.loads(response.read())
 
-                status, found = call("GET")
+                with patch.dict("os.environ", KEY):
+                    status, found = call("GET")
                 self.assertEqual((status, found["revision"]), (200, 0))
-                self.assertEqual(found["ollama"]["models"], ["qwen-coder:7b"])
+                ollama, unsloth = found["servers"]
+                self.assertEqual(ollama["models"], ["qwen-coder:7b"])
+                self.assertEqual(
+                    (unsloth["name"], unsloth["url"], unsloth["key"]),
+                    ("Unsloth", "http://127.0.0.1:8888", True),
+                )
+                self.assertNotIn("unsloth-test-key", json.dumps(found))
                 self.assertEqual(found["hosts"]["codex"], ["local", "hosted"])
                 settings = {
                     "models": MODELS[:1],

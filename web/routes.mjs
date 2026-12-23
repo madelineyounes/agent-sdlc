@@ -1,5 +1,29 @@
 import { field, h } from "./dom.mjs";
 
+export const PROVIDER_NAMES = { ollama: "Ollama", unsloth: "Unsloth" };
+
+// The server a local model uses: its own address, else its provider's default.
+export function serverFor(servers, provider = "ollama", url = "") {
+  return servers.find(server => server.provider === provider && (url ? server.url === url : server.default)) ?? null;
+}
+
+// What the Runs choice means for a model. Local models name their server.
+export function hostChoice(value, url = "") {
+  if (value === "hosted") return { host: "hosted" };
+  return { host: "local", provider: value === "unsloth" ? "unsloth" : "ollama", url: url.trim() };
+}
+
+const whereText = model => model.host === "local" ? PROVIDER_NAMES[model.provider ?? "ollama"] : model.host;
+
+function serverText(server) {
+  if (!server.url) return `${server.name}: ${server.error}`;
+  const count = server.models.length;
+  const key = server.provider === "unsloth" && !server.key ? " AGENT_SDLC_UNSLOTH_API_KEY is not set." : "";
+  return server.running
+    ? `${server.name} is running at ${server.url} with ${count} model${count === 1 ? "" : "s"}${count ? `: ${server.models.join(", ")}` : ""}.${key}`
+    : `${server.name} is not running at ${server.url}. Its routes are skipped until it is.${key}`;
+}
+
 // Every change makes a new copy, so a refused save leaves the shown routes alone.
 const copy = config => structuredClone(config);
 const scoped = (config, project) => project ? (config.projects[project] ??= { local_only: false, routes: {} }).routes : config.routes;
@@ -65,30 +89,28 @@ export function effectiveRoutes(config, project, role) {
 export function routeText(entry, models, runners) {
   const model = models.find(({ key }) => key === entry.model);
   const runner = runners.find(({ id }) => id === entry.runner)?.name ?? entry.runner;
-  return model ? `${runner} with ${model.model} (${model.host})` : `${runner} with a removed model`;
+  return model ? `${runner} with ${model.model} (${whereText(model)})` : `${runner} with a removed model`;
 }
 
 function modelsCard(routes, save) {
-  const { config, ollama } = routes;
+  const { config, servers } = routes;
   const submit = event => {
     event.preventDefault();
     const form = event.target.elements;
     save(withModel(config, {
-      key: form.key.value.trim(), model: form.model.value.trim(), host: form.host.value,
+      key: form.key.value.trim(), model: form.model.value.trim(), ...hostChoice(form.host.value, form.url.value),
       tools: form.tools.checked, context: Number(form.context.value),
     }), "routes-model");
   };
   return h("section", { class: "card stack", "aria-labelledby": "models-title" },
     h("h2", { id: "models-title" }, "Models"),
-    h("p", { class: "small muted" }, ollama.running
-      ? `Ollama is running at ${ollama.url} with ${ollama.models.length} model${ollama.models.length === 1 ? "" : "s"}${ollama.models.length ? `: ${ollama.models.join(", ")}` : ""}.`
-      : `Ollama is not running at ${ollama.url}. Local routes are skipped until it is.`),
+    servers.map(server => h("p", { class: "small muted" }, serverText(server))),
     config.models.length
       ? h("div", { class: "scroll" }, h("table", {},
         h("thead", {}, h("tr", {}, ["Name", "Model ID", "Runs", "Tools", "Context", ""].map(name => h("th", { scope: "col" }, name)))),
         h("tbody", {}, config.models.map(model => h("tr", {},
           h("th", { scope: "row" }, model.key), h("td", {}, model.model),
-          h("td", {}, model.host === "local" ? "On this computer" : "Hosted"),
+          h("td", {}, model.host === "local" ? `On this computer, through ${whereText(model)}${model.url ? ` at ${model.url}` : ""}` : "Hosted"),
           h("td", {}, model.tools ? "Yes" : "No"), h("td", {}, model.context.toLocaleString()),
           h("td", {}, h("button", { class: "button", type: "button", "aria-label": `Remove model ${model.key}`,
             onclick: () => save(withoutModel(config, model.key)) }, "Remove")))))))
@@ -96,8 +118,11 @@ function modelsCard(routes, save) {
     h("form", { class: "form", "data-key": "routes-model", onsubmit: submit, "aria-label": "Add a model" },
       h("h3", {}, "Add a model"),
       field("Short name", h("input", { name: "key", required: true, maxlength: 40, pattern: "[a-z0-9][a-z0-9_\\-]*" }), "Lowercase letters, digits, - or _. Routes refer to it."),
-      field("Model ID", h("input", { name: "model", required: true, maxlength: 200 }), "As the runner or Ollama names it. Credentials stay with the runner."),
-      field("Runs", h("select", { name: "host" }, h("option", { value: "hosted" }, "Hosted"), h("option", { value: "local" }, "On this computer, through Ollama"))),
+      field("Model ID", h("input", { name: "model", required: true, maxlength: 200 }), "As the runner, Ollama or Unsloth names it. Credentials stay with the runner."),
+      field("Runs", h("select", { name: "host" }, h("option", { value: "hosted" }, "Hosted"),
+        h("option", { value: "local" }, "On this computer, through Ollama"), h("option", { value: "unsloth" }, "On this computer, through Unsloth"))),
+      field("Local address", h("input", { name: "url", type: "url", maxlength: 200, placeholder: "http://127.0.0.1:8888" }),
+        "Optional, for a local model. Leave it empty to use the server's usual address. Only Codex can use a model served by Unsloth."),
       field("Context in tokens", h("input", { name: "context", type: "number", min: 1, max: 10000000, step: 1, required: true, value: 128000 })),
       h("label", { class: "choice" }, h("input", { name: "tools", type: "checkbox", checked: true }), "Supports tool calling"),
       h("button", { class: "primary" }, "Add model")));

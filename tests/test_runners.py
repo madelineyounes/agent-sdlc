@@ -218,6 +218,56 @@ class RunnerTests(unittest.TestCase):
         session = runner.start(request)
         return session, list(session.events())
 
+    def test_codex_reaches_a_local_model_only_through_the_chosen_server(self):
+        record = (
+            "import os\n"
+            "names = ('UNSLOTH_API_KEY', 'AGENT_SDLC_UNSLOTH_API_KEY',"
+            " 'CODEX_OSS_BASE_URL')\n"
+            "seen = {name: os.environ.get(name) for name in names}\n"
+            "open('seen.json', 'w').write(json.dumps([sys.argv[1:], seen]))\n"
+            "print(json.dumps({'type': 'turn.completed'}))\n"
+        )
+        script = self.request.worktree.parent / "record.py"
+        start = json.dumps({"type": "thread.started", "thread_id": SESSION_ID})
+        script.write_text(
+            f"import json, sys\n"
+            f"if sys.argv[1:] == ['--version']:\n    print('codex fixture 1')\n"
+            f"    sys.exit(0)\nprint({start!r}, flush=True)\n{record}",
+            encoding="utf-8",
+        )
+        runner = CodexRunner((sys.executable, str(script)))
+        seen = self.request.worktree / "seen.json"
+        key = {"AGENT_SDLC_UNSLOTH_API_KEY": "unsloth-test-key"}  # nosec B105: fake
+        unsloth = replace(
+            self.request,
+            model="qwen3",
+            local=True,
+            provider="unsloth",
+            address="http://127.0.0.1:8888",
+        )
+        with patch.dict("os.environ", key):
+            events = list(runner.start(unsloth).events())
+        self.assertEqual(events[-1].kind, "succeeded")
+        args, env = json.loads(seen.read_text(encoding="utf-8"))
+        self.assertNotIn("--oss", args)
+        self.assertIn('model_provider="unsloth"', args)
+        provider = next(arg for arg in args if arg.startswith("model_providers."))
+        self.assertIn('base_url="http://127.0.0.1:8888/v1"', provider)
+        self.assertIn('env_key="UNSLOTH_API_KEY"', provider)
+        self.assertNotIn("unsloth-test-key", " ".join(args))
+        # Only the runner sees the key, under the name Codex reads, and no other.
+        self.assertEqual(env["UNSLOTH_API_KEY"], "unsloth-test-key")
+        self.assertIsNone(env["AGENT_SDLC_UNSLOTH_API_KEY"])
+        self.assertIsNone(env["CODEX_OSS_BASE_URL"])
+
+        ollama = replace(unsloth, provider="ollama", address="http://127.0.0.1:11500")
+        with patch.dict("os.environ", key):
+            list(runner.start(ollama).events())
+        args, env = json.loads(seen.read_text(encoding="utf-8"))
+        self.assertIn("--oss", args)
+        self.assertEqual(env["CODEX_OSS_BASE_URL"], "http://127.0.0.1:11500/v1")
+        self.assertIsNone(env["UNSLOTH_API_KEY"])
+
     def test_a_silent_run_is_stopped_with_the_commands_it_started(self):
         child = (
             "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])"
