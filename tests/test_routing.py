@@ -214,8 +214,9 @@ class SelectionTests(unittest.TestCase):
     def test_cline_cannot_be_routed_to_a_model_it_cannot_select(self):
         runners = {**RUNNERS, "cline": Recording("Cline")}
         for model in ("big", "coder"):
-            with self.subTest(model=model), self.assertRaisesRegex(
-                ValueError, "cline can't run"
+            with (
+                self.subTest(model=model),
+                self.assertRaisesRegex(ValueError, "cline can't run"),
             ):
                 config({"implementation": [route("cline", model)]}, runners=runners)
 
