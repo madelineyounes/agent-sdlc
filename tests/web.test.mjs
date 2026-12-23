@@ -10,7 +10,7 @@ import { hoursText, needLink, projectTotals, recentActivity } from "../web/overv
 import { addRoute, effectiveRoutes, hostChoice, moveRoute, removeRoute, routeText, serverFor, setLocalOnly, withModel, withoutModel } from "../web/routes.mjs";
 import { siteName, topicGroups, usedIn } from "../web/sources.mjs";
 import { compareCriteria, criteriaRows } from "../web/spec.mjs";
-import { contrast, frameId, onColour, parseLines, photoTheme, readability } from "../web/uispec.mjs";
+import { contrast, frameGroups, frameId, framePosition, moveFrame, onColour, parseLines, photoTheme, readability, reorderFrame } from "../web/uispec.mjs";
 import { breakdown, ENOUGH, estimate, history, minutesText, schedule, ticks, waitingCost } from "../web/timeline.mjs";
 
 test("required checks keep commands that contain colons", () => {
@@ -110,6 +110,16 @@ test("a frame's lines become headings, buttons, fields, rows, and notices", () =
   assert.deepEqual(parts[4], { kind: "row", text: "Rice", value: "" });
   assert.equal(frameId("Confirm item!", ["confirm-item", "confirm-item-2"]), "confirm-item-3");
   assert.equal(frameId("???", []), "frame");
+});
+
+test("frame groups preserve flow order and canvas positions", () => {
+  const frames = [{ id: "a", flow: "Add an item" }, { id: "b" }, { id: "c", flow: "Add an item" }];
+  assert.deepEqual(frameGroups(frames).map(([name, frames]) => [name, frames.map(frame => frame.id)]), [["Add an item", ["a", "c"]], ["", ["b"]]]);
+  assert.deepEqual(framePosition(frames[0], 1), { x: 264, y: 0 });
+  const moved = moveFrame(frames, "a", -10, 48);
+  assert.deepEqual(framePosition(moved[0], 1), { x: 0, y: 48 });
+  assert.deepEqual(reorderFrame(frames, "c", -1).map(frame => frame.id), ["c", "b", "a"]);
+  assert.deepEqual(reorderFrame(frames, "c", 1), frames);
 });
 
 test("a theme warns when its text or buttons are hard to read", () => {

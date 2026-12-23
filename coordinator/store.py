@@ -423,7 +423,17 @@ class RunLimits:
     retries: int = 0
 
 
-LIBRARY_KINDS = ("tool", "library", "api", "pattern", "check", "prompt", "reference")
+LIBRARY_KINDS = (
+    "tool",
+    "library",
+    "api",
+    "pattern",
+    "check",
+    "prompt",
+    "reference",
+    "component",
+    "theme",
+)
 
 
 @dataclass(frozen=True)

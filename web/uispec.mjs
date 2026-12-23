@@ -22,6 +22,37 @@ export function frameId(name, taken) {
   return key;
 }
 
+export function frameGroups(frames) {
+  const groups = new Map();
+  for (const frame of frames) {
+    const flow = frame.flow || "";
+    if (!groups.has(flow)) groups.set(flow, []);
+    groups.get(flow).push(frame);
+  }
+  return [...groups];
+}
+
+export function framePosition(frame, index) {
+  return { x: frame.x ?? (index % 3) * 264, y: frame.y ?? Math.floor(index / 3) * 420 };
+}
+
+export function moveFrame(frames, id, x, y) {
+  const bound = value => Math.max(0, Math.min(6000, Math.round(value)));
+  return frames.map(frame => frame.id === id ? { ...frame, x: bound(x), y: bound(y) } : frame);
+}
+
+export function reorderFrame(frames, id, direction) {
+  const index = frames.findIndex(frame => frame.id === id);
+  const frame = frames[index];
+  if (!frame) return frames;
+  const peers = frames.map((item, i) => (item.flow || "") === (frame.flow || "") ? i : -1).filter(i => i >= 0);
+  const target = peers[peers.indexOf(index) + direction];
+  if (target === undefined) return frames;
+  const ordered = [...frames];
+  [ordered[index], ordered[target]] = [ordered[target], ordered[index]];
+  return ordered;
+}
+
 const hex = rgb => `#${rgb.map(value => Math.round(value).toString(16).padStart(2, "0")).join("")}`;
 const rgbOf = colour => [1, 3, 5].map(start => parseInt(colour.slice(start, start + 2), 16));
 const mix = (a, b, amount) => a.map((value, index) => value + (b[index] - value) * amount);

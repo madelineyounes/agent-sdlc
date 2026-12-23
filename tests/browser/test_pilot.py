@@ -646,6 +646,96 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(latest.frames[0]["criteria"], ["AC-1"])
         self.assertEqual(self.problems, [])
 
+    def test_frame_flows_canvas_and_library_reuse(self):
+        project, _ = self.pantry()
+        page = self.page
+        component = {
+            "kind": "component",
+            "title": "Confirm control",
+            "url": "",
+            "detail": "[Confirm]",
+        }
+        response = page.request.post(
+            f"http://127.0.0.1:{self.port}/api/library",
+            data={"action": "add", "item": component},
+        )
+        self.assertEqual(response.status, 200)
+        self.open(f"/web/project.html?project={project.id}#ui")
+        for name in ("Scan", "Confirm item"):
+            self.click("Add a frame", "link")
+            page.get_by_label("Screen name").fill(name)
+            page.get_by_label("Flow name (optional)").fill("Add an item")
+            page.get_by_role("checkbox", name="AC-1").check()
+            page.get_by_label("Layout").fill(f"# {name}")
+            if name == "Confirm item":
+                page.get_by_label("Insert Library component").select_option(
+                    label="Confirm control"
+                )
+                expect(page.get_by_label("Layout")).to_have_value(
+                    "# Confirm item\n[Confirm]"
+                )
+            self.click("Check what this changes")
+            self.click("Save to the spec draft")
+            expect(page.get_by_role("link", name=f"Edit {name}")).to_be_visible()
+        flow = page.get_by_role("region", name="Add an item")
+        flow.get_by_role("button", name="Move Confirm item earlier").click()
+        self.click("Save to the spec draft")
+        expect(page.get_by_role("button", name="Save to the spec draft")).to_have_count(
+            0
+        )
+        expect(flow.get_by_role("link", name="Edit Confirm item")).to_be_visible()
+        self.assertEqual(
+            [frame["name"] for frame in self.store.get_spec(project.id).latest.frames],
+            ["Confirm item", "Scan"],
+        )
+        handle = flow.get_by_role("button", name="Move Confirm item", exact=True)
+        handle.press("ArrowDown")
+        self.click("Save to the spec draft")
+        expect(page.get_by_role("button", name="Save to the spec draft")).to_have_count(
+            0
+        )
+        expect(handle).to_be_visible()
+        self.assertEqual(self.store.get_spec(project.id).latest.frames[0]["y"], 24)
+        box = handle.bounding_box()
+        page.mouse.move(box["x"] + 10, box["y"] + 10)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 50, box["y"] + 34, steps=4)
+        page.mouse.up()
+        self.click("Save to the spec draft")
+        expect(page.get_by_role("button", name="Save to the spec draft")).to_have_count(
+            0
+        )
+        expect(handle).to_be_visible()
+        frame = self.store.get_spec(project.id).latest.frames[0]
+        self.assertEqual((frame["x"], frame["y"]), (40, 48))
+        page.reload()
+        expect(flow.get_by_role("link", name="Edit Confirm item")).to_be_visible()
+        page.set_viewport_size({"width": 390, "height": 844})
+        self.assertLessEqual(
+            page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0
+        )
+        page.set_viewport_size({"width": 1280, "height": 900})
+        self.click("Theme", "link")
+        page.get_by_role("region", name="Starter themes").get_by_role(
+            "button", name="Use this theme"
+        ).first.click()
+        self.click("Save to the spec draft")
+        self.click("Save theme to Library")
+        expect(page.get_by_text("Saved to Library", exact=True)).to_be_visible()
+        other = Project(str(uuid4()), "Trail")
+        self.store.save_spec(other, None, "Track a walk.", "Open a route.", ())
+        self.open(f"/web/project.html?project={other.id}#ui/theme")
+        page.get_by_role("region", name="From your Library").get_by_role(
+            "button", name="Use this theme"
+        ).click()
+        self.click("Save to the spec draft")
+        expect(page.get_by_role("heading", name="App theme: Paper")).to_be_visible()
+        self.assertEqual(
+            self.store.get_spec(other.id).latest.theme,
+            self.store.get_spec(project.id).latest.theme,
+        )
+        self.assertEqual(self.problems, [])
+
     def test_live_build_and_the_code_map_show_work_as_it_happens(self):
         project, ids = self.pantry()
         for name, text in (

@@ -432,6 +432,14 @@ td .row { gap: 4px 12px; margin-top: 6px; }
 .frames, .theme-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
 .frame-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--surface); color: var(--ink); text-decoration: none; }
 .frame-card:hover { border-color: var(--ink); }
+.frame-flow { min-width: 0; }
+.frame-canvas-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--line2); border-radius: var(--radius); }
+.frame-canvas { position: relative; margin: 0; background: var(--surface); }
+.frame-board-card { position: absolute; width: 250px; padding: 8px; display: grid; gap: 6px; }
+.frame-board-card .frame-card { padding: 8px; }
+.frame-board-card .phone { height: 286px; min-height: 0; overflow: auto; }
+.frame-board-card:focus-within { z-index: 1; }
+.frame-drag { cursor: grab; touch-action: none; }
 .phone { display: flex; flex-direction: column; gap: 10px; min-height: 300px; max-width: 260px; padding: 22px 16px; border: 6px solid #222; border-radius: 26px; background: var(--f-page); color: var(--f-text); font: 14px/1.35 var(--f-font); overflow: hidden; }
 .phone .f-heading { font-size: 18px; }
 .phone .f-button { margin-top: auto; padding: 10px; border-radius: var(--f-corners); background: var(--f-primary); color: var(--f-on); font-weight: 600; text-align: center; }
