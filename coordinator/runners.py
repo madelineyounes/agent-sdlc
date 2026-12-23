@@ -18,6 +18,7 @@ from threading import Event, Thread
 from typing import Protocol
 from uuid import UUID, uuid4
 
+from coordinator.routing import ollama_url
 from coordinator.slots import run_in_slot
 from coordinator.store import Question, Store
 from coordinator.worktrees import allocate_worktree
@@ -347,7 +348,11 @@ class CliSession:
 
 
 def _launch(
-    args: list[str], request: RunRequest, names: tuple[str, ...]
+    args: list[str],
+    request: RunRequest,
+    names: tuple[str, ...],
+    *,
+    overrides: dict[str, str] | None = None,
 ) -> subprocess.Popen[str]:
     directory = request.directory()
     with TemporaryFile() as prompt:
@@ -356,7 +361,7 @@ def _launch(
         return subprocess.Popen(  # nosec B603: No shell; brief goes through stdin.
             args,
             cwd=directory,
-            env=runner_environment(*names),
+            env={**runner_environment(*names), **(overrides or {})},
             stdin=prompt,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -466,10 +471,10 @@ class CodexRunner:
             "--sandbox",
             "workspace-write",
         ]
+        overrides = None
         if request.local:
-            # shortcut: --oss uses Codex's default Ollama address, not
-            # AGENT_SDLC_OLLAMA_URL. Pass CODEX_OSS_BASE_URL if that ever differs.
-            args.append("--oss")
+            args += ["--oss", "--local-provider", "ollama"]
+            overrides = {"CODEX_OSS_BASE_URL": f"{ollama_url()}/v1"}
         if request.model:
             args += ["--model", request.model]
         if resume is not None:
@@ -478,7 +483,9 @@ class CodexRunner:
             args += ["resume", "-c", 'approval_policy="never"', str(UUID(resume))]
         args.append("-")
         return CodexSession(
-            request, _launch(args, request, self.environment), info.stop
+            request,
+            _launch(args, request, self.environment, overrides=overrides),
+            info.stop,
         )
 
 
