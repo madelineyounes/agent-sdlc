@@ -8,10 +8,11 @@ from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
+from unittest.mock import patch
 from uuid import uuid4
 
 from coordinator.attempts import ROUTED, Attempts, find_checkout
-from coordinator.routing import NoRoute, select, validate
+from coordinator.routing import NoRoute, installed_models, select, validate
 from coordinator.runners import CodexRunner, RunnerInfo, ScriptedRunner
 from coordinator.server import create_server
 from coordinator.store import (
@@ -217,6 +218,21 @@ class SelectionTests(unittest.TestCase):
                 ValueError, "cline can't run"
             ):
                 config({"implementation": [route("cline", model)]}, runners=runners)
+
+    def test_cloud_stubs_are_not_eligible_as_local_models(self):
+        with patch("coordinator.routing.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value.read.return_value = json.dumps(
+                {
+                    "models": [
+                        {"name": "local:latest"},
+                        {"name": "aliased", "remote_host": "https://ollama.com"},
+                        {"name": "remote", "remote_model": "cloud-model"},
+                        {"name": "example:cloud"},
+                        {"name": "example-cloud:latest"},
+                    ]
+                }
+            )
+            self.assertEqual(installed_models(), {"local:latest", "local"})
 
 
 class StoreTests(unittest.TestCase):
