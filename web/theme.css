@@ -279,6 +279,12 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); }
 .code-map .node[data-file="editing"], .legend [data-file="editing"]::before { background: var(--warn); border-color: var(--ink); }
 .code-map .node[data-file="new"], .legend [data-file="new"]::before { border-style: dashed; border-color: var(--ink); }
 .code-map .node[data-file="planned"], .legend [data-file="planned"]::before { border-style: dashed; background: var(--muted); }
+.code-map .node[data-file="paused"], .legend [data-file="paused"]::before { border-style: dashed; background: var(--warn); }
+.code-map .node[data-file="service"], .legend [data-file="service"]::before { border-style: dotted; border-width: 3px; }
+.code-map .node[data-file="review"], .legend [data-file="review"]::before { background: var(--good50); border-color: var(--good); }
+.build-preview-window { max-width: 100%; overflow: auto; }
+.build-preview { display: block; width: 1024px; max-width: none; height: 640px; border: 1px solid var(--line2); background: white; }
+.build-preview.preview-phone { width: 390px; height: 700px; margin-inline: auto; border: 5px solid #222; border-radius: 24px; }
 .code-map .node[data-reach="direct"], .legend [data-reach="direct"]::before { box-shadow: inset 0 0 0 3px var(--warn); }
 .code-map .node[data-reach="reached"], .legend [data-reach="reached"]::before { border-style: dotted; border-color: var(--ink); border-width: 3px; }
 .code-map .node[data-reach="self"] { border-color: var(--acc900); border-width: 3px; }

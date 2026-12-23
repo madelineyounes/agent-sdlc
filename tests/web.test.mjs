@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { buildSummary, embeddedPreviewUrl } from "../web/build.mjs";
 import { explainChoice } from "../web/learn.mjs";
 import { fileName, focus, impact, layers, usersOf } from "../web/codemap.mjs";
 import { checkSummary, checkTime, duration, formatChecks, graphColumns, mergeable, money, numberedAttempts, parseChecks, parseTags, repoSlug, waitingOn } from "../web/format.mjs";
@@ -12,6 +13,15 @@ import { siteName, topicGroups, usedIn } from "../web/sources.mjs";
 import { compareCriteria, criteriaRows } from "../web/spec.mjs";
 import { contrast, frameGroups, frameId, framePosition, moveFrame, onColour, parseLines, photoTheme, readability, reorderFrame } from "../web/uispec.mjs";
 import { breakdown, ENOUGH, estimate, history, minutesText, schedule, ticks, waitingCost } from "../web/timeline.mjs";
+
+test("build embeds only a separate loopback preview and summarizes actual checks", () => {
+  const origin = "http://127.0.0.1:8000";
+  assert.equal(embeddedPreviewUrl("http://127.0.0.1:9000/", origin), "http://127.0.0.1:9000/");
+  assert.equal(embeddedPreviewUrl("http://localhost:8000/", origin), "");
+  assert.equal(embeddedPreviewUrl("https://example.com", origin), "");
+  const board = { tasks: [{ done: true, attempts: [{ status: "succeeded", dollars: 2 }] }], reviews: { t: { checks: [{ status: "passed" }, { status: "failed", required: false }] } } };
+  assert.deepEqual(buildSummary(board), { done: 1, tasks: 1, passed: 1, checks: 1, spend: 2, unmeasured: 0, remaining: { low: 0, high: 0 } });
+});
 
 test("required checks keep commands that contain colons", () => {
   const text = "Unit tests: python -m unittest\nDocs: curl http://localhost: 80\nDesign review";

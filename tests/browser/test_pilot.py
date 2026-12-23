@@ -768,7 +768,7 @@ class PilotTests(unittest.TestCase):
         project, ids = self.pantry()
         for name, text in (
             ("store.py", "items = []\n"),
-            ("page.py", "import store\n"),
+            ("page.py", 'import store\nurl = "https://api.example.com/items"\n'),
             ("main.py", "import page\n"),
         ):
             (self.root / "pantry" / name).write_text(text, encoding="utf-8")
@@ -779,6 +779,9 @@ class PilotTests(unittest.TestCase):
             self.server.attempts.start(project.id, 1, ids[title], "holding")
         page = self.page
         self.open(f"/web/project.html?project={project.id}#build")
+        expect(page.get_by_role("region", name="Build summary")).to_contain_text(
+            "Estimated total spend"
+        )
         expect(
             page.get_by_role("status").filter(has_text="are both changing store.py")
         ).to_be_visible()
@@ -795,9 +798,13 @@ class PilotTests(unittest.TestCase):
         expect(
             page.get_by_role("link", name="Open http://127.0.0.1:9/")
         ).to_be_visible()
+        expect(page.locator('iframe[title="Prototype preview"]')).to_be_visible()
+        self.click("Phone")
+        expect(page.locator("iframe.preview-phone")).to_be_visible()
         self.assertEqual(self.page.evaluate(CONTRAST), [])
 
         page.get_by_role("link", name="Code map").click()
+        expect(page.locator('a.node[title="service:api.example.com"]')).to_be_visible()
         page.locator('a.node[title="store.py"]').click()
         panel = page.get_by_role("complementary")
         expect(panel).to_contain_text("Uses it directly")
@@ -805,11 +812,82 @@ class PilotTests(unittest.TestCase):
         expect(panel.get_by_role("link", name="items.py")).to_be_visible()
         expect(panel.get_by_role("link", name="main.py")).to_be_visible()
         expect(panel).to_contain_text("are both changing this file")
+        expect(panel).to_contain_text("Candidate check results")
         page.get_by_text("View as a list").click()
         name = page.get_by_role("rowheader", name="items.py", exact=True)
         row = page.get_by_role("row").filter(has=name)
         expect(row).to_contain_text("new")
         self.assertEqual(self.page.evaluate(CONTRAST), [])
+        self.open(f"/web/project.html?project={project.id}#agents")
+        page.get_by_role("row").filter(has_text="Item list").get_by_role(
+            "link", name=re.compile("Attempt")
+        ).click()
+        self.click("Pause")
+        self.open(f"/web/project.html?project={project.id}#build/map")
+        expect(page.locator('a.node[title="items.py"]')).to_have_attribute(
+            "data-file", "paused"
+        )
+        self.assertEqual(self.problems, [])
+
+    def test_build_switches_to_checked_candidate_and_can_stop_an_agent(self):
+        project, ids = self.pantry()
+        (self.root / "pantry" / "index.html").write_text(
+            "<h1>Prototype rendered</h1><label>Item <input></label>", encoding="utf-8"
+        )
+        self.git("add", "index.html")
+        self.git("commit", "-m", "Prototype page")
+        self.server.attempts.runners["holding"] = HoldingRunner()
+        self.server.attempts.start(project.id, 1, ids["Expiry dates"], "holding")
+        task = next(
+            task
+            for task in self.store.board_tasks(project.id, 1)
+            if task.id == ids["Item list"]
+        )
+        checks = (
+            Check("Unit", f'"{PYTHON}" -c "import items; assert items.value == 1"'),
+        )
+        self.store.save_board_task(
+            project.id, 1, replace(task, checks=checks), create=False
+        )
+        self.store.approve_checks(project.id, 1, task.id, checks)
+        self.server.attempts.start(project.id, 1, task.id, "scripted")
+        page = self.page
+        self.open(f"/web/project.html?project={project.id}#merge/{task.id}")
+        expect(page.get_by_role("button", name="Run checks")).to_be_enabled()
+        self.click("Run checks")
+        expect(page.get_by_role("heading", level=1)).to_contain_text("Ready to merge")
+        self.open(f"/web/project.html?project={project.id}#build")
+        page.get_by_label("Preview source").select_option(value=task.id)
+        expect(page.get_by_text("Checks passed", exact=True)).to_be_visible()
+        launch = f"\"{PYTHON}\" -c \"from http.server import HTTPServer, SimpleHTTPRequestHandler; s=HTTPServer(('127.0.0.1',0),SimpleHTTPRequestHandler); print('http://127.0.0.1:%s/'%s.server_port,flush=True); s.serve_forever()\""
+        page.get_by_label("Command").fill(launch)
+        self.click("Start preview")
+        preview = page.frame_locator('iframe[title="Prototype preview"]')
+        expect(
+            preview.get_by_role("heading", name="Prototype rendered")
+        ).to_be_visible()
+        preview.get_by_label("Item").fill("Milk")
+        self.assertGreater(preview.locator("body").evaluate("window.innerWidth"), 900)
+        self.click("Phone")
+        expect(page.locator("iframe.preview-phone")).to_be_visible()
+        expect(
+            preview.get_by_role("heading", name="Prototype rendered")
+        ).to_be_visible()
+        expect(preview.get_by_label("Item")).to_have_value("Milk")
+        self.assertLess(preview.locator("body").evaluate("window.innerWidth"), 400)
+        self.click("Stop preview")
+        expect(page.locator('iframe[title="Prototype preview"]')).to_have_count(0)
+        self.open(f"/web/project.html?project={project.id}#build/map/items.py")
+        expect(page.get_by_role("complementary")).to_contain_text("Unit · passed")
+        self.open(f"/web/project.html?project={project.id}#agents")
+        page.get_by_role("row").filter(has_text="Expiry dates").get_by_role(
+            "link", name=re.compile("Attempt")
+        ).click()
+        expect(page.get_by_role("columnheader", name="Worktree")).to_be_visible()
+        self.click("Stop now")
+        expect(page.get_by_role("row").filter(has_text="Expiry dates")).to_contain_text(
+            "Stopped"
+        )
         self.assertEqual(self.problems, [])
 
     def test_an_empty_code_map_stays_readable_on_every_mat(self):
