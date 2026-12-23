@@ -7,6 +7,7 @@ from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
+from unittest.mock import patch
 from uuid import uuid4
 
 from coordinator.attempts import Attempts, find_checkout
@@ -142,7 +143,33 @@ class PauseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Holding can't be paused"):
             self.attempts.pause("p", 1, attempt.id)
         self.assertEqual(self.latest()[0].status, "running")
+        with self.assertRaisesRegex(ValueError, "Holding can't be stopped"):
+            self.attempts.stop("p", 1, attempt.id)
         self.attempts.sessions[attempt.id][1].stop()
+
+    def test_stop_now_ends_the_session_without_retry_or_resume(self):
+        self.attempts.start("p", 1, "first", "holding")
+        first = self.running()
+        self.attempts.stop("p", 1, first.id)
+        self.assertEqual(self.latest()[0].status, "stopped")
+        self.assertNotIn(first.id, self.attempts.sessions)
+        self.assertEqual(len(self.latest()), 1)
+        self.assertEqual(self.latest()[0].worktree, first.worktree)
+        self.assertIn(
+            ("stopped", "Stopped by you."), [e[:2] for e in self.latest()[0].events]
+        )
+
+    def test_failed_stop_does_not_claim_the_session_ended(self):
+        self.attempts.start("p", 1, "first", "holding")
+        attempt = self.running()
+        session = self.attempts.sessions[attempt.id][1]
+        with (
+            patch.object(session, "stop", side_effect=OSError("Unable to stop")),
+            self.assertRaisesRegex(OSError, "Unable to stop"),
+        ):
+            self.attempts.stop("p", 1, attempt.id)
+        self.assertEqual(self.latest()[0].status, "running")
+        self.attempts.stop("p", 1, attempt.id)
 
 
 class CommentTests(unittest.TestCase):

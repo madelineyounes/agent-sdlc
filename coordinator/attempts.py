@@ -151,7 +151,7 @@ class Attempts:
         self.live: dict[Thread, Session | None] = {}
         # Running sessions by attempt, so the builder can pause or guide one.
         self.sessions: dict[str, tuple[Thread, Session]] = {}
-        self.pausing: set[str] = set()
+        self.halting: set[str] = set()
 
     def start(
         self,
@@ -398,28 +398,38 @@ class Attempts:
         self, project: str, revision: int, key: str, message: str = "Paused by you."
     ) -> None:
         """Stop a running session, keep its worktree, and mark the attempt paused."""
+        self._halt(project, revision, key, "paused", message)
+
+    def stop(self, project: str, revision: int, key: str) -> None:
+        self._halt(project, revision, key, "stopped", "Stopped by you.")
+
+    def _halt(
+        self, project: str, revision: int, key: str, status: str, message: str
+    ) -> None:
         _, attempt = self._find(project, revision, key)
         if attempt.status != "running":
-            raise ValueError("Only a running attempt can be paused.")
+            raise ValueError(f"Only a running attempt can be {status}.")
         runner = self.runners.get(attempt.runner_id)
         if runner is None or not runner.describe().stop:
             raise ValueError(
-                f"{attempt.runner or 'This runner'} can't be paused: stopping its live"
+                f"{attempt.runner or 'This runner'} can't be {status}: stopping its live"
                 " session safely has not been verified."
             )
         live = self.sessions.get(key)
         if live is None:
             raise ValueError("This attempt is not running in this Arachne. Reload it.")
+        if key in self.halting:
+            raise ValueError("This attempt is already stopping.")
         thread, session = live
-        self.pausing.add(key)
+        self.halting.add(key)
         try:
-            self.store.mark_paused(project, key, message)
             session.stop()
             thread.join(timeout=30)
             if thread.is_alive():
                 raise ValueError("The agent did not stop within 30 seconds.")
+            self.store.mark_halted(project, key, status, message)
         finally:
-            self.pausing.discard(key)
+            self.halting.discard(key)
 
     def resume(
         self, project: str, revision: int, key: str, runner_id: str, guidance: str = ""
@@ -543,10 +553,9 @@ class Attempts:
                 started=started,
                 resume=resume,
             ):
-                # Work the builder paused is resumed by them, not retried or collected.
-                paused = request.attempt in self.pausing
-                failed = event.kind == "failed" and not paused
-                if event.kind == "succeeded" and not paused:
+                halted = request.attempt in self.halting
+                failed = event.kind == "failed" and not halted
+                if event.kind == "succeeded" and not halted:
                     self._collect_finished(project, request.attempt)
                 self.store.record_event(project, event)
         except Exception as error:  # noqa: BLE001 - A thread has no caller to tell.
