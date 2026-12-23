@@ -73,7 +73,7 @@ function readyCard(context) {
       h("h3", { class: "figure" }, review?.commit ? `Commit ${shortCommit(review.commit)}` : task.title),
       h("p", { class: "muted" }, task.title),
       review && h("span", { class: mergeable(review) ? "pill pass" : "pill" }, checkSummary(review)),
-      review?.checks.length > 0 && h("ul", { class: "plain" }, review.checks.map(check => h("li", {}, `${check.name} · ${check.status === "unapproved" ? "needs approval" : check.status === "missing" ? "not run" : check.status}`))),
+      review?.checks.some(check => check.required !== false) && h("ul", { class: "plain" }, review.checks.filter(check => check.required !== false).map(check => h("li", {}, `${check.name} · ${check.status === "unapproved" ? "needs approval" : check.status === "missing" ? "not run" : check.status}`))),
       h("div", { class: "row" }, h("a", { class: "primary", href: needLink(need) }, "Review and merge")),
       review && prototypeCard(task, review, context),
     ] : h("p", { class: "muted" }, "Nothing is waiting to merge. Finished work shows here once its checks run."));

@@ -595,7 +595,7 @@ class SpecTests(unittest.TestCase):
         with self.client() as client:
             self.request(client, self.draft())
             self.request(client, self.approval(1))
-            for checks in ([unit] * 2, [{"name": "", "command": "true"}]):
+            for checks in ([unit] * 2, [{"name": "", "command": "true"}], [None]):
                 invalid = {**task, "checks": checks}
                 self.assertEqual(self.request(client, invalid, "/api/tasks")[0], 400)
             saved = self.request(client, task, "/api/tasks")

@@ -10,7 +10,7 @@ import { hoursText, needLink, projectEstimates, projectTotals, recentActivity } 
 import { addRoute, effectiveRoutes, hostChoice, moveRoute, removeRoute, routeText, serverFor, setLocalOnly, withModel, withoutModel } from "../web/routes.mjs";
 import { siteName, topicGroups, usedIn } from "../web/sources.mjs";
 import { compareCriteria, criteriaRows } from "../web/spec.mjs";
-import { contrast, frameId, onColour, parseLines, photoTheme, readability } from "../web/uispec.mjs";
+import { contrast, frameGroups, frameId, framePosition, moveFrame, onColour, parseLines, photoTheme, readability, reorderFrame } from "../web/uispec.mjs";
 import { breakdown, ENOUGH, estimate, history, minutesText, schedule, ticks, waitingCost } from "../web/timeline.mjs";
 
 test("required checks keep commands that contain colons", () => {
@@ -62,6 +62,10 @@ test("a candidate merges only when every required check passed", () => {
   assert.equal(checkSummary(review()), "No required check yet");
   assert.equal(checkSummary(review("passed", "failed")), "1 of 2 required checks failed");
   assert.equal(checkSummary(review("passed", "missing")), "1 of 2 required checks passed");
+  const optional = { status: "failed", required: false };
+  assert.equal(mergeable({ checks: [{ status: "passed" }, optional] }), true);
+  assert.equal(mergeable({ checks: [optional] }), false);
+  assert.equal(checkSummary({ checks: [{ status: "passed" }, optional] }), "1 of 1 required checks passed");
 });
 
 test("unknown cost is never shown as zero", () => {
@@ -108,6 +112,16 @@ test("a frame's lines become headings, buttons, fields, rows, and notices", () =
   assert.equal(frameId("???", []), "frame");
 });
 
+test("frame groups preserve flow order and canvas positions", () => {
+  const frames = [{ id: "a", flow: "Add an item" }, { id: "b" }, { id: "c", flow: "Add an item" }];
+  assert.deepEqual(frameGroups(frames).map(([name, frames]) => [name, frames.map(frame => frame.id)]), [["Add an item", ["a", "c"]], ["", ["b"]]]);
+  assert.deepEqual(framePosition(frames[0], 1), { x: 264, y: 0 });
+  const moved = moveFrame(frames, "a", -10, 48);
+  assert.deepEqual(framePosition(moved[0], 1), { x: 0, y: 48 });
+  assert.deepEqual(reorderFrame(frames, "c", -1).map(frame => frame.id), ["c", "b", "a"]);
+  assert.deepEqual(reorderFrame(frames, "c", 1), frames);
+});
+
 test("a theme warns when its text or buttons are hard to read", () => {
   assert.equal(Math.round(contrast("#000000", "#ffffff")), 21);
   assert.equal(onColour("#1565a8"), "#ffffff");
@@ -141,6 +155,7 @@ const pantry = [
 
 test("a change reaches the files that use it, then the files that use those", () => {
   assert.deepEqual(impact(pantry, "api/store.js"), { direct: ["api/search.js", "ui/List.jsx"], reached: ["pages/Home.jsx"] });
+  assert.deepEqual(impact(pantry, ["api/store.js", "api/search.js"]), { direct: ["ui/List.jsx"], reached: ["pages/Home.jsx"] });
   assert.deepEqual(impact(pantry, "api/lookup.js"), { direct: [], reached: [] });
   assert.deepEqual(impact(pantry, "api/loop.js"), { direct: ["api/cycle.js"], reached: [] });
   assert.deepEqual(usersOf(pantry).get("api/store.js"), ["ui/List.jsx", "api/search.js"]);

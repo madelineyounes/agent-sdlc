@@ -1,6 +1,7 @@
 import { editorLink } from "./agents.mjs";
+import { impact } from "./codemap.mjs";
 import { facts, field, h, webLink } from "./dom.mjs";
-import { checkSummary, checkTime, duration, mergeable, money, numberedAttempts, shortCommit } from "./format.mjs";
+import { active, checkKind, checkSummary, checkTime, duration, mergeable, money, numberedAttempts, shortCommit } from "./format.mjs";
 import { emptyState, logo } from "./shell.mjs";
 import { checkApproval } from "./task.mjs";
 
@@ -49,21 +50,73 @@ function resultCell(task, check, review, { act }) {
 
 function checksTable(task, review, context) {
   return h("div", { class: "card table-card scroll", "data-scroll": "checks" }, h("table", {},
-    h("thead", {}, h("tr", {}, ["Check", "How", "Result", "Took"].map(name => h("th", { scope: "col" }, name)))),
+    h("thead", {}, h("tr", {}, ["Check", "Kind", "Proves", "Gate", "Result", "Took"].map(name => h("th", { scope: "col" }, name)))),
     h("tbody", {}, review.checks.map(check => h("tr", {}, h("th", { scope: "row" }, h("strong", {}, check.name)),
-      h("td", {}, check.command ? h("code", {}, check.command) : "A person reviews it"), h("td", {}, resultCell(task, check, review, context)),
+      h("td", {}, checkKind(check), check.command && h("p", { class: "small" }, h("code", {}, check.command))),
+      h("td", {}, check.criteria?.length ? check.criteria.join(", ") : "Not linked"),
+      h("td", {}, check.required === false ? "Optional" : "Required"), h("td", {}, resultCell(task, check, review, context)),
       h("td", { class: "nowrap" }, checkTime(check)))))));
 }
 
-function usage({ attempt }, { limits }) {
+function usage({ attempt, task }, { limits }) {
   const minutes = attempt.finished_at ? (Date.parse(attempt.finished_at) - Date.parse(attempt.created_at)) / 60000 : 0;
+  const knownTokens = task.attempts.flatMap(row => [row.input_tokens, row.output_tokens]).filter(value => value != null);
+  const tokenTotal = knownTokens.length ? `${knownTokens.reduce((sum, value) => sum + value, 0)}${knownTokens.length < task.attempts.length * 2 ? "+ (some usage unknown)" : ""}` : "Unknown";
   const bar = (name, used, most, text) => h("div", {}, h("p", { class: "row spread" }, h("span", {}, name), h("strong", {}, text)),
     most > 0 && used !== null && h("div", { class: "meter" }, h("i", { style: `width:${Math.min(100, (used / most) * 100)}%` })));
   return h("section", { class: "card", "aria-labelledby": "caps-title" }, h("h3", { id: "caps-title" }, "Caps used"),
+    facts([
+      ["Attempts", String(task.attempts.length)],
+      ["Turns", "Unknown"],
+      ["Tokens", tokenTotal],
+      ["Review rounds", "Unknown"],
+    ]),
     bar("Running time", minutes, limits.minutes, `${duration(attempt.created_at, attempt.finished_at || undefined)} of ${limits.minutes} min`),
     bar("Spend", attempt.dollars, limits.dollars, limits.dollars ? `${money(attempt.dollars)} of ${money(limits.dollars)}` : `${money(attempt.dollars)}, no limit`),
     bar("Automatic retries", attempt.retry, limits.retries, `${attempt.retry} of ${limits.retries}`),
     h("p", { class: "small muted" }, "Compared with the current limits. They are not proof the change works."));
+}
+
+export function affectedFiles(review, map) {
+  const changed = review.files.map(entry => entry.slice(entry.indexOf(" ") + 1));
+  return { changed, ...impact(map.files, changed) };
+}
+
+function affectedWork(review, { board, reviewMap }) {
+  const data = reviewMap?.commit === review.commit ? reviewMap : null;
+  const list = (paths, empty) => paths.length ? h("ul", {}, paths.map(path => h("li", {}, h("code", {}, path)))) : h("p", { class: "muted" }, empty);
+  const effect = data?.available && affectedFiles(review, data.map);
+  const reached = effect && new Set([...effect.changed, ...effect.direct, ...effect.reached]);
+  const running = numberedAttempts(board.tasks).filter(({ attempt }) => active.includes(attempt.status) && attempt.id !== review.attempt);
+  return h("section", { class: "card", "aria-labelledby": "affects-title" }, h("h3", { id: "affects-title" }, "What this affects"),
+    !effect ? h("p", { class: "muted" }, data?.why || "Reading the candidate's imports…") : [
+      h("div", { class: "columns" },
+        h("div", {}, h("h4", {}, "Changed in this commit"), list(effect.changed, "No changes")),
+        h("div", {}, h("h4", {}, "Uses them directly"), list(effect.direct, "None found")),
+        h("div", {}, h("h4", {}, "Reached through those"), list(effect.reached, "None found"))),
+      h("h4", {}, "Other work running now"),
+      running.length ? h("ul", {}, running.map(({ attempt, task, number }) => {
+        const row = data.attempts.find(item => item.attempt === attempt.id);
+        const overlap = row?.files.filter(({ path }) => reached.has(path)).map(({ path }) => path) ?? [];
+        return h("li", {}, h("a", { href: `#agents/${attempt.id}` }, `#${number} · ${task.title}`), " — ",
+          overlap.length ? h("span", { class: "bad" }, `Overlap: ${overlap.join(", ")}`) : row?.files.length ? "No overlap observed" : "No changed files recorded");
+      })) : h("p", { class: "muted" }, "No other attempts are running."),
+      h("p", { class: "small muted" }, `Imports read at ${shortCommit(review.commit)}. The map may miss links through APIs, databases or settings. ${data.map.cut ? "The map is limited to its first 3,000 readable files. " : ""}This evidence is advisory. `, h("a", { href: "#build/map" }, "See the Code map")),
+    ]);
+}
+
+function pomonaCard(task, review, { act, fail }) {
+  return h("section", { class: "card", "aria-labelledby": "pomona-title" }, h("h3", { id: "pomona-title" }, "Pomona evaluation"),
+    h("p", { class: "muted" }, "Advisory scores from the evaluation report. They never decide approval."),
+    review.pomona ? facts(review.pomona.metrics.map(({ name, score, status }) => [name, `${score ?? "Unknown"} · ${status}`])) : h("p", {}, "No report imported for this commit."),
+    field("Import Pomona report", h("input", { type: "file", accept: ".json,application/json", onchange: async event => {
+      try {
+        const file = event.target.files[0];
+        if (!file || file.size > 900000) throw new Error("Choose a Pomona JSON report under 900 KB.");
+        const report = JSON.parse(await file.text());
+        await act(url, { action: "pomona", id: task.id, commit: review.commit, report });
+      } catch (error) { fail(error); }
+    } })));
 }
 
 export function diffLines(text) {
@@ -130,11 +183,27 @@ function sendBack(task, review, { act, runner }) {
     h("button", { class: "primary", disabled: !runner }, "Start a new attempt")));
 }
 
+export function selectedCandidate(board, route) {
+  const candidates = (board?.tasks ?? []).filter(task => board.reviews[task.id]);
+  const open = candidates.filter(({ done }) => !done);
+  return candidates.find(({ id }) => id === route[1]) ?? open[0] ?? candidates[0];
+}
+
+export function earlierResult(attempt, checks) {
+  if (!attempt.result?.commit) {
+    const failure = attempt.events?.findLast(([kind]) => ["failed", "stopped", "needs_input"].includes(kind));
+    return failure?.[1] || attempt.status.replaceAll("_", " ");
+  }
+  if (!checks?.length) return "No check results recorded for the current check set.";
+  const required = checks.filter(check => check.required !== false);
+  const failed = required.filter(({ status }) => status === "failed");
+  return failed.length ? `Blocked: ${failed.map(({ name }) => name).join(", ")} failed.` : checkSummary({ checks });
+}
+
 export function mergeView(context) {
   const { board, route, act } = context;
   const candidates = (board?.tasks ?? []).filter(task => board.reviews[task.id]);
-  const open = candidates.filter(({ done }) => !done);
-  const task = candidates.find(({ id }) => id === route[1]) ?? open[0] ?? candidates[0];
+  const task = selectedCandidate(board, route);
   if (!task) {
     return { title: "Ready to merge", body: [emptyState("Nothing to merge yet", "When an attempt leaves changes, review them here.",
       h("a", { class: "primary", href: "#roadmap" }, "Open the roadmap"))] };
@@ -146,10 +215,10 @@ export function mergeView(context) {
   const ready = mergeable(review) && !review.busy;
   const pull = task.github_links.find(({ kind }) => kind === "pull");
   const commands = task.checks.some(check => check.command && check.approved);
-  const failed = review.checks.some(({ status }) => status === "failed");
+  const failed = review.checks.some(check => check.required !== false && check.status === "failed");
   // A manual Done leaves the candidate unapproved, so it still says so.
   const state = review.approved ? "Merged" : ready ? "Ready to merge" : failed ? "Not ready to merge" : "Not checked yet";
-  const earlier = task.attempts.filter(({ id, result: made }) => id !== review.attempt && made?.commit);
+  const earlier = numberedAttempts(board.tasks).filter(row => row.task.id === task.id && row.attempt.id !== review.attempt);
   const claims = row.attempt.events.filter(([kind, message]) => kind === "progress" && message).slice(-3);
   return {
     title: `${state}: ${short}`,
@@ -175,14 +244,18 @@ export function mergeView(context) {
         h("section", { class: "card", "aria-labelledby": "results-title" }, h("h3", { id: "results-title" }, "Test results"),
           h("p", { class: failed ? "bad" : ready ? "good" : "" }, h("strong", {}, checkSummary(review))),
           ready && h("div", { style: "width: 90px" }, logo({ one: true }))),
-        usage(row, board)),
+        pomonaCard(task, review, context), usage(row, board)),
       h("h2", {}, "Acceptance checks"),
       review.checks.length ? checksTable(task, review, context)
         : h("p", { class: "note pink" }, "This task has no required check, so it cannot merge. ", h("a", { href: `#roadmap/${task.id}` }, "Add one to the task")),
+      affectedWork(review, context),
       h("div", { class: "columns" }, changes(task, review, context), prototypeCard(task, review, context)),
       !task.done && !review.busy && sendBack(task, review, context),
-      earlier.length > 0 && h("section", { class: "card" }, h("h3", {}, `Earlier commits for ${task.title}`),
-        facts(earlier.map(attempt => [shortCommit(attempt.result.commit), h("a", { href: `#agents/${attempt.id}` }, "Open its attempt")]))),
+      earlier.length > 0 && h("section", { class: "card" }, h("h3", {}, `Earlier attempts on ${task.title}`),
+        facts(earlier.map(({ attempt, number }) => [
+          attempt.result?.commit ? `${shortCommit(attempt.result.commit)} · #${number}` : `Attempt #${number}`,
+          [h("p", {}, earlierResult(attempt, review.earlier_checks?.[attempt.id])), h("a", { href: `#agents/${attempt.id}` }, "Open its attempt")],
+        ]))),
     ],
   };
 }

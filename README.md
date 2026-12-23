@@ -72,7 +72,7 @@ Plan  →  Break into tasks  →  Run agents  →  Review and verify  →  Learn
 - **Research.** Save references grouped by topic, with the claim or decision each one supports, whether it came from you or an AI suggestion, and which spec revision uses it. **Keep** or **Dismiss** an AI suggestion.
 - **Library.** Keep reusable tools, patterns, prompts, and check commands, linked from the home page. Choose **Insert from Library** in Research or Brainstorm to add one to a project. Arachne also suggests Library entries from approved specs and passing checks, but saves one only when you choose **Save to Library**.
 - **Spec.** Save a spec draft. It copies the saved sources and links each cited claim to its source. Each acceptance criterion gets a number, such as `AC-3`. A draft marks the criteria it adds or rewords. To approve a revision, enter a rationale and choose **Approve revision**.
-- **UI specs.** Sketch each screen of the app as a frame, and link it to the criteria it meets. Write one line per element, such as `# Pantry`, `[Add an item]`, or `- Milk | 3 days`. Under **Theme**, make theme options from a photo, a description, another project's theme, or a starter theme. Before a frame or theme is saved, Arachne lists the tasks it changes. Each save makes a new spec draft. Once you approve it, an agent's brief includes the frames for its task's criteria, and the theme.
+- **UI specs.** Sketch each screen of the app as a frame, and link it to the criteria it meets. Name a flow to group its screens. Use **Earlier** and **Later** to set the step order, then drag a frame's **Move** button or press its arrow keys to arrange the canvas. Write one line per element, such as `# Pantry`, `[Add an item]`, or `- Milk | 3 days`. Save reusable layout lines as UI components in the Library and insert them in a frame. Under **Theme**, use a photo, a description, another project's theme, a starter theme, or a theme from your Library. Save a chosen theme to the Library to reuse it. Before a frame or theme is saved, Arachne lists the tasks it changes. Each save makes a new spec draft. Once you approve it, an agent's brief includes the frames, flow steps and theme for its task's criteria. Components remain editable layout lines and changes to Library items do not rewrite saved frames or themes.
 
 > **Tip:** Keep a criterion's number when you reword it, so its tasks stay linked. If your spec was approved before criteria had numbers, save and approve it again.
 
@@ -87,7 +87,7 @@ Projects saved in the browser by an older version are copied to the coordinator 
 
 After the spec is approved, open the **Task board**.
 
-- Give each task a goal, the acceptance criteria it meets, its prerequisites, and its required checks. A check is a command, or just a name when a person reviews it.
+- Give each task a goal, the acceptance criteria it meets, its prerequisites, and its checks. A check is a command, or just a name when a person reviews it. After saving it, open **Check kinds, criteria and gates** in the task editor to set its kind, link criteria, or make it optional.
 - Choose **Approve checks** on the card. Checks can't run or count until you do.
 - The board and dependency graph update together. The board also lists any criteria that no task covers.
 - Add tags, then use **Filter by tag** to narrow the board. The graph highlights matches and keeps their dependencies visible.
@@ -158,9 +158,11 @@ python -m coordinator.verification --project <project-id> launch <task-id> --wor
 - Each check records how long it ran, shown under **Took** in **Ready to merge**.
 - Use `review` to record a check that has no command.
 - Check commands run without a shell, so `&&` and pipes don't work.
-- To score a result in [Pomona](https://github.com/madelineyounes/agent-eval-harness), also `run` the starting commit, then use `export --baseline <starting-commit>`.
+- To score a result in [Pomona](https://github.com/madelineyounes/agent-eval-harness), also `run` the starting commit, then use `export --baseline <starting-commit>`. Score that suite in Pomona and import its JSON report in **Ready to merge**. Arachne accepts a case only when its task ID and full commit ID match the current candidate. The metric scores and statuses are advisory and stay separate from required checks.
 
-**Integration branch.** `approve` merges the commit into a local branch named `arachne/integration-<start of project ID>`, then reruns the checks for every included task. If the merge conflicts or a check fails, nothing changes and **Needs you** lists the affected tasks, files, and checks. Tasks that depend on approved work start from this combined commit. Approving never touches `main` or GitHub; merge the pull request yourself when ready.
+**Ready to merge** lists required and optional checks, their linked acceptance criteria, and earlier attempts' results for the current check definitions. Optional failures are visible and only required passing checks gate approval. **What this affects** uses the import map at the candidate commit and compares its changed and affected files with other attempts' live edits. It can miss non-import dependencies or files outside the map. The caps card shows the task's attempt count and reported token usage, with unknown values where the runner omits measurements. Running time, spend and retry limits still apply per attempt. Turn counts, review-round counts and their limits remain unavailable in the runner contract. Pomona reports are imported by the builder because scoring remains a separate tool.
+
+**Integration branch.** `approve` merges the commit into a local branch named `arachne/integration-<start of project ID>`, then reruns approved command checks for every included task. If the merge conflicts or a required check fails, nothing changes and **Needs you** lists the affected tasks, files, and checks. Tasks that depend on approved work start from this combined commit. Approving never touches `main` or GitHub; merge the pull request yourself when ready.
 
 ### 5. Learn why the code looks the way it does
 

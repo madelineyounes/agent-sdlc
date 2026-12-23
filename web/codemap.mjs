@@ -10,8 +10,10 @@ export function usersOf(files) {
 // The files a change could reach: those that use it, then those that use them.
 export function impact(files, path) {
   const users = usersOf(files);
-  const direct = users.get(path) ?? [];
-  const seen = new Set([path, ...direct]);
+  const paths = Array.isArray(path) ? path : [path];
+  const changed = new Set(paths);
+  const direct = [...new Set(paths.flatMap(key => users.get(key) ?? []))].filter(key => !changed.has(key));
+  const seen = new Set([...paths, ...direct]);
   const reached = [];
   // A for...of loop also visits what is pushed while it runs.
   const queue = [...direct];

@@ -68,7 +68,7 @@ from coordinator.store import (
     Store,
     spec_criteria,
 )
-from coordinator.ui_spec import STARTERS, described_themes
+from coordinator.ui_spec import STARTERS, clean_theme, described_themes
 
 ROOT = Path(__file__).resolve().parents[1]
 # The only folders a browser can read. Each URL matches its path in the repository.
@@ -148,6 +148,13 @@ def _library_item(value: dict) -> LibraryItem:
     detail = _text(value["detail"], limit=2_000, required=not url)
     if kind == "check" and (not detail or len(detail) > 500 or "\n" in detail):
         raise ValueError("Enter the check's command on one line.")
+    if kind == "component" and not detail:
+        raise ValueError("Enter the component's layout lines.")
+    if kind == "theme":
+        theme = clean_theme(json.loads(detail))
+        if theme is None or url:
+            raise ValueError("Save a chosen theme from UI specs.")
+        return LibraryItem(kind, theme["name"], "", json.dumps(theme, sort_keys=True))
     return LibraryItem(kind, _text(value["title"], limit=120), url, detail)
 
 
@@ -253,17 +260,40 @@ DOCUMENTS = {"brainstorm": _brainstorm, "sketch": _sketch}
 
 def _checks(values) -> tuple[Check, ...]:
     if not isinstance(values, list) or len(values) > 20:
-        raise ValueError("Send up to 20 required checks.")
-    checks = tuple(
-        Check(
-            _text(value["name"], limit=120),
-            _text(value["command"], limit=500, required=False),
+        raise ValueError("Send up to 20 checks.")
+    checks = []
+    for value in values:
+        if not isinstance(value, dict):
+            raise TypeError("Send checks as objects.")
+        kind = value.get("kind", "")
+        criteria = value.get("criteria", [])
+        required = value.get("required", True)
+        if kind not in (
+            "",
+            "command",
+            "unit",
+            "journey",
+            "build",
+            "repository",
+            "review",
+        ):
+            raise ValueError("Choose a listed check kind.")
+        if not isinstance(criteria, list) or not isinstance(required, bool):
+            raise TypeError(
+                "Send linked criteria and the required state for each check."
+            )
+        checks.append(
+            Check(
+                _text(value["name"], limit=120),
+                _text(value["command"], limit=500, required=False),
+                kind=kind,
+                criteria=tuple(dict.fromkeys(_text(key, limit=40) for key in criteria)),
+                required=required,
+            )
         )
-        for value in values
-    )
     if len({check.name.lower() for check in checks}) != len(checks):
-        raise ValueError("Give each required check a different name.")
-    return checks
+        raise ValueError("Give each check a different name.")
+    return tuple(checks)
 
 
 def _run_limits(body: dict) -> RunLimits:
@@ -447,7 +477,22 @@ def create_server(
                 elif route.path == REVIEWS_ROUTE:
                     revision = _revision(int(query["revision"][0]))
                     task, commit = _project_id(query["task"][0]), query["commit"][0]
-                    result = reviews.diff(project, revision, task, commit)
+                    if query.get("impact") == ["1"]:
+                        reviews.candidate(project, revision, task, commit)
+                        tasks = store.board_tasks(project, revision)
+                        result = build.describe(
+                            store.checkout(project), project, tasks, commit=commit
+                        )
+                        result["attempts"] = [
+                            {
+                                "attempt": row["attempt"],
+                                "task": row["task"],
+                                "files": row["files"],
+                            }
+                            for row in result.get("attempts", [])
+                        ]
+                    else:
+                        result = reviews.diff(project, revision, task, commit)
                     self._json(HTTPStatus.OK, result)
                 else:
                     revision = _revision(int(query["revision"][0]))
@@ -744,6 +789,8 @@ def create_server(
                 name, note = _text(body["check"], limit=120), body["note"]
                 note = _text(note, limit=4_000)
                 reviews.record(*candidate, CheckResult(name, "", body["result"], note))
+            elif action == "pomona":
+                reviews.import_pomona(*candidate, body["report"])
             elif action == "approve":
                 reviews.approve(*candidate, _text(body["launch"], limit=500))
             elif action == "open":
@@ -760,7 +807,7 @@ def create_server(
                 )
             else:
                 raise ValueError(
-                    "Choose check, review, approve, open, stop, or changes."
+                    "Choose check, review, pomona, approve, open, stop, or changes."
                 )
             return store.board_tasks(project, revision)
 
@@ -1174,6 +1221,11 @@ def create_server(
             described, note = described_themes(description) if description else ([], "")
             return {
                 "earlier": store.earlier_themes(project),
+                "library": [
+                    json.loads(item.detail)
+                    for item in store.library()[0]
+                    if item.kind == "theme"
+                ],
                 "starters": [
                     {**theme, "source": "Arachne starter themes"} for theme in STARTERS
                 ],
