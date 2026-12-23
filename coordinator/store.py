@@ -1322,7 +1322,7 @@ class Store:
             )
             if synced and links and not any(link.stale for link in links):
                 db.execute(
-                    f"""INSERT INTO github_sync VALUES (?, {NOW})
+                    """INSERT INTO github_sync VALUES (?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
                         ON CONFLICT(project_id) DO UPDATE SET synced_at = excluded.synced_at""",
                     (project_id,),
                 )
