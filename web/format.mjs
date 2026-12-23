@@ -1,6 +1,12 @@
 export const statuses = ["Ready", "In progress", "Waiting", "In review", "Done"];
 export const active = ["queued", "running"];
 
+export const checkKinds = { command: "Command", unit: "Unit tests", journey: "Scripted journey", build: "Build", repository: "Repository check", review: "Review" };
+
+export function checkKind(check) {
+  return checkKinds[check.kind] || (check.command ? "Command" : "Review");
+}
+
 export function parseChecks(text) {
   return text.split("\n").map(line => line.trim()).filter(Boolean).map(line => {
     const [name, ...command] = line.split(": ");
@@ -55,6 +61,7 @@ export function money(dollars) {
 }
 
 export function checkSummary({ checks }) {
+  checks = checks.filter(check => check.required !== false);
   const passed = checks.filter(({ status }) => status === "passed").length;
   const failed = checks.filter(({ status }) => status === "failed").length;
   if (failed) return `${failed} of ${checks.length} required checks failed`;
@@ -62,7 +69,8 @@ export function checkSummary({ checks }) {
 }
 
 export function mergeable(review) {
-  return review.checks.length > 0 && review.checks.every(({ status }) => status === "passed");
+  const required = review.checks.filter(check => check.required !== false);
+  return required.length > 0 && required.every(({ status }) => status === "passed");
 }
 
 // Place each task one column after its last prerequisite.
@@ -80,4 +88,19 @@ export function graphColumns(tasks) {
   const columns = [];
   for (const task of tasks) (columns[depth(task)] ??= []).push(task);
   return columns;
+}
+
+// How long a check ran. Older results and a person's review have no time.
+export function checkTime({ seconds, status, command }) {
+  if (!command || ["missing", "unapproved"].includes(status)) return "";
+  if (seconds === null || seconds === undefined) return "Not recorded";
+  if (seconds < 0.1) return "under 0.1 s";
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  return `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`;
+}
+
+// A GitHub repository name from a project name, which the builder can still change.
+export function repoSlug(name) {
+  const slug = name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^[-.]+|-+$/g, "");
+  return slug.slice(0, 100) || "project";
 }

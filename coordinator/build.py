@@ -241,7 +241,12 @@ class Build:
         return found
 
     def describe(
-        self, checkout: str, project: str, tasks: tuple[BoardTask, ...]
+        self,
+        checkout: str,
+        project: str,
+        tasks: tuple[BoardTask, ...],
+        *,
+        commit: str = "",
     ) -> dict:
         if not checkout:
             return {
@@ -250,7 +255,9 @@ class Build:
             }
         repository = Path(checkout)
         try:
-            base, label = self._base(repository, project)
+            base, label = (
+                (commit, "candidate") if commit else self._base(repository, project)
+            )
             graph, unread, cut = self._map(repository, base)
         except (OSError, ValueError) as error:
             return {
@@ -281,7 +288,7 @@ class Build:
                     states[path]["state"] = (
                         "new" if file["status"] == "added" else "editing"
                     )
-                    if readable(path) and file["status"] != "deleted":
+                    if not commit and readable(path) and file["status"] != "deleted":
                         graph.setdefault(path, set())
                         written[path].append(worktree)
             for path in {
@@ -291,7 +298,7 @@ class Build:
             if not task.done and not live:
                 for path in _mentions(task):
                     states[path]["planned"].append(task.id)
-                    if readable(path):
+                    if not commit and readable(path):
                         graph.setdefault(path, set())
         # Read live files once every new file is known, so links between them show.
         known = set(graph)

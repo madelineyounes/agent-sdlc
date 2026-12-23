@@ -22,13 +22,19 @@ function statusLine(task, { board }) {
   if (task.state === "In progress") {
     const { number } = numberedAttempts(tasks).find(({ attempt }) => attempt.id === latest.id);
     const time = latest.status === "queued" ? "queued" : duration(latest.created_at);
-    return h("p", {}, h("a", { class: "pill run", href: `#agents/${latest.id}` }, `Attempt ${number} · ${latest.runner} · ${time}`));
+    const model = latest.model ? ` · ${latest.model}` : "";
+    return h("p", {}, h("a", { class: "pill run", href: `#agents/${latest.id}` }, `Attempt ${number} · ${latest.runner}${model} · ${time}`));
   }
   if (latest?.decision && !latest.decision.answer) {
     return h("p", {}, h("a", { class: "pill wait", href: `#needs/${task.id}` }, "Needs your decision"));
   }
+  if (latest?.status === "paused") return h("p", {}, h("a", { class: "pill wait", href: `#agents/${latest.id}` }, "Paused by you"));
   if (task.problem) return h("p", {}, h("a", { class: "bad", href: `#needs/${task.id}` }, "Could not combine with approved work"));
   if (task.needs_review) return h("p", { class: "bad" }, "The spec changed. Confirm this task.");
+  if (task.state === "Waiting" && task.route_wait && !task.blockers.length) {
+    return h("div", {}, h("p", { class: "bad" }, "Waiting for a local route. ", h("a", { href: "#settings" }, "Add one")),
+      h("p", { class: "small muted" }, task.route_wait));
+  }
   if (task.state === "Waiting") {
     const waits = task.blockers.map(([kind, id]) => kind === "task" ? names(tasks, [id]) : id).join(", ");
     return h("p", { class: "bad" }, `Waits for ${waits}`);
@@ -71,12 +77,52 @@ function card(task, context, selected) {
   }
   if (task.criteria.length) about.push(task.criteria.join(", "));
   else if (about.length) about.pop();
-  return h("article", { class: "card", "data-current": task.id === selected, "data-done": task.done, "aria-label": task.title },
+  const drag = event => {
+    event.dataTransfer.setData("text/plain", task.id);
+    event.dataTransfer.effectAllowed = "move";
+  };
+  return h("article", { class: "card", "data-current": task.id === selected, "data-done": task.done, "aria-label": task.title,
+    draggable: String(!task.done), ondragstart: drag },
     h("h3", {}, h("a", { class: "link", href: `#roadmap/${task.id}` }, task.title)),
     statusLine(task, context),
     about.length > 0 && h("p", { class: "small muted" }, about),
     task.tags.length > 0 && h("p", { class: "small muted" }, task.tags.join(", ")),
-    startButton(task, context));
+    startButton(task, context),
+    !task.done && moveForm(task, context));
+}
+
+// Ask the coordinator to move a card. It does what the column means, or says why not.
+export function moveTask(context, id, to) {
+  return context.act("/api/attempts", { action: "move", id, to, runner: context.runner });
+}
+
+// The keyboard alternative to dragging a card.
+function moveForm(task, context) {
+  const submit = event => {
+    event.preventDefault();
+    moveTask(context, task.id, event.target.elements.to.value);
+  };
+  return h("form", { class: "move", onsubmit: submit },
+    h("select", { name: "to", "aria-label": `Move ${task.title} to` },
+      statuses.filter(status => status !== task.state).map(status => h("option", { value: status }, status))),
+    h("button", { class: "button", type: "submit", "aria-label": `Move ${task.title}` }, "Move"));
+}
+
+function lane(status, found, context, selected) {
+  const over = event => {
+    if (!event.dataTransfer.types.includes("text/plain")) return;
+    event.preventDefault();
+    event.currentTarget.dataset.over = "true";
+  };
+  const leave = event => { delete event.currentTarget.dataset.over; };
+  const drop = event => {
+    event.preventDefault();
+    delete event.currentTarget.dataset.over;
+    const id = event.dataTransfer.getData("text/plain");
+    if (id) moveTask(context, id, status);
+  };
+  return h("section", { class: "lane", "data-status": status, "aria-label": status, ondragover: over, ondragleave: leave, ondrop: drop },
+    h("h2", {}, `${status} · ${found.length}`), found.map(task => card(task, context, selected)));
 }
 
 function filters({ board, runners, runner, local, chooseRunner, paint }) {
@@ -86,11 +132,13 @@ function filters({ board, runners, runner, local, chooseRunner, paint }) {
     paint();
   };
   const found = runners.filter(({ available }) => available);
+  const routed = board.routing?.routes || board.routing?.local_only || runner === "route"
   return h("div", { class: "filters", role: "search" },
     h("label", { class: "field" }, "Search tasks", h("input", { id: "task-search", type: "search", value: local.search, oninput: change("search") })),
     h("label", { class: "field" }, "Tag", h("select", { id: "task-tag", onchange: change("tag"), disabled: !tags.length },
       h("option", { value: "" }, "All tags"), tags.map(tag => h("option", { value: tag, selected: tag === local.tag }, tag)))),
-    h("label", { class: "field" }, "Run with", h("select", { id: "task-runner", onchange: event => chooseRunner(event.target.value), disabled: !found.length },
+    h("label", { class: "field" }, "Run with", h("select", { id: "task-runner", onchange: event => chooseRunner(event.target.value), disabled: !found.length && !routed },
+      routed && h("option", { value: "route", selected: runner === "route" }, "Routes"),
       found.map(({ id, name }) => h("option", { value: id, selected: id === runner }, name)))),
     h("label", { class: "choice" }, h("input", { id: "task-waiting", type: "checkbox", checked: local.waiting, onchange: change("waiting") }), "Only waiting"));
 }
@@ -105,9 +153,8 @@ function shown(task, { search = "", tag = "", waiting }) {
 function noTasks(context, view) {
   const { spec, project } = context;
   if (!context.board) {
-    const query = new URLSearchParams({ project: project.id });
     return emptyState("No tasks yet", spec.latest ? "Approve your spec draft to make tasks." : "Approve a spec to make tasks.",
-      h("a", { class: "primary", href: `/prototype/plan.html?${query}#spec-title` }, spec.latest ? "Review the draft" : "Write the first spec"),
+      h("a", { class: "primary", href: "#specs" }, spec.latest ? "Review the draft" : "Write the first spec"),
       project.repository && h("a", { class: "button", href: "#plan" }, "See the existing plan"));
   }
   return emptyState("No tasks yet", `Revision ${context.board.spec.number} is approved. Add the first task${context.plan ? ", or bring one in from the existing plan" : ""}.`,
@@ -125,16 +172,16 @@ export function roadmapView(context) {
   const uncovered = Object.entries(criteria).filter(([key]) => !covered.has(key));
   const visible = tasks.filter(task => shown(task, local));
   const lanes = h("div", { class: "lanes", "data-scroll": "lanes" }, statuses.map(status => {
-    const found = visible.filter(task => task.state === status);
-    return h("section", { class: "lane", "data-status": status, "aria-label": status },
-      h("h2", {}, `${status} · ${found.length}`), found.map(task => card(task, context, selected)));
+    return lane(status, visible.filter(task => task.state === status), context, selected);
   }));
   const task = tasks.find(({ id }) => id === selected);
   return {
     title: "Roadmap", mat: true, actions: [add], tabs: tabs("roadmap"),
     lead: `Scope from spec revision ${board.spec.number} · ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`,
     body: [
-      tasks.length ? [filters(context), lanes] : noTasks(context, selected === "new" && "roadmap"),
+      tasks.length ? [filters(context), lanes,
+        h("p", { class: "small muted" }, h("strong", {}, "Keyboard: "), "drag a card to another column, or use Move on the card. A task can't move to In progress until its prerequisites are approved.")]
+        : noTasks(context, selected === "new" && "roadmap"),
       uncovered.length > 0 && h("details", { class: "card", "data-key": "uncovered" },
         h("summary", {}, `${uncovered.length} ${uncovered.length === 1 ? "criterion has" : "criteria have"} no task`),
         h("ul", {}, uncovered.map(([key, text]) => h("li", {}, `${key}: ${text}`)))),
@@ -191,13 +238,14 @@ function whyPanel(task, context) {
 
 export function dependenciesView(context) {
   const { board, route } = context;
-  const view = { title: "Roadmap", mat: true, tabs: tabs("dependencies"),
+  const add = board && h("a", { class: "primary", href: "#roadmap/new" }, "Add task");
+  const view = { title: "Roadmap", mat: true, tabs: tabs("dependencies"), actions: [add],
     lead: "Arrows point from a prerequisite to the task that needs it. A task starts only when its prerequisites are approved." };
   if (!board?.tasks.length) return { ...view, body: [noTasks(context)] };
   const { tasks } = board;
   const task = tasks.find(({ id }) => id === route[1]) ?? tasks.find(({ state }) => state === "Waiting") ?? tasks[0];
   return { ...view, body: [
-    h("h2", {}, "Work and its prerequisites"),
+    h("h2", {}, "Open work and its prerequisites"),
     graph(tasks, task.id),
     h("div", { class: "columns" }, whyPanel(task, context),
       h("details", { class: "card", "data-key": "graph-list" }, h("summary", {}, "View as a list"),

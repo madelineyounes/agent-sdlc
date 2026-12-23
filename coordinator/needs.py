@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
 def _candidate_need(review: dict) -> tuple[str, str]:
     short = review["commit"][:7]
-    results = review["checks"]
+    results = [result for result in review["checks"] if result.get("required", True)]
     passed = sum(result["status"] == "passed" for result in results)
     failed = [r["name"] for r in results if r["status"] == "failed"]
     if failed:

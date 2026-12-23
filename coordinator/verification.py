@@ -6,6 +6,7 @@ import re
 import shlex
 import subprocess  # nosec B404: Runs the builder's required checks without a shell.
 import sys
+import time
 from contextlib import suppress
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -61,14 +62,18 @@ def _run_check(command: str, worktree: Path) -> tuple[bool, str]:
 
 def _checked(check: Check, worktree: Path, commit: str) -> CheckResult:
     """Run one check, and fail it if it changed the code it was testing."""
+    began = time.monotonic()
     passed, output = _run_check(check.command, worktree)
+    seconds = round(time.monotonic() - began, 1)
     changed = git(worktree, "status", "--porcelain", "--untracked-files=no")
     if changed or git(worktree, "rev-parse", "HEAD") != commit:
         passed = False
         output += "\nThe check changed the code it was testing."
         git(worktree, "checkout", "--force", "--detach", commit)
     status = "passed" if passed else "failed"
-    return CheckResult(check.name, check.command, status, output[-OUTPUT_LIMIT:])
+    return CheckResult(
+        check.name, check.command, status, output[-OUTPUT_LIMIT:], seconds
+    )
 
 
 def changed_tests(repository: Path, baseline: str, commit: str) -> tuple[str, ...]:
@@ -142,13 +147,13 @@ def _combined_failures(
     for task in tasks:
         for check in task.checks:
             # A person's review applies to the commit they looked at.
-            if not check.command:
+            if not check.command or not check.approved:
                 continue
             if check.command not in done:
                 done[check.command] = _checked(check, worktree, commit)
             result = replace(done[check.command], name=check.name)
             store.save_check_result(project, task.id, commit, result)
-            if result.status == "failed":
+            if check.required and result.status == "failed":
                 failures.append(f"{task.title}: {check.name}")
     return tuple(failures)
 
@@ -175,7 +180,7 @@ def integrate(
     }
     others = [tasks[key] for key in included]
     for other in others:
-        if not all(check.approved for check in other.checks):
+        if not all(check.approved for check in other.checks if check.required):
             raise ValueError(f"Approve the checks for {other.title} first.")
     root = repository.parent / f"{repository.name}-attempts"
     start = before or git(repository, "rev-parse", "HEAD")
@@ -223,7 +228,16 @@ def pomona_suite(
     store: Store, project: str, task: str, baseline: str, commit: str
 ) -> dict:
     """Export a Pomona coding suite. Results on the baseline classify each check."""
-    before = store.check_results(project, task, baseline)
+    required = {
+        check.name
+        for check in board_task(store, project, task).checks
+        if check.required
+    }
+    before = tuple(
+        result
+        for result in store.check_results(project, task, baseline)
+        if result.name in required
+    )
     if any(result.status not in ("passed", "failed") for result in before):
         raise ValueError("Verify the starting commit with the same checks first.")
     fixes = [result.name for result in before if result.status == "failed"]
@@ -232,7 +246,11 @@ def pomona_suite(
         raise ValueError(
             "Pomona needs a check that fails on the starting commit and one that passes."
         )
-    after = store.check_results(project, task, commit)
+    after = tuple(
+        result
+        for result in store.check_results(project, task, commit)
+        if result.name in required
+    )
     return {
         "source": "arachne",
         "metrics": ["patch-verification"],

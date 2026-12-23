@@ -4,7 +4,7 @@ The goal is to take one personal project from a sketch to a verified prototype. 
 
 ## Starting point
 
-The app saves projects, specs, tasks, attempts, and decisions through the coordinator, and can run a task with a live agent. Welcome, Roadmap, Agents, Needs you, Ready to merge, and Settings follow the [v2 mockups](mockups/README.md). Brainstorm, Sketch, Spec, Learn, and Library keep their earlier layout in the new colors until milestone 4 rebuilds them. An existing GitHub repository can be attached to build on what it already plans. [Pilot screens #67](https://github.com/madelineyounes/agent-sdlc/issues/67) Build shows live work and the Code map ahead of the rest of milestone 4. [Live build and Code map #70](https://github.com/madelineyounes/agent-sdlc/issues/70)
+The app saves projects, specs, tasks, attempts, and decisions through the coordinator, and can run a task with a live agent. Welcome, Overview, Brainstorm, Research, Spec, Roadmap, Agents, Needs you, Ready to merge, Learn, Library, and Settings are built on the [v2 mockups](mockups/README.md), and most still miss parts of them. [What each screen still needs](#what-the-built-screens-still-need) An existing GitHub repository can be attached to build on what it already plans. [Pilot screens #67](https://github.com/madelineyounes/agent-sdlc/issues/67) Build shows live work and the Code map ahead of the rest of milestone 4. [Live build and Code map #70](https://github.com/madelineyounes/agent-sdlc/issues/70)
 
 ## Milestones
 
@@ -30,7 +30,24 @@ Milestones 1 to 3 deliver the pilot. Start with one repository and a small resul
 | 5 | [Timeline](mockups/RoadmapTimeline.dc.html), [Agent health](mockups/AgentHealth.dc.html), [Spec evals](mockups/SpecEvals.dc.html), runners, routing, and budgets in [Settings](mockups/Settings.dc.html) |
 | 6 | Hosts and phone in [Settings](mockups/Settings.dc.html), [phone screens](mockups/phone-companion.pdf) |
 
-Restyling Overview, Brainstorm, Research, Spec, Learn, and Library has no issue yet. Neither do Spec evals or the rest of Settings.
+### What the built screens still need
+
+Each issue lists what its mockup shows and the app does not. Agent health, routing, hosts, and the phone keep their own issues in the milestones above.
+
+| Screen | Issue |
+| --- | --- |
+| Overview and Welcome | [#119](https://github.com/madelineyounes/agent-sdlc/issues/119) |
+| Research | [#120](https://github.com/madelineyounes/agent-sdlc/issues/120) |
+| Spec | [#121](https://github.com/madelineyounes/agent-sdlc/issues/121) |
+| Spec evals | [#122](https://github.com/madelineyounes/agent-sdlc/issues/122) |
+| Learn | [#123](https://github.com/madelineyounes/agent-sdlc/issues/123) |
+| Library | [#124](https://github.com/madelineyounes/agent-sdlc/issues/124) |
+| Roadmap board, Dependencies, and Timeline | [#125](https://github.com/madelineyounes/agent-sdlc/issues/125) |
+| Agents, Live build, and Code map | [#126](https://github.com/madelineyounes/agent-sdlc/issues/126) |
+| Needs you and Evidence | [#127](https://github.com/madelineyounes/agent-sdlc/issues/127) |
+| Ready to merge | [#128](https://github.com/madelineyounes/agent-sdlc/issues/128) |
+| UI specs | [#129](https://github.com/madelineyounes/agent-sdlc/issues/129) |
+| Settings, sidebar, and shared states | [#130](https://github.com/madelineyounes/agent-sdlc/issues/130) |
 
 ## First implementation tickets
 
