@@ -33,7 +33,7 @@ from tests.test_runners import assert_lifecycle
 SENTINELS = ("OPENAI_API_KEY", "AGENT_SDLC_GITHUB_TOKEN", "UNLISTED_TOKEN")
 START = (
     'python -c "from pathlib import Path; import os; '
-    f'assert not set({list(SENTINELS)!r}) & set(os.environ); '
+    f"assert not set({list(SENTINELS)!r}) & set(os.environ); "
     "Path('marker.txt').write_text('verified-acp')\""
 )
 RESUME = (
@@ -169,8 +169,10 @@ class ProbeSession:
         while True:
             with self.client.ready:
                 ready = self.client.ready.wait_for(
-                    lambda cursor=cursor: self.number in self.client.replies
-                    or len(self.client.updates) > cursor,
+                    lambda cursor=cursor: (
+                        self.number in self.client.replies
+                        or len(self.client.updates) > cursor
+                    ),
                     max(0, deadline - time.monotonic()),
                 )
                 if not ready:
@@ -319,9 +321,9 @@ def verify(command, model, real, use_job):
             report["start"] = turn.result["stopReason"]
             report["permission requests"] = client.permissions
             report["permission options"] = client.permission_options
-            report["permission raw command"] = (
-                client.permission_calls[0]["rawInput"]["commands"] == [START]
-            )
+            report["permission raw command"] = client.permission_calls[0]["rawInput"][
+                "commands"
+            ] == [START]
             report["start updates"] = sorted(set(client.updates))
             report["reported usage"] = [
                 item
