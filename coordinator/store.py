@@ -347,6 +347,11 @@ CREATE TABLE route_waits (
     FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
 )
 """,
+    """
+ALTER TABLE route_waits ADD COLUMN retry INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE route_waits ADD COLUMN changes TEXT NOT NULL DEFAULT '';
+ALTER TABLE route_waits ADD COLUMN guidance TEXT NOT NULL DEFAULT ''
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -732,10 +737,12 @@ def _task_state(
         return "Waiting"
     if status == "paused":
         return "Waiting"
+    if route_wait:
+        return "Waiting"
     result = attempts[0].result if attempts else None
     if status == "succeeded" and not (result and result.outcome == "no changes"):
         return "In review"
-    return "Waiting" if blockers or route_wait else "Ready"
+    return "Waiting" if blockers else "Ready"
 
 
 class StaleRevision(ValueError):
@@ -1957,7 +1964,15 @@ class Store:
             )
             return latest + 1
 
-    def wait_for_route(self, project_id: str, task_id: str, reason: str) -> None:
+    def wait_for_route(
+        self,
+        project_id: str,
+        task_id: str,
+        reason: str,
+        retry: int = 0,
+        changes: str = "",
+        guidance: str = "",
+    ) -> None:
         """Hold a Ready task until a route can run it, and say why it waits."""
         with self._transaction(write=True) as db:
             row = db.execute(
@@ -1973,21 +1988,25 @@ class Store:
                 )
             attempts = self._attempts(db, project_id, task_id)
             state = _task_state(False, blockers, attempts)
-            if state not in ("Ready", "In review"):
+            paused = attempts and attempts[0].status == "paused"
+            if state not in ("Ready", "In review") and not paused:
                 raise ValueError(f"This task is already {state.lower()}.")
             db.execute(
-                f"""INSERT INTO route_waits (project_id, task_id, reason, since)
-                   VALUES (?, ?, ?, {NOW})
+                f"""INSERT INTO route_waits (project_id, task_id, reason, since,
+                   retry, changes, guidance)
+                   VALUES (?, ?, ?, {NOW}, ?, ?, ?)
                    ON CONFLICT (project_id, task_id)
-                   DO UPDATE SET reason = excluded.reason""",  # nosec B608: Fixed text.
-                (project_id, task_id, reason[:2_000]),
+                   DO UPDATE SET reason = excluded.reason, retry = excluded.retry,
+                   changes = excluded.changes, guidance = excluded.guidance""",  # nosec B608: Fixed text.
+                (project_id, task_id, reason[:2_000], retry, changes, guidance),
             )
 
-    def route_waits(self) -> tuple[tuple[str, str], ...]:
+    def route_waits(self) -> tuple[tuple[str, str, int, str, str], ...]:
         """List every task waiting for a route, as project and task, oldest first."""
         with self._transaction() as db:
             rows = db.execute(
-                "SELECT project_id, task_id FROM route_waits ORDER BY since, rowid"
+                "SELECT project_id, task_id, retry, changes, guidance"
+                " FROM route_waits ORDER BY since, rowid"
             )
             return tuple(rows)
 
