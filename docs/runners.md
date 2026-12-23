@@ -7,6 +7,7 @@ Arachne coordinates tasks and owns the worktree, session record, approval state,
 | Codex | Use the CLI's `exec --json` event stream and test resuming by native session ID. [Codex CLI reference](https://learn.chatgpt.com/docs/developer-commands) |
 | Cline | Use the CLI's JSON event stream and record the installed version. Test session continuation and stopping for that version before offering those controls. [Cline CLI reference](https://github.com/cline/cline/blob/main/docs/cli/cli-reference.mdx) |
 | Claude Code | Use headless mode with streamed JSON. Capture the session ID and test resuming it in the original worktree. [Claude Code headless guide](https://code.claude.com/docs/en/headless) |
+| OpenCode | Use the 1.x CLI's JSON event stream with an explicit local Ollama model. [OpenCode CLI reference](https://opencode.ai/docs/cli/commands/) |
 
 ## Adapter contract
 
@@ -15,7 +16,7 @@ Arachne coordinates tasks and owns the worktree, session record, approval state,
 - **Observe.** Emit progress, requests for input, and a terminal result in a versioned event format. Record artifacts and model or tool usage when the runner reports them. Treat unknown events as diagnostic data and keep sensitive fields out of the shared handoff cache.
 - **Control.** Advertise only controls verified on the installed runner, such as stop, resume, and live messages. Confirm that work stopped before releasing the slot. Queue handoffs for a later turn if live messages are unavailable. If the original session cannot resume, label a new attempt and link the previous evidence.
 
-The scheduler calls the adapter for the runner selected by role or repository configuration. A route's model reaches the adapter as `RunRequest.model`. `RunRequest.local` says it runs on this computer, `RunRequest.provider` names the server (`ollama` or `unsloth`), and `RunRequest.address` says where it listens. Codex receives `--model`, plus the settings for the local server below. Claude Code receives `--model` and refuses a local model. Cline's headless adapter cannot select a model, so it is unavailable for routes. The router checks runner and model compatibility together. A local-only project always uses routes, including when a runner is chosen manually. If no eligible route is available, the task waits with its requested changes, retry count and guidance. Runner-specific credentials and native session data stay with the runner. The coordinator accounts for each execution slot, including delegated work it controls.
+The scheduler calls the adapter for the runner selected by role or repository configuration. A route's model reaches the adapter as `RunRequest.model`. `RunRequest.local` says it runs on this computer, `RunRequest.provider` names the server (`ollama` or `unsloth`), and `RunRequest.address` says where it listens. Codex receives `--model`, plus the settings for the local server below. Claude Code receives `--model` and refuses a local model. OpenCode receives the selected Ollama model and loopback address. Cline's headless adapter cannot select a model, so it is unavailable for routes. The router checks runner and model compatibility together. A local-only project always uses routes, including when a runner is chosen manually. If no eligible route is available, the task waits with its requested changes, retry count and guidance. Runner-specific credentials and native session data stay with the runner. The coordinator accounts for each execution slot, including delegated work it controls.
 
 ### Verify live model routes
 
@@ -48,7 +49,7 @@ A local model runs on [Ollama](https://docs.ollama.com) or [Unsloth](https://uns
 | Usual address | `http://127.0.0.1:11434`, or `AGENT_SDLC_OLLAMA_URL` | `http://127.0.0.1:8888`, or `AGENT_SDLC_UNSLOTH_URL` |
 | Setup | Install Ollama and run `ollama pull <model>`. | Start Unsloth with its tools off, for example `unsloth run --model <model> --disable-tools -p 8888`. Set `AGENT_SDLC_UNSLOTH_API_KEY` to its `sk-unsloth-` key before starting Arachne. Use the model ID that `GET /v1/models` reports. |
 | How Arachne checks a model | `GET /api/tags` | `GET /v1/models` with the API key |
-| Runners | Codex (`--oss --local-provider ollama`, with `CODEX_OSS_BASE_URL` set to the address), scripted | Codex (a custom OpenAI-compatible provider), scripted |
+| Runners | Codex (`--oss --local-provider ollama`, with `CODEX_OSS_BASE_URL` set to the address), OpenCode, scripted | Codex (a custom OpenAI-compatible provider), scripted |
 
 Claude Code does not run local models here, and Cline is not available for routes. Routing refuses Claude Code with a local model, and any runner but Codex or scripted with Unsloth, and says why. The scripted runner is a test double that ignores the model.
 
@@ -88,6 +89,20 @@ On Windows, Cline CLI 3.0.77 created a marker file in an assigned worktree, emit
 
 Claude Code runs headless with `--permission-mode acceptEdits`, so it can edit files in the worktree. Other tools need an allow rule in its settings. Resume and stop are offered for Claude Code 2.1 on macOS, where they were checked against the live CLI. Stopping ends the CLI and the commands it started.
 
+### OpenCode with Ollama
+
+Install OpenCode 1.x and start Ollama. In Settings, save a local Ollama model with tool calling and at least 32,000 context tokens. Add an implementation route that pairs OpenCode with that model. Choose Routes when starting a task. OpenCode receives only the selected local model and endpoint. It runs with a temporary configuration and disables external plugins, project configuration, web search and web fetch.
+
+OpenCode uses a 32,768-token context and a 16,384-token output limit by default. Set `AGENT_SDLC_OPENCODE_CONTEXT` and `AGENT_SDLC_OPENCODE_OUTPUT` in the coordinator environment to change them. Set Ollama's actual context allocation to match OpenCode's context. Check the allocated context with `ollama ps`. Resume and stop are unavailable until their lifecycle checks pass on the live CLI.
+
+On 24 December 2026, OpenCode 1.19.6 on Windows created a marker file in a disposable directory using Ollama `qwen3.5:9b`, reported its native session ID and token usage, and completed the turn. An earlier run correctly failed when the model tried to write outside its assigned directory.
+
+To run a direct smoke test:
+
+```powershell
+'List the files in this worktree.' | python -m coordinator.runners opencode . --model qwen3.5:9b
+```
+
 To create a worktree for the attempt, pass the source checkout as the second argument and supply a full starting commit ID. Choose a worktree root outside the source checkout.
 
 ```powershell
@@ -116,6 +131,7 @@ A runner process receives only the variables on an allowlist, so the coordinator
 | Codex | `CODEX_HOME`, `CODEX_API_KEY` |
 | Claude Code | `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL` |
 | Cline | `CLINE_TRUST_WORKSPACE` |
+| OpenCode | No additional inherited variables. Arachne supplies the local provider configuration. |
 
 Authenticate Codex with `codex login` or `CODEX_API_KEY`. If a tool needs another variable, add it to its adapter's `environment` and to this table. A new adapter must pass `runner_environment()` to every process it starts.
 

@@ -131,8 +131,9 @@ function filters({ board, runners, runner, local, chooseRunner, paint }) {
     local[name] = event.target.type === "checkbox" ? event.target.checked : event.target.value;
     paint();
   };
-  const found = runners.filter(({ available }) => available);
+  const found = runners.filter(({ available, requires_route }) => available && !requires_route);
   const routed = board.routing?.routes || board.routing?.local_only || runner === "route"
+    || runners.some(({ available, requires_route }) => available && requires_route);
   return h("div", { class: "filters", role: "search" },
     h("label", { class: "field" }, "Search tasks", h("input", { id: "task-search", type: "search", value: local.search, oninput: change("search") })),
     h("label", { class: "field" }, "Tag", h("select", { id: "task-tag", onchange: change("tag"), disabled: !tags.length },

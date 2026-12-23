@@ -42,6 +42,7 @@ RUNNER_HOSTS = {
     "claude": ("hosted",),
     "codex": ("local", "hosted"),
     "cline": (),
+    "opencode": ("local",),
 }
 HOSTS = ("local", "hosted")
 # The servers that run local models: the variable that moves each one, where it
