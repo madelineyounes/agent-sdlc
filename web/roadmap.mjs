@@ -1,5 +1,5 @@
 import { h, webLink } from "./dom.mjs";
-import { checkSummary, duration, graphColumns, money, numberedAttempts, shortCommit, statuses, waitingOn } from "./format.mjs";
+import { checkSummary, duration, graphColumns, mergeable, money, numberedAttempts, shortCommit, statuses, waitingOn } from "./format.mjs";
 import { emptyState, svg } from "./shell.mjs";
 import { taskPanel } from "./task.mjs";
 import { breakdown, estimate, history, minutesText, schedule, ticks } from "./timeline.mjs";
@@ -85,6 +85,7 @@ function card(task, context, selected) {
     draggable: String(!task.done), ondragstart: drag },
     h("h3", {}, h("a", { class: "link", href: `#roadmap/${task.id}` }, task.title)),
     statusLine(task, context),
+    task.milestone && h("p", { class: "small muted" }, task.milestone),
     about.length > 0 && h("p", { class: "small muted" }, about),
     task.tags.length > 0 && h("p", { class: "small muted" }, task.tags.join(", ")),
     startButton(task, context),
@@ -121,12 +122,21 @@ function lane(status, found, context, selected) {
     const id = event.dataTransfer.getData("text/plain");
     if (id) moveTask(context, id, status);
   };
+  const shortened = status === "Done" && found.length > 6;
+  const visible = shortened && !context.local.showDone
+    ? found.filter((task, index) => index < 6 || task.id === selected) : found;
   return h("section", { class: "lane", "data-status": status, "aria-label": status, ondragover: over, ondragleave: leave, ondrop: drop },
-    h("h2", {}, `${status} · ${found.length}`), found.map(task => card(task, context, selected)));
+    h("h2", {}, `${status} · ${found.length}`), visible.map(task => card(task, context, selected)),
+    shortened && h("button", { class: "button", type: "button", onclick: () => {
+      context.local.showDone = !context.local.showDone;
+      context.paint();
+    } }, context.local.showDone ? "Show fewer" : `Show ${found.length - visible.length} more`));
 }
 
 function filters({ board, runners, runner, local, chooseRunner, paint }) {
   const tags = [...new Set(board.tasks.flatMap(task => task.tags.map(tag => tag.toLowerCase())))].sort();
+  const milestones = [...new Set(board.tasks.map(task => task.milestone).filter(Boolean))].sort();
+  const usedRunners = [...new Set(board.tasks.flatMap(task => task.attempts.map(attempt => attempt.runner)).filter(Boolean))].sort();
   const change = name => event => {
     local[name] = event.target.type === "checkbox" ? event.target.checked : event.target.value;
     paint();
@@ -137,16 +147,22 @@ function filters({ board, runners, runner, local, chooseRunner, paint }) {
     h("label", { class: "field" }, "Search tasks", h("input", { id: "task-search", type: "search", value: local.search, oninput: change("search") })),
     h("label", { class: "field" }, "Tag", h("select", { id: "task-tag", onchange: change("tag"), disabled: !tags.length },
       h("option", { value: "" }, "All tags"), tags.map(tag => h("option", { value: tag, selected: tag === local.tag }, tag)))),
+    h("label", { class: "field" }, "Milestone", h("select", { onchange: change("milestone") },
+      h("option", { value: "" }, "All milestones"), milestones.map(name => h("option", { value: name, selected: name === local.milestone }, name)))),
+    h("label", { class: "field" }, "Runner", h("select", { onchange: change("runnerFilter") },
+      h("option", { value: "" }, "All runners"), usedRunners.map(name => h("option", { value: name, selected: name === local.runnerFilter }, name)))),
     h("label", { class: "field" }, "Run with", h("select", { id: "task-runner", onchange: event => chooseRunner(event.target.value), disabled: !found.length && !routed },
       routed && h("option", { value: "route", selected: runner === "route" }, "Routes"),
       found.map(({ id, name }) => h("option", { value: id, selected: id === runner }, name)))),
     h("label", { class: "choice" }, h("input", { id: "task-waiting", type: "checkbox", checked: local.waiting, onchange: change("waiting") }), "Only waiting"));
 }
 
-function shown(task, { search = "", tag = "", waiting }) {
+function shown(task, { search = "", tag = "", waiting, milestone, runnerFilter }) {
   const text = [task.title, task.goal, ...task.tags, ...task.criteria].join(" ").toLowerCase();
   return search.toLowerCase().split(/\s+/).every(word => text.includes(word))
     && (!tag || task.tags.some(value => value.toLowerCase() === tag))
+    && (!milestone || task.milestone === milestone)
+    && (!runnerFilter || task.attempts.some(attempt => attempt.runner === runnerFilter))
     && (!waiting || task.state === "Waiting");
 }
 
@@ -179,6 +195,8 @@ export function roadmapView(context) {
     title: "Roadmap", mat: true, actions: [add], tabs: tabs("roadmap"),
     lead: `Scope from spec revision ${board.spec.number} · ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`,
     body: [
+      h("p", { class: "small muted" }, board.github_synced_at ? `GitHub synced ${new Date(board.github_synced_at).toLocaleString()}` : "GitHub has not been synced",
+        ` · ${tasks.filter(task => task.issue_draft?.state === "draft").length} issues awaiting approval`),
       tasks.length ? [filters(context), lanes,
         h("p", { class: "small muted" }, h("strong", {}, "Keyboard: "), "drag a card to another column, or use Move on the card. A task can't move to In progress until its prerequisites are approved.")]
         : noTasks(context, selected === "new" && "roadmap"),
@@ -221,6 +239,8 @@ function whyPanel(task, context) {
   const { tasks } = context.board;
   const waits = tasks.filter(other => task.blockers.some(([, id]) => id === other.id));
   const blocks = waitingOn(tasks, task.id);
+  const unaffected = tasks.filter(other => other.id !== task.id && other.state === "In progress" && !blocks.includes(other));
+  const review = context.board.reviews[task.id];
   const asking = waits.filter(({ attempts: [latest] }) => latest?.decision && !latest.decision.answer);
   const link = other => h("a", { href: `#dependencies/${other.id}` }, other.title);
   return h("aside", { class: "card", "aria-labelledby": "why-title" },
@@ -233,6 +253,8 @@ function whyPanel(task, context) {
     h("dl", { class: "facts" },
       h("dt", {}, "Unblocks"), h("dd", {}, blocks.length ? blocks.map(({ title }) => title).join(", ") : "No other task"),
       h("dt", {}, "Needs"), h("dd", {}, names(tasks, task.prerequisites) || "Nothing first")),
+    review && mergeable(review) && h("p", {}, h("a", { href: `#merge/${task.id}` }, `Ready to merge · ${shortCommit(review.commit)}`)),
+    h("p", {}, "Running independently of this task: ", unaffected.length ? unaffected.map(other => other.title).join(", ") : "None"),
     h("a", { class: "button", href: `#roadmap/${task.id}`, "aria-label": `Open ${task.title}` }, "Open task"));
 }
 
@@ -246,6 +268,7 @@ export function dependenciesView(context) {
   const task = tasks.find(({ id }) => id === route[1]) ?? tasks.find(({ state }) => state === "Waiting") ?? tasks[0];
   return { ...view, body: [
     h("h2", {}, "Open work and its prerequisites"),
+    h("p", { class: "small muted" }, "Dashed arrow: prerequisite pending · Solid arrow: prerequisite approved"),
     graph(tasks, task.id),
     h("div", { class: "columns" }, whyPanel(task, context),
       h("details", { class: "card", "data-key": "graph-list" }, h("summary", {}, "View as a list"),
@@ -292,24 +315,50 @@ export function timelineView(context) {
   const dollars = estimate(past.dollars);
   const plan = schedule(tasks, now, minutes);
   const { rows, total } = breakdown(tasks, minutes, dollars);
-  const { step, marks } = ticks(plan.from, plan.to);
+  const scale = context.local.timelineScale ?? "auto";
+  const minimum = scale === "days" ? 86_400_000 : scale === "weeks" ? 604_800_000 : 0;
+  plan.to = Math.max(plan.to, plan.from + minimum);
+  const targets = [...new Map(tasks.filter(task => task.milestone_due)
+    .map(task => [task.milestone, Date.parse(task.milestone_due + "T00:00:00")])).entries()];
+  if (scale === "milestones" && targets.length) {
+    plan.from = Math.min(plan.from, ...targets.map(([, date]) => date));
+    plan.to = Math.max(plan.to, ...targets.map(([, date]) => date));
+  }
+  const { step, marks } = ticks(plan.from, plan.to, minimum);
   const at = value => `left:${((value - plan.from) / (plan.to - plan.from)) * 100}%`;
   const axis = h("div", { class: "timeline-row axis", "aria-hidden": "true" }, h("span", {}),
-    h("div", { class: "track" }, marks.filter(mark => Math.abs(mark - now) > (plan.to - plan.from) * 0.07)
+    h("div", { class: "track" }, scale === "milestones" && targets.length
+      ? targets.map(([name, date]) => h("span", { class: "tick", style: at(date), title: name }, when(date, 86_400_000)))
+      : marks.filter(mark => Math.abs(mark - now) > (plan.to - plan.from) * 0.07)
       .map(mark => h("span", { class: "tick", style: at(mark) }, when(mark, step))),
       h("span", { class: "now", style: at(now) }, "Now")));
-  const lines = plan.rows.map(({ task, bars, planned, note }) => h("div", { class: "timeline-row" },
+  const groups = new Map();
+  for (const row of plan.rows) {
+    const key = row.task.milestone || row.task.tags[0] || "Unassigned";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  const lines = ({ task, bars, planned, note }) => h("div", { class: "timeline-row" },
     h("a", { href: `#roadmap/${task.id}` }, task.title),
     h("div", { class: "track" },
       bars.map(item => bar(plan.from, plan.to, item, running(item.status) ? "run" : "past",
         `${task.title}: ran ${exact(item.start)} to ${running(item.status) ? "now" : exact(item.end)}`)),
       planned && bar(plan.from, plan.to, planned, "estimate", `${task.title}: estimate, ${exact(planned.start)} to ${exact(planned.end)}`),
-      note && h("span", { class: "small muted track-note" }, note))));
+      note && h("span", { class: "small muted track-note" }, note)));
+  const grouped = [...groups].flatMap(([name, rows]) => [
+    h("h3", {}, name, rows[0].task.milestone_due && ` · Target ${rows[0].task.milestone_due}`),
+    ...rows.map(lines),
+  ]);
   const cost = past.attempts - past.reported;
   return { ...view, body: [
     h("section", { class: "card timeline", "aria-labelledby": "timeline-title" },
       h("h2", { id: "timeline-title" }, "Timeline"),
-      h("div", { class: "timeline-scroll", "data-scroll": "timeline" }, axis, lines),
+      h("label", { class: "field" }, "Scale", h("select", { onchange: event => {
+        context.local.timelineScale = event.target.value;
+        context.paint();
+      } }, [["auto", "Automatic"], ["days", "Days"], ["weeks", "Weeks"], ["milestones", "Milestones"]]
+        .map(([value, label]) => h("option", { value, selected: value === scale }, label)))),
+      h("div", { class: "timeline-scroll", "data-scroll": "timeline" }, axis, grouped),
       h("p", { class: "small muted" }, plan.finish ? `Estimated to finish around ${exact(plan.finish)}.` : "No finish date until every open task has an estimate.",
         " Assumes tasks run at the same time when their prerequisites allow, and take as long as past tasks did.")),
     h("div", { class: "columns" },
