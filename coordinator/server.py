@@ -68,7 +68,7 @@ from coordinator.store import (
     Store,
     spec_criteria,
 )
-from coordinator.ui_spec import STARTERS, described_themes
+from coordinator.ui_spec import STARTERS, clean_theme, described_themes
 
 ROOT = Path(__file__).resolve().parents[1]
 # The only folders a browser can read. Each URL matches its path in the repository.
@@ -148,6 +148,13 @@ def _library_item(value: dict) -> LibraryItem:
     detail = _text(value["detail"], limit=2_000, required=not url)
     if kind == "check" and (not detail or len(detail) > 500 or "\n" in detail):
         raise ValueError("Enter the check's command on one line.")
+    if kind == "component" and not detail:
+        raise ValueError("Enter the component's layout lines.")
+    if kind == "theme":
+        theme = clean_theme(json.loads(detail))
+        if theme is None or url:
+            raise ValueError("Save a chosen theme from UI specs.")
+        return LibraryItem(kind, theme["name"], "", json.dumps(theme, sort_keys=True))
     return LibraryItem(kind, _text(value["title"], limit=120), url, detail)
 
 
@@ -1193,6 +1200,11 @@ def create_server(
             described, note = described_themes(description) if description else ([], "")
             return {
                 "earlier": store.earlier_themes(project),
+                "library": [
+                    json.loads(item.detail)
+                    for item in store.library()[0]
+                    if item.kind == "theme"
+                ],
                 "starters": [
                     {**theme, "source": "Arachne starter themes"} for theme in STARTERS
                 ],
