@@ -96,7 +96,7 @@ function changes(task, review, { local, query, fail, paint }) {
       loaded?.cut && h("p", {}, "The diff is too long to show in full. Open the worktree to see the rest.")));
 }
 
-function prototypeCard(task, review, { act }) {
+export function prototypeCard(task, review, { act }) {
   const { prototype } = review;
   const key = `open-${review.commit}`;
   const send = (action, launch) => act(url, { action, id: task.id, commit: review.commit, launch }, key);

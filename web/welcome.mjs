@@ -1,13 +1,15 @@
 import { importBrowserProjects, newProject, removeImportedProjects, saveProject } from "./projects.mjs";
+import { editorLink } from "./agents.mjs";
 import { coordinatorRequest } from "./api.mjs";
 import { field, h } from "./dom.mjs";
 import { attachForm } from "./plan.mjs";
-import { appearanceCard } from "./settings.mjs";
+import { appearanceCard, save, saved } from "./settings.mjs";
 import { cleanLogo, logo } from "./shell.mjs";
 
 const find = id => document.querySelector(`#${id}`);
 const open = (id, view = "roadmap") => `/web/project.html?${new URLSearchParams({ project: id })}#${view}`;
 let shown = "";
+let startup = new URLSearchParams(location.search).get("startup") === "1";
 
 function stage({ revision, drafted, tasks, done }) {
   if (tasks) return `${done} of ${tasks} tasks done`;
@@ -26,17 +28,30 @@ function list(target, items, empty) {
 
 async function show() {
   try {
-    const { projects } = await coordinatorRequest("/api/overview");
+    const { projects, proposals } = await coordinatorRequest("/api/overview");
+    if (startup) {
+      startup = false;
+      const lastProject = projects.find(project => project.id === saved("lastProject"));
+      if (saved("showWelcome", "on") === "off" && lastProject) {
+        location.replace(open(lastProject.id, saved("lastView", "overview")));
+        return;
+      }
+      history.replaceState(null, "", `/web/index.html${location.hash}`);
+    }
     find("failure").textContent = "";
     // Replacing unchanged links could swallow the click that focused the window.
-    if (JSON.stringify(projects) === shown) return;
-    shown = JSON.stringify(projects);
+    const data = JSON.stringify({ projects, proposals });
+    if (data === shown) return;
+    shown = data;
     list("projects", projects.map(project => h("li", {}, h("a", { class: "project-row", href: open(project.id, project.revision || !project.repository ? "roadmap" : "plan") },
       h("span", { class: "initial", "aria-hidden": "true" }, project.name.slice(0, 1).toUpperCase()),
       h("span", {}, h("strong", {}, project.name), h("br"), h("span", { class: "small muted" },
-        [project.repository.replace(/^https:\/\/github\.com\//i, "") || "No repository yet", stage(project)].join(" · ")))))), "No saved projects yet.");
-    list("waiting", projects.flatMap(project => project.needs.map(need => h("li", {},
-      h("a", { class: "card pick", href: needLink(project, need) }, h("strong", {}, need.title), h("span", { class: "small muted" }, `${project.name} · ${need.detail}`))))), "Nothing needs you.");
+        [project.repository.replace(/^https:\/\/github\.com\//i, "") || "No repository yet", stage(project)].join(" · ")),
+      project.last_activity && h("span", { class: "small muted" }, "Last agent activity: ", h("time", { datetime: project.last_activity }, new Date(project.last_activity).toLocaleString())))),
+      project.checkout && editorLink(project.checkout, `Open ${project.name} in VS Code`))), "No saved projects yet.");
+    list("waiting", [...projects.flatMap(project => project.needs.map(need => h("li", {},
+      h("a", { class: "card pick", href: needLink(project, need) }, h("strong", {}, need.title), h("span", { class: "small muted" }, `${project.name} · ${need.detail}`))))),
+      ...proposals.map(item => h("li", {}, h("a", { class: "card pick", href: "/web/library.html" }, h("strong", {}, item.title), h("span", { class: "small muted" }, "Library proposal"))))], "Nothing needs you.");
     list("running", projects.filter(({ running }) => running).map(project => h("li", {},
       h("a", { href: open(project.id, "agents") }, `${project.running} ${project.running === 1 ? "attempt" : "attempts"} in ${project.name}`))), "No attempts are running.");
   } catch (error) {
@@ -89,6 +104,15 @@ find("start").append(startForm(), attachForm(async body => {
   location.assign(open(project.id, "plan"));
 }));
 find("appearance").append(appearanceCard());
+find("show-welcome").checked = saved("showWelcome", "on") === "on";
+find("show-welcome").addEventListener("change", event => save("showWelcome", event.target.checked ? "on" : "off"));
+const shortcuts = { n: "#new-project input", o: "#projects a", r: "#attach input" };
+addEventListener("keydown", event => {
+  if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.target.closest?.("input, textarea, select, button, a, [contenteditable]")) return;
+  const selector = shortcuts[event.key.toLowerCase()];
+  const target = selector && document.querySelector(selector);
+  if (target) { event.preventDefault(); target.focus(); }
+});
 find("browser-projects").querySelector("button").addEventListener("click", () => {
   removeImportedProjects(localStorage);
   importProjects();
@@ -96,4 +120,5 @@ find("browser-projects").querySelector("button").addEventListener("click", () =>
 addEventListener("focus", show);
 await importProjects();
 await show();
-if (location.hash) document.querySelector(location.hash === "#attach" ? "#attach input" : "#appearance")?.focus();
+const target = { "#attach": "#attach input", "#new-project": "#new-project input", "#appearance": "#appearance" }[location.hash];
+if (target) document.querySelector(target)?.focus();

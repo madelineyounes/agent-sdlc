@@ -126,7 +126,7 @@ class SpecTests(unittest.TestCase):
                 "/prototype/plan.html",
             ):
                 self.assertEqual(self.page(client, path)[0], 404, path)
-            self.assertEqual(self.page(client, "/"), (302, "/web/index.html"))
+            self.assertEqual(self.page(client, "/"), (302, "/web/index.html?startup=1"))
             saved = f"?project={PROJECT['id']}"
             workspace = (302, f"/web/project.html{saved}")
             self.assertEqual(self.page(client, f"/{saved}"), workspace)
@@ -156,6 +156,9 @@ class SpecTests(unittest.TestCase):
         (project,) = overview["projects"]
         self.assertEqual((project["name"], project["revision"]), ("Notes", None))
         self.assertEqual([need["kind"] for need in project["needs"]], ["spec"])
+        self.assertEqual(project["checkout"], "")
+        self.assertEqual(project["last_activity"], "")
+        self.assertEqual(overview["proposals"], [])
 
     def test_attaching_a_repository_saves_its_plan(self):
         plan = {"repository": "example/pantry", "issues": [], "documents": []}

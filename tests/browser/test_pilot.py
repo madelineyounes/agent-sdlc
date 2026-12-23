@@ -388,6 +388,32 @@ class PilotTests(unittest.TestCase):
         expect(page.get_by_text("1 criterion has no task")).to_be_visible()
         self.assertEqual(self.problems, [])
 
+    def test_welcome_shortcuts_and_startup_preference(self):
+        project, _ = self.pantry()
+        page = self.page
+        self.open(f"/web/project.html?project={project.id}#overview")
+        expect(page.get_by_text("Estimated time left: Not known yet")).to_be_visible()
+        expect(page.get_by_text("Estimated total spend: Not known yet")).to_be_visible()
+        page.get_by_role("link", name="New project").click()
+        expect(page.locator("#new-project input[name=name]")).to_be_focused()
+        expect(
+            page.get_by_role("link", name="Open Pantry in VS Code")
+        ).to_have_attribute("href", re.compile(r"^vscode://file"))
+        page.locator("body").click(position={"x": 1, "y": 1})
+        page.keyboard.press("r")
+        expect(page.locator("#attach input[name=repository]")).to_be_focused()
+        page.locator("body").click(position={"x": 1, "y": 1})
+        page.keyboard.press("o")
+        expect(page.locator("#projects a").first).to_be_focused()
+        page.get_by_label("Show this page when Arachne opens").uncheck()
+        self.open("/")
+        expect(page).to_have_url(re.compile(r"/web/project.html\?.+#overview$"))
+        self.open("/web/index.html")
+        expect(
+            page.get_by_label("Show this page when Arachne opens")
+        ).not_to_be_checked()
+        self.assertEqual(self.problems, [])
+
     def test_planning_screens_work_by_keyboard(self):
         project, _ = self.pantry()
         page = self.page
@@ -476,6 +502,8 @@ class PilotTests(unittest.TestCase):
         expect(page.get_by_text("Your reason")).to_be_visible()
         self.click("Overview", "link", exact=True)
         expect(page.get_by_role("link", name="Review and merge")).to_be_visible()
+        expect(page.get_by_text("Unit · not run")).to_be_visible()
+        expect(page.get_by_role("button", name="Open prototype")).to_be_visible()
 
         # Library: add, filter, and search what is saved.
         self.click("Library", "link", exact=True)

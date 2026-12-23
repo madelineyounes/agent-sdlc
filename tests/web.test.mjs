@@ -6,7 +6,7 @@ import { checkSummary, checkTime, duration, formatChecks, graphColumns, mergeabl
 import { filterLibrary } from "../web/library.mjs";
 import { configuredRoutes, median, routeHealth, routeKey, routeLabel, sharedTasks, togglePaused, verified } from "../web/health.mjs";
 import { markdownBlocks } from "../web/markdown.mjs";
-import { hoursText, needLink, projectTotals, recentActivity } from "../web/overview.mjs";
+import { hoursText, needLink, projectEstimates, projectTotals, recentActivity } from "../web/overview.mjs";
 import { addRoute, effectiveRoutes, hostChoice, moveRoute, removeRoute, routeText, serverFor, setLocalOnly, withModel, withoutModel } from "../web/routes.mjs";
 import { siteName, topicGroups, usedIn } from "../web/sources.mjs";
 import { compareCriteria, criteriaRows } from "../web/spec.mjs";
@@ -286,6 +286,17 @@ test("the overview adds up time and spend, and lists the latest activity", () =>
   assert.deepEqual([hoursText(5), hoursText(90), hoursText(1500)], ["5 min", "1 h 30 min", "1 d 1 h"]);
   assert.deepEqual([needLink({ kind: "spec" }), needLink({ kind: "merge", task: "t" }), needLink({ kind: "question", task: "t" })],
     ["#specs", "#merge/t", "#needs/t"]);
+});
+
+test("overview estimates use the timeline and never invent missing spend", () => {
+  const now = Date.parse("2026-01-01T12:00:00Z");
+  const finished = [1, 2, 3].map(id => ({ id: String(id), done: true, prerequisites: [], attempts: [{ status: "succeeded", created_at: "2026-01-01T10:00:00Z", finished_at: "2026-01-01T10:30:00Z", dollars: 2 }] }));
+  const waiting = { id: "4", done: false, prerequisites: ["3"], attempts: [] };
+  assert.deepEqual(projectEstimates([...finished, waiting], now), { minutesLeft: 30, totalSpend: { low: 8, high: 8 }, unmeasured: 0 });
+  assert.deepEqual(projectEstimates([waiting], now), { minutesLeft: null, totalSpend: null, unmeasured: 0 });
+  assert.deepEqual(projectEstimates(finished, now), { minutesLeft: 0, totalSpend: { low: 6, high: 6 }, unmeasured: 0 });
+  finished[0].attempts[0].dollars = null;
+  assert.equal(projectEstimates([...finished, waiting], now).totalSpend, null);
 });
 
 test("the Library filters by kind, who saved it, and every search word", () => {

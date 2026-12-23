@@ -176,6 +176,7 @@ addEventListener("hashchange", () => {
   paint();
   if (["build", "settings", "health"].includes(context.route[0]) && before !== context.route[0]) refresh();
   const [name, selected] = context.route;
+  if (context.project) save("lastView", location.hash.slice(1) || "overview");
   // Move to what was opened, so a keyboard or screen reader starts there.
   if (name === "roadmap" && selected && selected !== part) {
     const panel = document.querySelector("#task-panel-title");
@@ -202,6 +203,8 @@ try {
   const runner = [...found, "route"].includes(saved("runner")) ? saved("runner") : usual;
   Object.assign(context, { project, brainstorm, sketch, runners, library: items, proposals, plan, runner });
   await load();
+  save("lastProject", project.id);
+  save("lastView", location.hash.slice(1) || "overview");
   watch();
 } catch (error) {
   app.replaceChildren(h("main", { class: "sheet" }, h("h1", {}, "This project did not open"),
