@@ -352,6 +352,11 @@ ALTER TABLE route_waits ADD COLUMN retry INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE route_waits ADD COLUMN changes TEXT NOT NULL DEFAULT '';
 ALTER TABLE route_waits ADD COLUMN guidance TEXT NOT NULL DEFAULT ''
 """,
+    """
+ALTER TABLE attempts ADD COLUMN provider TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN address TEXT NOT NULL DEFAULT '';
+UPDATE attempts SET provider = 'ollama' WHERE host = 'local';
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -498,6 +503,9 @@ class Attempt:
     route: str = ""
     route_revision: int | None = None
     fallback: str = ""
+    # The local server that ran the model, and where it listened. Empty when hosted.
+    provider: str = ""
+    address: str = ""
 
 
 @dataclass(frozen=True)
@@ -1711,9 +1719,9 @@ class Store:
                 f"""INSERT INTO attempts (project_id, id, task_id, session_id, status,
                        runner, version, worktree, starting_commit, retry,
                        runner_id, continues, changes, model, host, route,
-                       route_revision, fallback, created_at)
+                       route_revision, fallback, provider, address, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       {NOW})""",  # nosec B608: Fixed text.
+                       ?, ?, {NOW})""",  # nosec B608: Fixed text.
                 (
                     project_id,
                     attempt.id,
@@ -1733,6 +1741,8 @@ class Store:
                     attempt.route,
                     attempt.route_revision,
                     attempt.fallback,
+                    attempt.provider,
+                    attempt.address,
                 ),
             )
             db.execute(
@@ -1787,7 +1797,8 @@ class Store:
             """SELECT id, task_id, session_id, status, runner, version, worktree,
                    starting_commit, created_at, finished_at,
                    retry, dollars, input_tokens, output_tokens, runner_id, continues,
-                   changes, model, host, route, route_revision, fallback
+                   changes, model, host, route, route_revision, fallback,
+                   provider, address
                FROM attempts WHERE project_id = ? AND task_id = ? ORDER BY rowid DESC""",
             (project_id, task_id),
         )

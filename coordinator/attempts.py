@@ -141,7 +141,7 @@ class Attempts:
         self,
         store: Store,
         runners: dict[str, Runner],
-        local_models: Callable[[], set[str] | None] = installed_models,
+        local_models: Callable[[str, str], set[str] | None] = installed_models,
     ):
         self.store = store
         self.runners = runners
@@ -191,6 +191,8 @@ class Attempts:
                 continues.host,
                 continues.route,
                 continues.route_revision or 0,
+                provider=continues.provider,
+                address=continues.address,
             )
         runner = self.runners.get(runner_id)
         if runner is None:
@@ -232,6 +234,8 @@ class Attempts:
             route=selection.label if selection else "",
             route_revision=selection.revision if selection else None,
             fallback=selection.fallback if selection else "",
+            provider=selection.provider if selection else "",
+            address=selection.address if selection else "",
         )
         # Saved before anything launches, so a crash from here on can be found.
         task, spec = self.store.create_attempt(project, revision, attempt, os.getpid())
@@ -277,6 +281,8 @@ class Attempts:
             Limits(limits.minutes, limits.quiet_minutes, limits.dollars),
             selection.model if selection else "",
             bool(selection and selection.host == "local"),
+            selection.provider if selection else "",
+            selection.address if selection else "",
         )
         args = (project, task_id, runner_id, request, retry, resume, changes, choice)
         thread = Thread(target=self._run, args=args, daemon=True)

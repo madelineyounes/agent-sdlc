@@ -164,7 +164,7 @@ class PilotTests(unittest.TestCase):
     def serve(self, port=0):
         runners = {"scripted": PantryRunner(self.started)}
         server = create_server(
-            self.db, port, runners=runners, local_models=lambda: self.installed
+            self.db, port, runners=runners, local_models=lambda *_: self.installed
         )
         self.server, self.port = server, server.server_port
         worker = Thread(target=server.serve_forever)
@@ -760,6 +760,22 @@ class PilotTests(unittest.TestCase):
         form.get_by_label("Context in tokens").fill("64000")
         self.click("Add model")
         expect(models.get_by_role("rowheader", name="coder")).to_be_visible()
+        # A model on Unsloth names its server, and Settings asks that address.
+        expect(models).to_contain_text(
+            "Unsloth is not running at http://127.0.0.1:8888"
+        )
+        form.get_by_label("Short name").fill("studio")
+        form.get_by_label("Model ID").fill("qwen3-coder")
+        form.get_by_label("Runs").select_option("unsloth")
+        form.get_by_label("Local address").fill("http://127.0.0.1:9000")
+        form.get_by_label("Context in tokens").fill("64000")
+        self.click("Add model")
+        expect(models.get_by_role("row").filter(has_text="studio")).to_contain_text(
+            "On this computer, through Unsloth at http://127.0.0.1:9000"
+        )
+        expect(models).to_contain_text(
+            "Unsloth is not running at http://127.0.0.1:9000"
+        )
         posted = lambda response: (
             response.url.endswith("/api/routes") and response.request.method == "POST"
         )
@@ -798,7 +814,7 @@ class PilotTests(unittest.TestCase):
         page.reload()
         expect(
             page.get_by_role("definition").filter(
-                has_text="qwen-coder:7b (on this computer)"
+                has_text="qwen-coder:7b (on this computer through Ollama)"
             )
         ).to_be_visible()
         expect(page.locator(".facts")).to_contain_text("Project implementation route 1")

@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import sqlite3
 from dataclasses import asdict
 from http import HTTPStatus
@@ -39,12 +40,14 @@ from coordinator.repositories import (
 )
 from coordinator.reviews import Reviews
 from coordinator.routing import (
+    PROVIDERS,
     ROLE_NAMES,
     ROLE_NEEDS,
     ROLES,
     RUNNER_HOSTS,
+    UNSLOTH_KEY,
     installed_models,
-    ollama_url,
+    provider_url,
     validate,
 )
 from coordinator.runners import Runner, local_runners
@@ -469,13 +472,45 @@ def create_server(
                 self._unavailable()
 
         @staticmethod
+        def _servers(config: dict) -> list[dict]:
+            """Ask each local server in use, and each provider's default, what it has.
+
+            The Unsloth key is never sent back, only whether it is set.
+            """
+            wanted = {(provider, "") for provider in PROVIDERS}
+            for model in config.get("models", []):
+                if model.get("provider"):
+                    wanted.add((model["provider"], model.get("url", "")))
+            servers, seen = [], set()
+            for provider, url in sorted(wanted):
+                try:
+                    address = provider_url(provider, url)
+                except ValueError as error:
+                    address, error_text = "", str(error)
+                else:
+                    error_text = ""
+                if address and (provider, address) in seen:
+                    continue
+                seen.add((provider, address))
+                models = local_models(provider, address) if address else None
+                server = {
+                    "provider": provider,
+                    "name": PROVIDERS[provider][2],
+                    "url": address,
+                    "default": not url,
+                    "running": models is not None,
+                    "models": sorted(models or ()),
+                    "error": error_text,
+                }
+                if provider == "unsloth":
+                    server["key"] = bool(os.environ.get(UNSLOTH_KEY))
+                servers.append(server)
+            return servers
+
+        @staticmethod
         def _routes() -> dict:
-            """Describe the routing settings, roles, and the local Ollama server."""
+            """Describe the routing settings, roles, and the local model servers."""
             revision, config = store.routing()
-            try:
-                url, models = ollama_url(), local_models()
-            except ValueError as error:
-                url, models = str(error), None
             return {
                 "revision": revision,
                 "config": config,
@@ -492,11 +527,7 @@ def create_server(
                     key: list(RUNNER_HOSTS.get(key, ("local", "hosted")))
                     for key in attempts.runners
                 },
-                "ollama": {
-                    "url": url,
-                    "running": models is not None,
-                    "models": sorted(models or ()),
-                },
+                "servers": Handler._servers(config),
             }
 
         def _write_routes(self, body: dict) -> dict:
