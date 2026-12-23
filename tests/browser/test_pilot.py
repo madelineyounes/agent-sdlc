@@ -20,6 +20,7 @@ from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 
+from coordinator.routing import validate
 from coordinator.runners import RunnerEvent, ScriptedRunner, ScriptedSession
 from coordinator.server import create_server
 from coordinator.store import (
@@ -158,6 +159,7 @@ class PilotTests(unittest.TestCase):
         self.db = self.root / "pilot.sqlite3"
         self.store = Store(self.db)
         self.started, self.problems = [], []
+        self.installed: set[str] | None = None
         self.stop = lambda: None
         self.serve()
         self.addCleanup(lambda: self.stop())
@@ -168,7 +170,9 @@ class PilotTests(unittest.TestCase):
 
     def serve(self, port=0):
         runners = {"scripted": PantryRunner(self.started)}
-        server = create_server(self.db, port, runners=runners)
+        server = create_server(
+            self.db, port, runners=runners, local_models=lambda: self.installed
+        )
         self.server, self.port = server, server.server_port
         worker = Thread(target=server.serve_forever)
         worker.start()
@@ -856,6 +860,132 @@ class PilotTests(unittest.TestCase):
         _, documents = self.store.open_project(project.id)
         return documents["sketch"].content
 
+    def test_a_local_only_task_waits_for_a_local_route_then_runs_on_it(self):
+        project, _ = self.pantry()
+        page = self.page
+        self.open(f"/web/project.html?project={project.id}#settings")
+        models = page.get_by_role("region", name="Models")
+        expect(models).to_contain_text("Ollama is not running")
+        form = page.get_by_role("form", name="Add a model")
+        form.get_by_label("Short name").fill("coder")
+        form.get_by_label("Model ID").fill("qwen-coder:7b")
+        form.get_by_label("Runs").select_option("local")
+        form.get_by_label("Context in tokens").fill("64000")
+        self.click("Add model")
+        expect(models.get_by_role("rowheader", name="coder")).to_be_visible()
+        posted = lambda response: (
+            response.url.endswith("/api/routes") and response.request.method == "POST"
+        )
+        with page.expect_response(posted) as saved:
+            page.get_by_label("Keep this project's work on this computer.").check()
+        self.assertTrue(saved.value.ok)
+
+        self.open(f"/web/project.html?project={project.id}#roadmap")
+        page.get_by_label("Run with").select_option("route")
+        self.click("Start: Item list")
+        waiting = self.lane("Waiting")
+        expect(waiting).to_contain_text("Waiting for a local route")
+        expect(waiting).to_contain_text("No implementation route is set up")
+
+        waiting.get_by_role("link", name="Add one").first.click()
+        form = page.get_by_role("form", name="Add a route")
+        form.get_by_label("Applies to").select_option("project")
+        form.get_by_label("Runner").select_option("scripted")
+        self.click("Add route")
+        routes = page.get_by_role("region", name="Routes")
+        expect(routes).to_contain_text("This project uses its own routes")
+        expect(
+            routes.get_by_role(
+                "button", name="Remove route: Scripted with qwen-coder:7b"
+            )
+        ).to_have_count(1)
+
+        # Ollama starts with the model, and the next check starts the task on it.
+        self.installed = {"qwen-coder:7b"}
+        self.server.attempts.retry_waiting()
+        item = next(
+            t for t in self.store.board_tasks(project.id, 1) if t.title == "Item list"
+        )
+        self.assertEqual((item.route_wait, len(item.attempts)), ("", 1))
+        self.open(f"/web/project.html?project={project.id}#agents")
+        page.reload()
+        expect(
+            page.get_by_role("definition").filter(
+                has_text="qwen-coder:7b (on this computer)"
+            )
+        ).to_be_visible()
+        expect(page.locator(".facts")).to_contain_text("Project implementation route 1")
+        self.assertEqual(self.problems, [])
+
+    def test_agent_health_shows_each_route_and_the_builder_pauses_one(self):
+        project, _ = self.pantry()
+        page = self.page
+        models = [
+            {"key": "big", "model": "gpt-big", "host": "hosted", "context": 200000},
+            {
+                "key": "coder",
+                "model": "qwen-coder:7b",
+                "host": "local",
+                "context": 64000,
+            },
+        ]
+        routes = [{"runner": "scripted", "model": key} for key in ("big", "coder")]
+        settings = {"models": [m | {"tools": True} for m in models]}
+        settings["routes"] = {"implementation": routes}
+        runners = self.server.attempts.runners
+        self.store.save_routing(0, validate(settings, runners))
+        self.open(f"/web/project.html?project={project.id}#roadmap")
+        page.get_by_label("Run with").select_option("route")
+        self.click("Start: Item list")
+        expect(self.lane("In review")).to_contain_text("Item list")
+
+        self.click("Agents", "link", exact=True)
+        self.click("Health", "link", exact=True)
+        expect(page.get_by_role("heading", name="Agent health")).to_be_visible()
+        table = page.get_by_role("table")
+        hosted = table.get_by_role("row").filter(has_text="Scripted · gpt-big · hosted")
+        expect(hosted).to_contain_text("Healthy")
+        cells = hosted.get_by_role("cell")
+        # Its checks have not run, so no task is verified yet and cost is unknown.
+        expect(cells.nth(2)).to_have_text("0 of 1")
+        expect(cells.nth(5)).to_have_text("Unknown")
+        local = table.get_by_role("row").filter(has_text="qwen-coder:7b")
+        expect(local).to_contain_text("Offline")
+        expect(local).to_contain_text("Unknown")
+        attention = page.get_by_role("status").filter(has_text="needs attention")
+        expect(attention).to_contain_text("Ollama is not running")
+        care = page.get_by_role("region", name="Read with care")
+        expect(care).to_contain_text("not a fair race")
+        expect(care).to_contain_text("No task has run on more than one route yet.")
+
+        # The builder opens the healthy route by keyboard and pauses it.
+        hosted.get_by_role("link").press("Enter")
+        selected = page.get_by_role("region", name="Scripted · gpt-big · hosted")
+        expect(selected).to_contain_text("Route 1 of 2 for implementation")
+        posted = lambda response: (
+            response.url.endswith("/api/routes") and response.request.method == "POST"
+        )
+        with page.expect_response(posted) as saved:
+            selected.get_by_role("button", name="Pause route").press("Enter")
+        self.assertTrue(saved.value.ok)
+        expect(hosted).to_contain_text("Paused")
+        _, stored = self.store.routing()
+        self.assertEqual(stored["paused"], [routes[0]])
+        expect(
+            selected.get_by_role("link", name="Change the fallback order")
+        ).to_have_attribute("href", "#settings")
+        with page.expect_response(posted):
+            self.click("Resume route")
+        expect(hosted).to_contain_text("Healthy")
+        self.assertNotIn("paused", self.store.routing()[1])
+
+        item = next(
+            t for t in self.store.board_tasks(project.id, 1) if t.title == "Item list"
+        )
+        self.open(f"/web/project.html?project={project.id}#health/compare/{item.id}")
+        expect(page.get_by_role("heading", name="Item list on 1 route")).to_be_visible()
+        self.assertEqual(self.problems, [])
+
     def test_text_stays_readable_on_every_mat(self):
         project, _ = self.pantry()
         self.open(f"/web/project.html?project={project.id}")
@@ -865,7 +995,7 @@ class PilotTests(unittest.TestCase):
         views = ("roadmap", "timeline", "dependencies", "agents", "build", "build/map")
         views += ("needs", "merge", "settings", "ui", "ui/theme", "ui/frame/new")
         views += ("overview", "brainstorm", "research", "specs", "learn", "library")
-        views += ("repository",)
+        views += ("repository", "health")
         for mat in ("green", "black", "blue", "cream"):
             self.page.evaluate(
                 "mat => { localStorage.setItem('arachne:mat', mat);"
@@ -887,6 +1017,7 @@ class PilotTests(unittest.TestCase):
             f"/web/project.html?project={project.id}#settings",
             f"/web/project.html?project={project.id}#ui/theme",
             f"/web/project.html?project={project.id}#ui/frame/new",
+            f"/web/project.html?project={project.id}#health",
             f"/web/project.html?project={project.id}#timeline",
             f"/web/project.html?project={project.id}#brainstorm",
             f"/web/project.html?project={project.id}#specs",

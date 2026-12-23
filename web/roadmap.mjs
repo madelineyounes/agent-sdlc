@@ -22,7 +22,8 @@ function statusLine(task, { board }) {
   if (task.state === "In progress") {
     const { number } = numberedAttempts(tasks).find(({ attempt }) => attempt.id === latest.id);
     const time = latest.status === "queued" ? "queued" : duration(latest.created_at);
-    return h("p", {}, h("a", { class: "pill run", href: `#agents/${latest.id}` }, `Attempt ${number} · ${latest.runner} · ${time}`));
+    const model = latest.model ? ` · ${latest.model}` : "";
+    return h("p", {}, h("a", { class: "pill run", href: `#agents/${latest.id}` }, `Attempt ${number} · ${latest.runner}${model} · ${time}`));
   }
   if (latest?.decision && !latest.decision.answer) {
     return h("p", {}, h("a", { class: "pill wait", href: `#needs/${task.id}` }, "Needs your decision"));
@@ -30,6 +31,10 @@ function statusLine(task, { board }) {
   if (latest?.status === "paused") return h("p", {}, h("a", { class: "pill wait", href: `#agents/${latest.id}` }, "Paused by you"));
   if (task.problem) return h("p", {}, h("a", { class: "bad", href: `#needs/${task.id}` }, "Could not combine with approved work"));
   if (task.needs_review) return h("p", { class: "bad" }, "The spec changed. Confirm this task.");
+  if (task.state === "Waiting" && task.route_wait && !task.blockers.length) {
+    return h("div", {}, h("p", { class: "bad" }, "Waiting for a local route. ", h("a", { href: "#settings" }, "Add one")),
+      h("p", { class: "small muted" }, task.route_wait));
+  }
   if (task.state === "Waiting") {
     const waits = task.blockers.map(([kind, id]) => kind === "task" ? names(tasks, [id]) : id).join(", ");
     return h("p", { class: "bad" }, `Waits for ${waits}`);
@@ -127,11 +132,13 @@ function filters({ board, runners, runner, local, chooseRunner, paint }) {
     paint();
   };
   const found = runners.filter(({ available }) => available);
+  const routed = board.routing?.routes || board.routing?.local_only || runner === "route"
   return h("div", { class: "filters", role: "search" },
     h("label", { class: "field" }, "Search tasks", h("input", { id: "task-search", type: "search", value: local.search, oninput: change("search") })),
     h("label", { class: "field" }, "Tag", h("select", { id: "task-tag", onchange: change("tag"), disabled: !tags.length },
       h("option", { value: "" }, "All tags"), tags.map(tag => h("option", { value: tag, selected: tag === local.tag }, tag)))),
-    h("label", { class: "field" }, "Run with", h("select", { id: "task-runner", onchange: event => chooseRunner(event.target.value), disabled: !found.length },
+    h("label", { class: "field" }, "Run with", h("select", { id: "task-runner", onchange: event => chooseRunner(event.target.value), disabled: !found.length && !routed },
+      routed && h("option", { value: "route", selected: runner === "route" }, "Routes"),
       found.map(({ id, name }) => h("option", { value: id, selected: id === runner }, name)))),
     h("label", { class: "choice" }, h("input", { id: "task-waiting", type: "checkbox", checked: local.waiting, onchange: change("waiting") }), "Only waiting"));
 }

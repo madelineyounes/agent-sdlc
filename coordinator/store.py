@@ -327,6 +327,26 @@ CREATE TABLE repository_setups (
     note TEXT NOT NULL DEFAULT ''
 )
 """,
+    """
+ALTER TABLE attempts ADD COLUMN model TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN host TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN route TEXT NOT NULL DEFAULT '';
+ALTER TABLE attempts ADD COLUMN route_revision INTEGER;
+ALTER TABLE attempts ADD COLUMN fallback TEXT NOT NULL DEFAULT '';
+CREATE TABLE routing_revisions (
+    revision INTEGER PRIMARY KEY,
+    content TEXT NOT NULL,
+    saved_at TEXT NOT NULL
+);
+CREATE TABLE route_waits (
+    project_id TEXT NOT NULL REFERENCES projects (id),
+    task_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    since TEXT NOT NULL,
+    PRIMARY KEY (project_id, task_id),
+    FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
+)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -467,6 +487,12 @@ class Attempt:
     changes: str = ""
     decision: Decided | None = None
     comments: tuple[Comment, ...] = ()
+    # The route that chose the runner and model. Empty when the builder chose.
+    model: str = ""
+    host: str = ""
+    route: str = ""
+    route_revision: int | None = None
+    fallback: str = ""
 
 
 @dataclass(frozen=True)
@@ -615,6 +641,8 @@ class BoardTask:
     approved_commit: str = ""
     # Why each commit is the way it is, in the builder's words.
     reasons: tuple[tuple[str, str], ...] = ()
+    # Why a local-only task is waiting for a route, while it waits.
+    route_wait: str = ""
 
 
 @dataclass(frozen=True)
@@ -688,7 +716,10 @@ def _number_criteria(text: str, history: list[str]) -> str:
 
 
 def _task_state(
-    done: bool, blockers: tuple[tuple[str, str], ...], attempts: tuple[Attempt, ...]
+    done: bool,
+    blockers: tuple[tuple[str, str], ...],
+    attempts: tuple[Attempt, ...],
+    route_wait: str = "",
 ) -> str:
     """Derive a task's column from its newest attempt and its blockers."""
     status = attempts[0].status if attempts else ""
@@ -704,7 +735,7 @@ def _task_state(
     result = attempts[0].result if attempts else None
     if status == "succeeded" and not (result and result.outcome == "no changes"):
         return "In review"
-    return "Waiting" if blockers else "Ready"
+    return "Waiting" if blockers or route_wait else "Ready"
 
 
 class StaleRevision(ValueError):
@@ -1521,6 +1552,11 @@ class Store:
             key, title, tags, done, created, review, goal, criteria, checks, by = row
             blockers = self._blockers(db, project_id, key)
             attempts = self._attempts(db, project_id, key)
+            wait = db.execute(
+                "SELECT reason FROM route_waits WHERE project_id = ? AND task_id = ?",
+                (project_id, key),
+            ).fetchone()
+            wait = wait[0] if wait else ""
             edges = db.execute(
                 """SELECT prerequisite_id FROM task_dependencies
                    WHERE project_id = ? AND task_id = ? ORDER BY prerequisite_id""",
@@ -1543,10 +1579,11 @@ class Store:
                     tuple(Check(**check) for check in json.loads(checks)),
                     by,
                     attempts,
-                    _task_state(bool(done), blockers, attempts),
+                    _task_state(bool(done), blockers, attempts, wait),
                     self._integration_problem(db, project_id, key),
                     approved.get(key, ""),
                     self._reasons(db, project_id, key),
+                    wait,
                 )
             )
         return tuple(results)
@@ -1656,13 +1693,20 @@ class Store:
                 raise ValueError("Work already went on from this decision.")
             paused = latest and latest.status == "paused"
             resuming = paused and attempt.continues == latest.id
-            if task.state not in ("Ready", "In review") and not resuming:
+            startable = ("Ready", "In review")
+            if task.state not in startable and not resuming and not task.route_wait:
                 raise ValueError(f"This task is already {task.state.lower()}.")
+            db.execute(
+                "DELETE FROM route_waits WHERE project_id = ? AND task_id = ?",
+                (project_id, task.id),
+            )
             db.execute(
                 f"""INSERT INTO attempts (project_id, id, task_id, session_id, status,
                        runner, version, worktree, starting_commit, retry,
-                       runner_id, continues, changes, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {NOW})""",  # nosec B608: Fixed text.
+                       runner_id, continues, changes, model, host, route,
+                       route_revision, fallback, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                       {NOW})""",  # nosec B608: Fixed text.
                 (
                     project_id,
                     attempt.id,
@@ -1677,6 +1721,11 @@ class Store:
                     attempt.runner_id,
                     attempt.continues,
                     attempt.changes,
+                    attempt.model,
+                    attempt.host,
+                    attempt.route,
+                    attempt.route_revision,
+                    attempt.fallback,
                 ),
             )
             db.execute(
@@ -1731,13 +1780,13 @@ class Store:
             """SELECT id, task_id, session_id, status, runner, version, worktree,
                    starting_commit, created_at, finished_at,
                    retry, dollars, input_tokens, output_tokens, runner_id, continues,
-                   changes
+                   changes, model, host, route, route_revision, fallback
                FROM attempts WHERE project_id = ? AND task_id = ? ORDER BY rowid DESC""",
             (project_id, task_id),
         )
         attempts = []
         for stored in rows:
-            row, extra = stored[:10], stored[10:]
+            row, extra, routed = stored[:10], stored[10:17], stored[17:]
             events = db.execute(
                 """SELECT kind, message, at FROM attempt_events
                    WHERE project_id = ? AND attempt_id = ?
@@ -1760,7 +1809,9 @@ class Store:
                 (project_id, row[0]),
             )
             comments = tuple(Comment(*note[:4], bool(note[4])) for note in notes)
-            attempts.append(Attempt(*row, history, result, *extra, decision, comments))
+            attempts.append(
+                Attempt(*row, history, result, *extra, decision, comments, *routed)
+            )
         return tuple(attempts)
 
     def note_event(
@@ -1878,6 +1929,73 @@ class Store:
                        (project_id, task_id, kind, url, status, stale)
                    VALUES (?, ?, 'pull', ?, 'draft', 0)""",
                 (project_id, task_id, url),
+            )
+
+    def routing(self) -> tuple[int, dict]:
+        """Return the latest routing settings and their revision. Zero means none."""
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT revision, content FROM routing_revisions"
+                " ORDER BY revision DESC LIMIT 1"
+            ).fetchone()
+        if row is None:
+            return 0, {"models": [], "routes": {}, "projects": {}}
+        return row[0], json.loads(row[1])
+
+    def save_routing(self, expected: int, content: dict) -> int:
+        """Save checked routing settings as a new revision, if nobody saved first."""
+        with self._transaction(write=True) as db:
+            (latest,) = db.execute(
+                "SELECT COALESCE(MAX(revision), 0) FROM routing_revisions"
+            ).fetchone()
+            if latest != expected:
+                raise StaleRevision("Routes changed since you opened them. Reload.")
+            db.execute(
+                f"""INSERT INTO routing_revisions (revision, content, saved_at)
+                   VALUES (?, ?, {NOW})""",  # nosec B608: Fixed text.
+                (latest + 1, json.dumps(content)),
+            )
+            return latest + 1
+
+    def wait_for_route(self, project_id: str, task_id: str, reason: str) -> None:
+        """Hold a Ready task until a route can run it, and say why it waits."""
+        with self._transaction(write=True) as db:
+            row = db.execute(
+                "SELECT done FROM tasks WHERE project_id = ? AND id = ?",
+                (project_id, task_id),
+            ).fetchone()
+            if row is None or row[0]:
+                raise ValueError("Choose an open task from this board.")
+            blockers = self._blockers(db, project_id, task_id)
+            if blockers:
+                raise ValueError(
+                    "Complete the prerequisites before starting this task."
+                )
+            attempts = self._attempts(db, project_id, task_id)
+            state = _task_state(False, blockers, attempts)
+            if state not in ("Ready", "In review"):
+                raise ValueError(f"This task is already {state.lower()}.")
+            db.execute(
+                f"""INSERT INTO route_waits (project_id, task_id, reason, since)
+                   VALUES (?, ?, ?, {NOW})
+                   ON CONFLICT (project_id, task_id)
+                   DO UPDATE SET reason = excluded.reason""",  # nosec B608: Fixed text.
+                (project_id, task_id, reason[:2_000]),
+            )
+
+    def route_waits(self) -> tuple[tuple[str, str], ...]:
+        """List every task waiting for a route, as project and task, oldest first."""
+        with self._transaction() as db:
+            rows = db.execute(
+                "SELECT project_id, task_id FROM route_waits ORDER BY since, rowid"
+            )
+            return tuple(rows)
+
+    def end_route_wait(self, project_id: str, task_id: str) -> None:
+        with self._transaction(write=True) as db:
+            db.execute(
+                "DELETE FROM route_waits WHERE project_id = ? AND task_id = ?",
+                (project_id, task_id),
             )
 
     def save_run_limits(self, project_id: str, limits: RunLimits) -> None:

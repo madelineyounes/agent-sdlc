@@ -111,7 +111,12 @@ When you approve a later spec revision, its tasks carry forward with their statu
 2. Choose a runner:
    - **Scripted** makes no changes. Use it to try the flow.
    - **Claude Code** and **Codex** run as you, use your account, and edit files.
+   - **Routes** lets Arachne choose the runner and model from your routes. It appears once a route is set up, or when the project keeps its work on this computer.
 3. Select **Start** on a ready card, or drag it to **In progress**.
+
+**Routes.** In **Settings → Models**, add the models your runners can use: a short name, the model ID, whether it runs hosted or on this computer through Ollama, whether it supports tool calling, and its context size. Credentials stay with each runner, never in Arachne. In **Routes**, list runner and model pairs for each role, in order. Routes for every project are the default, and a project can have its own list for a role. **Keep this project's work on this computer** skips hosted routes for that project. Each attempt takes the first route that can run: allowed by the project's policy, with its runner installed and a model that has the tool calling and context the role needs. A local model also needs Ollama running with that model installed. **Agents** shows the model, the route, the routes revision, and every route it passed over and why. A local-only task with no route that can run waits in **Waiting** with the reason, and starts by itself once one can: Arachne checks again when you save routes and every 30 seconds. Only the Implementation role runs today. Codex runs a local model with `--oss`, which uses Ollama at its default address. Claude Code runs hosted models only. Arachne looks for Ollama at `http://127.0.0.1:11434`, or at `AGENT_SDLC_OLLAMA_URL` if it is set to another address on this computer.
+
+**Agent health.** **Agents → Health** shows each route that ran in this project or is set up for it: a route is a runner, a model, and whether the model runs hosted or on this computer. For each one it shows attempts, how many tasks it passed the first time (its first attempt on the task passed every required check or was approved), how often it asked you a question, the median time of a finished attempt, and the cost per verified task. A measurement Arachne doesn't have, such as the cost of an attempt whose runner did not report one, shows as **Unknown**, never as zero. Routes ran different tasks, so the page says the numbers are not a fair race, and links to a comparison for each task that ran on more than one route. A route whose runner is not installed, whose local model is missing or whose Ollama server is down, or that failed its last two attempts, says what is wrong and what to do next. **Pause route** saves a new routes revision that routing passes over, and records why on the next attempt. **Resume route** undoes it, and **Change the fallback order** opens the routes in Settings.
 
 **Moving cards.** Drag a card to another column, or use **Move** on the card with the keyboard. Arachne does what the column means: **In progress** starts or resumes the work, **Waiting** pauses it, and **Done** approves its commit once every required check has passed. A move it can't make is refused with the reason, such as a task whose prerequisites aren't approved yet.
 
@@ -167,7 +172,7 @@ The main screen has three panels:
 
 - **Needs you.** Design decisions, proposed GitHub issues, and review requests. Each card leads with the question, the recommendation, and what your choice would change.
 - **Issue board.** Backlog, Ready, In progress, Waiting, Review, and Done. Cards link to GitHub issues and PRs and show the assigned agent, blockers, and passing checks.
-- **Agents.** Each agent's task, model, status, and latest activity. Open a session to read the evidence, send guidance, or pause work.
+- **Agents.** Each agent's task, model, status, and latest activity. Open a session to read the evidence, send guidance, or pause work. **Health** compares routes and lets you pause one.
 
 To explore without a project, choose **Open board demo**. Changes in the demo stay in that browser tab.
 
@@ -178,7 +183,7 @@ To explore without a project, choose **Open board demo**. Changes in the demo st
 | [Product specification](docs/spec.md) | The full workflow |
 | [Delivery roadmap](docs/roadmap.md) | Implementation milestones |
 | [Runtime design](docs/design.md) | Decisions, persistence, agent handoffs, and model routing |
-| [Runner adapters](docs/runners.md) | Planned Cline, Codex, and Claude Code integrations |
+| [Runner adapters](docs/runners.md) | Cline, Codex, and Claude Code integrations |
 | [Reference designs](docs/reference-designs.md) | Existing systems to evaluate |
 | [Frontend mockups](docs/mockups/README.md) | Every planned screen, and how to change it |
 | [Quality checks](docs/quality-checks.md) | CI checks and how to make them required on GitHub |

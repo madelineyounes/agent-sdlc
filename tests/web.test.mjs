@@ -4,8 +4,10 @@ import { explainChoice } from "../web/learn.mjs";
 import { fileName, focus, impact, layers, usersOf } from "../web/codemap.mjs";
 import { checkSummary, checkTime, duration, formatChecks, graphColumns, mergeable, money, numberedAttempts, parseChecks, parseTags, repoSlug, waitingOn } from "../web/format.mjs";
 import { filterLibrary } from "../web/library.mjs";
+import { configuredRoutes, median, routeHealth, routeKey, routeLabel, sharedTasks, togglePaused, verified } from "../web/health.mjs";
 import { markdownBlocks } from "../web/markdown.mjs";
 import { hoursText, needLink, projectTotals, recentActivity } from "../web/overview.mjs";
+import { addRoute, effectiveRoutes, moveRoute, removeRoute, routeText, setLocalOnly, withModel, withoutModel } from "../web/routes.mjs";
 import { siteName, topicGroups, usedIn } from "../web/sources.mjs";
 import { compareCriteria, criteriaRows } from "../web/spec.mjs";
 import { contrast, frameId, onColour, parseLines, photoTheme, readability } from "../web/uispec.mjs";
@@ -303,4 +305,85 @@ test("a repository name comes from the project name", () => {
   assert.equal(repoSlug("  .Hidden--name.  "), "hidden-name.");
   assert.equal(repoSlug("!!!"), "project");
   assert.equal(repoSlug("x".repeat(150)).length, 100);
+});
+
+test("routes change as copies, keep their order, and lose a removed model", () => {
+  const empty = { models: [], routes: {}, projects: {} };
+  const big = { key: "big", model: "gpt-big", host: "hosted", tools: true, context: 200000 };
+  const coder = { key: "coder", model: "qwen-coder", host: "local", tools: true, context: 64000 };
+  let config = withModel(withModel(empty, big), coder);
+  assert.deepEqual(empty.models, []);
+  config = addRoute(config, "", "implementation", { runner: "codex", model: "big" });
+  config = addRoute(config, "", "implementation", { runner: "codex", model: "coder" });
+  config = addRoute(config, "p", "implementation", { runner: "scripted", model: "coder" });
+  assert.deepEqual(effectiveRoutes(config, "p", "implementation").scope, "project");
+  assert.deepEqual(effectiveRoutes(config, "q", "implementation").entries.map(({ model }) => model), ["big", "coder"]);
+  const moved = moveRoute(config, "", "implementation", 1, -1);
+  assert.deepEqual(moved.routes.implementation.map(({ model }) => model), ["coder", "big"]);
+  assert.deepEqual(moveRoute(config, "", "implementation", 0, -1), config);
+  assert.deepEqual(removeRoute(config, "p", "implementation", 0).projects.p.routes, {});
+  const pruned = withoutModel(setLocalOnly(config, "p", true), "coder");
+  assert.deepEqual(pruned.routes.implementation, [{ runner: "codex", model: "big" }]);
+  assert.deepEqual(pruned.projects.p, { local_only: true, routes: {} });
+  const runners = [{ id: "codex", name: "Codex" }];
+  assert.equal(routeText({ runner: "codex", model: "big" }, config.models, runners), "Codex with gpt-big (hosted)");
+  assert.equal(routeText({ runner: "cline", model: "gone" }, config.models, runners), "cline with a removed model");
+});
+
+test("agent health groups attempts by route, and keeps what is not measured unknown", () => {
+  const at = minutes => new Date(Date.UTC(2026, 11, 1, 9) + minutes * 60_000).toISOString();
+  const attempt = (id, runner, model, host, { status = "succeeded", start = 0, took = 30, dollars = 1, commit = "", decision = null, note = "" } = {}) => ({
+    id, runner_id: runner, runner, model, host, status, created_at: at(start), finished_at: took === null ? "" : at(start + took),
+    dollars, decision, result: commit || note ? { commit, note, outcome: commit ? "candidate" : "error" } : null, events: [],
+  });
+  const claude = ["claude", "sonnet", "hosted"];
+  const local = ["codex", "qwen", "local"];
+  const tasks = [
+    // Newest attempt first, as the board lists them.
+    { id: "a", title: "Item list", approved_commit: "c1", attempts: [attempt("a2", ...local, { start: 50, dollars: null, note: "Checks failed" }), attempt("a1", ...claude, { commit: "c1" })] },
+    { id: "b", title: "Expiry", approved_commit: "", attempts: [attempt("b2", ...local, { status: "failed", start: 90, took: 10, dollars: null, note: "Model crashed" }), attempt("b1", ...local, { status: "failed", start: 60, took: 20, dollars: null })] },
+    { id: "c", title: "Reminders", approved_commit: "", attempts: [attempt("c1", ...claude, { status: "needs_input", took: null, decision: { answer: "" } })] },
+  ];
+  const reviews = { b: { attempt: "b2", checks: [{ status: "failed" }] } };
+  const config = {
+    models: [{ key: "q", model: "qwen", host: "local" }, { key: "s", model: "sonnet", host: "hosted" }, { key: "o", model: "other", host: "local" }],
+    routes: { implementation: [{ runner: "claude", model: "s" }, { runner: "codex", model: "q" }, { runner: "codex", model: "o" }] },
+    projects: {}, paused: [{ runner: "codex", model: "o" }],
+  };
+  const runners = [{ id: "claude", name: "Claude Code", available: true }, { id: "codex", name: "Codex", available: true }];
+  const rows = routeHealth(tasks, reviews, { config, project: "p", runners, ollama: { running: true, url: "u", models: ["qwen"] } });
+  assert.deepEqual(rows.map(({ status }) => status), ["Healthy", "Degraded", "Paused"]);
+  const [hosted, qwen, other] = rows;
+  assert.deepEqual([hosted.attempts, hosted.firstTime, hosted.asked, hosted.medianMinutes, hosted.costPerVerified], [2, { passed: 1, of: 2 }, 1, 30, 1]);
+  assert.deepEqual([qwen.attempts, qwen.firstTime, qwen.asked, qwen.medianMinutes, qwen.costPerVerified], [3, { passed: 0, of: 1 }, 0, 20, null]);
+  assert.match(qwen.problem, /^Failed its last 3 attempts\. Latest: Model crashed/);
+  assert.deepEqual([other.attempts, other.firstTime, other.asked, other.medianMinutes, other.route.order], [0, null, null, null, 3]);
+  assert.equal(routeLabel(qwen), "Codex · qwen · on this computer");
+  assert.equal(routeLabel({ name: "Scripted", model: "", host: "" }), "Scripted · its default model · where it ran is not recorded");
+  assert.deepEqual(sharedTasks(tasks).map(({ task, routes }) => [task.title, routes]), [["Item list", 2]]);
+  assert.equal(routeKey(tasks[0].attempts[0]), "codex|qwen|local");
+  const offline = routeHealth(tasks, reviews, { config, project: "p", runners: [{ id: "codex", name: "Codex", available: false, detail: "Install it." }, runners[0]], ollama: { running: false, url: "http://127.0.0.1:11434", models: [] } });
+  assert.match(offline.find(({ model }) => model === "qwen").problem, /^Codex is not available here\. Install it\./);
+  const down = routeHealth([], {}, { config, project: "p", runners, ollama: { running: false, url: "http://127.0.0.1:11434", models: [] } });
+  assert.match(down.find(({ model }) => model === "qwen").problem, /^Ollama is not running/);
+  const missing = routeHealth([], {}, { config: { ...config, paused: [] }, project: "p", runners, ollama: { running: true, url: "u", models: [] } });
+  assert.match(missing.find(({ model }) => model === "other").problem, /ollama pull other/);
+  assert.equal(missing.find(({ model }) => model === "sonnet").status, "Not tried");
+});
+
+test("pausing a route is saved in the routes, and the project's own routes come first", () => {
+  const config = { models: [{ key: "q", model: "qwen", host: "local" }], routes: { implementation: [{ runner: "codex", model: "q" }] }, projects: {} };
+  const paused = togglePaused(config, "codex", "q");
+  assert.deepEqual(paused.paused, [{ runner: "codex", model: "q" }]);
+  assert.equal(config.paused, undefined);
+  assert.equal("paused" in togglePaused(paused, "codex", "q"), false);
+  assert.equal(configuredRoutes(paused, "p")[0].paused, true);
+  const own = { ...config, projects: { p: { routes: { implementation: [{ runner: "scripted", model: "q" }, { runner: "codex", model: "gone" }] } } } };
+  assert.deepEqual(configuredRoutes(own, "p").map(({ runner, order, of }) => [runner, order, of]), [["scripted", 1, 2]]);
+  assert.deepEqual(configuredRoutes(null, "p"), []);
+  assert.deepEqual([median([]), median([3, 1, 2]), median([4, 1, 3, 2])], [null, 2, 2.5]);
+  const task = { approved_commit: "" };
+  assert.equal(verified(task, { id: "x", result: null }, undefined), false);
+  assert.equal(verified(task, { id: "x", result: { commit: "c" } }, { attempt: "x", checks: [{ status: "passed" }] }), true);
+  assert.equal(verified(task, { id: "x", result: { commit: "c" } }, { attempt: "y", checks: [{ status: "passed" }] }), false);
 });

@@ -6,6 +6,7 @@ from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import TCPServer
+from threading import Thread
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 from uuid import UUID
 
@@ -37,6 +38,15 @@ from coordinator.repositories import (
     propose_pull,
 )
 from coordinator.reviews import Reviews
+from coordinator.routing import (
+    ROLE_NAMES,
+    ROLE_NEEDS,
+    ROLES,
+    RUNNER_HOSTS,
+    installed_models,
+    ollama_url,
+    validate,
+)
 from coordinator.runners import Runner, local_runners
 from coordinator.sketch_layout import ai_sketch_groups, ai_sketch_wording
 from coordinator.slots import process_alive
@@ -76,6 +86,7 @@ PLAN_ROUTE = "/api/plan"
 UI_ROUTE = "/api/ui"
 BUILD_ROUTE = "/api/build"
 REPOSITORY_ROUTE = "/api/repository"
+ROUTES_ROUTE = "/api/routes"
 
 
 def _project_id(value: str) -> str:
@@ -300,9 +311,13 @@ def create_server(
     port: int = 8080,
     runners: dict[str, Runner] | None = None,
     checkouts: Path | None = None,
+    local_models=installed_models,
 ) -> CoordinatorServer:
     store = Store(path)
-    attempts = Attempts(store, local_runners() if runners is None else runners)
+    attempts = Attempts(
+        store, local_runners() if runners is None else runners, local_models
+    )
+    attempts.watch()
     reviews = Reviews(store)
     build = Build()
 
@@ -364,6 +379,12 @@ def create_server(
             route = urlsplit(self.path)
             if route.path == "/":
                 self._redirect_home(route.query)
+                return
+            if route.path == ROUTES_ROUTE:
+                try:
+                    self._json(HTTPStatus.OK, self._routes())
+                except sqlite3.Error:
+                    self._unavailable()
                 return
             if route.path == RUNNERS_ROUTE:
                 descriptions = [
@@ -444,7 +465,7 @@ def create_server(
             routes |= {PUBLICATION_ROUTE, SKETCH_LAYOUT_ROUTE, ATTEMPTS_ROUTE}
             routes |= {PROJECTS_ROUTE, LIBRARY_ROUTE, REVIEWS_ROUTE, PLAN_ROUTE}
             routes |= {UI_ROUTE}
-            routes |= {BUILD_ROUTE, REPOSITORY_ROUTE}
+            routes |= {BUILD_ROUTE, REPOSITORY_ROUTE, ROUTES_ROUTE}
             if self.path not in routes:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
@@ -464,6 +485,8 @@ def create_server(
                     result = self._write_build(body)
                 elif self.path == REPOSITORY_ROUTE:
                     result = self._write_repository(body)
+                elif self.path == ROUTES_ROUTE:
+                    result = self._write_routes(body)
                 elif self.path == SKETCH_LAYOUT_ROUTE:
                     result = self._sketch_layout(body)
                 elif self.path == ENHANCE_ROUTE:
@@ -494,10 +517,60 @@ def create_server(
                 self._unavailable()
 
         @staticmethod
+        def _routes() -> dict:
+            """Describe the routing settings, roles, and the local Ollama server."""
+            revision, config = store.routing()
+            try:
+                url, models = ollama_url(), local_models()
+            except ValueError as error:
+                url, models = str(error), None
+            return {
+                "revision": revision,
+                "config": config,
+                "roles": [
+                    {
+                        "id": role,
+                        "name": ROLE_NAMES[role],
+                        "tools": ROLE_NEEDS[role][0],
+                        "context": ROLE_NEEDS[role][1],
+                    }
+                    for role in ROLES
+                ],
+                "hosts": {
+                    key: list(RUNNER_HOSTS.get(key, ("local", "hosted")))
+                    for key in attempts.runners
+                },
+                "ollama": {
+                    "url": url,
+                    "running": models is not None,
+                    "models": sorted(models or ()),
+                },
+            }
+
+        def _write_routes(self, body: dict) -> dict:
+            """Save routes as a new revision, then try tasks waiting for one."""
+            content = validate(body["config"], attempts.runners)
+            expected = body["revision"]
+            if not isinstance(expected, int) or isinstance(expected, bool):
+                raise TypeError("Send the routes revision you edited.")
+            store.save_routing(expected, content)
+            Thread(target=attempts.retry_waiting, daemon=True).start()
+            return self._routes()
+
+        @staticmethod
         def _board(project: str, tasks: tuple[BoardTask, ...]) -> dict:
             spec = store.get_spec(project)
             approved, found = spec.approved, reviews.describe(project, tasks)
+            _, config = store.routing()
+            policy = config.get("projects", {}).get(project, {})
+            routed = policy.get("routes", {}).get("implementation") or config.get(
+                "routes", {}
+            ).get("implementation")
             return {
+                "routing": {
+                    "routes": bool(routed),
+                    "local_only": bool(policy.get("local_only")),
+                },
                 "reviews": found,
                 "needs": needs_you(spec, tasks, found),
                 "checkout": store.checkout(project),

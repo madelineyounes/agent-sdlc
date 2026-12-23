@@ -15,6 +15,7 @@ from uuid import uuid4
 from coordinator.runners import (
     QUESTION_FILE,
     ClaudeCodeRunner,
+    ClineRunner,
     CodexRunner,
     Limits,
     RunRequest,
@@ -28,6 +29,27 @@ from coordinator.slots import process_alive
 from coordinator.worktrees import allocate_worktree, git
 
 SESSION_ID = "b1953cca-a75c-4bbb-b2d7-617633864639"
+CLINE_ID = "conv_1797907726730_jowmxx5"
+CLINE_FIXTURE = """\
+import json, os, sys
+from pathlib import Path
+if {"OPENAI_API_KEY", "AGENT_SDLC_GITHUB_TOKEN", "UNLISTED_TOKEN"} & set(os.environ):
+    sys.exit(4)
+if sys.argv[1:] == ["--version"]:
+    print("cline fixture 1")
+    sys.exit(0)
+if sys.argv[1:] != ["--json", "--verbose", "Follow the task brief on standard input."]:
+    sys.exit(2)
+if sys.stdin.read() != Path("brief.txt").read_text(encoding="utf-8"):
+    sys.exit(3)
+def emit(**event):
+    print(json.dumps(event), flush=True)
+emit(type="agent_event", event={"type": "iteration_start", "conversationId": "conv_1797907726730_jowmxx5", "parentAgentId": None})
+emit(type="agent_event", event={"type": "iteration_end", "text": "private contents"})
+reasons = {"0": "completed", "2": "aborted"}
+reason = reasons.get(Path("exit.txt").read_text(encoding="utf-8"), "error")
+emit(type="run_result", finishReason=reason, usage={"inputTokens": 7, "outputTokens": 3})
+"""
 
 
 def assert_lifecycle(test, events, attempt):
@@ -134,9 +156,12 @@ class RunnerTests(unittest.TestCase):
         claude_fixture = root / "claude_fixture.py"
         claude_fixture.write_text(CLAUDE_FIXTURE, encoding="utf-8")
         self.claude = ClaudeCodeRunner((sys.executable, str(claude_fixture)))
+        cline_fixture = root / "cline_fixture.py"
+        cline_fixture.write_text(CLINE_FIXTURE, encoding="utf-8")
+        self.cline = ClineRunner((sys.executable, str(cline_fixture)))
 
     def test_lifecycle_contract(self):
-        for runner in (self.scripted, self.codex, self.claude):
+        for runner in (self.scripted, self.codex, self.claude, self.cline):
             with self.subTest(runner=runner.describe().name):
                 self.assertTrue(runner.describe().available)
                 events = list(runner.start(self.request).events())
@@ -153,7 +178,7 @@ class RunnerTests(unittest.TestCase):
         with patch.dict("os.environ", {**coordinator, "CODEX_HOME": str(login)}):
             self.assertNotIn("CODEX_API_KEY", runner_environment())
             self.assertIn("CODEX_API_KEY", runner_environment(*CodexRunner.environment))
-            for runner in (self.codex, self.claude):
+            for runner in (self.codex, self.claude, self.cline):
                 self.assertTrue(runner.describe().available)
                 events = list(runner.start(self.request).events())
                 self.assertEqual(events[-1].kind, "succeeded")
@@ -247,6 +272,34 @@ class RunnerTests(unittest.TestCase):
         events = list(session.events())
         self.assertEqual(events[0].native_session, SESSION_ID)
         self.assertEqual(events[-1].kind, "failed")
+
+    def test_cline_reports_failure_and_withholds_unverified_controls(self):
+        info = self.cline.describe()
+        self.assertFalse(info.stop or info.resume)
+        with self.assertRaisesRegex(ValueError, "Resuming"):
+            self.cline.start(self.request, resume=CLINE_ID)
+        self.exit_code.write_text("1", encoding="utf-8")
+        session = self.cline.start(self.request)
+        with self.assertRaisesRegex(ValueError, "Stopping"):
+            session.stop()
+        events = list(session.events())
+        self.assertEqual(events[0].native_session, CLINE_ID)
+        self.assertEqual(events[-1].kind, "failed")
+        self.assertEqual(events[-1].usage, Usage(None, 7, 3))
+
+    def test_cline_giving_up_is_a_failure_not_a_stop(self):
+        self.exit_code.write_text("2", encoding="utf-8")
+        events = list(self.cline.start(self.request).events())
+        self.assertEqual(events[-1].kind, "failed")
+
+    def test_cline_advertises_only_verified_stop(self):
+        with patch("coordinator.runners._version", return_value="3.0.77"):
+            with patch("sys.platform", "win32"):
+                info = self.cline.describe()
+                self.assertTrue(info.stop)
+                self.assertFalse(info.resume)
+            with patch("sys.platform", "darwin"):
+                self.assertFalse(self.cline.describe().stop)
 
     @unittest.skipIf(sys.platform == "win32", "Claude Code stop uses process groups")
     def test_claude_stops_its_commands_and_resumes_on_a_verified_install(self):
