@@ -12,7 +12,9 @@ from contextlib import suppress
 from pathlib import Path
 from threading import Lock
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
+from coordinator.attempts import last_candidate
 from coordinator.verification import integration_commit
 from coordinator.worktrees import git
 
@@ -22,7 +24,7 @@ if TYPE_CHECKING:
     from coordinator.store import Attempt, BoardTask
 
 # An attempt still writing, or paused on a question, has live changes to show.
-LIVE = ("queued", "running", "needs_input")
+LIVE = ("queued", "running", "needs_input", "paused")
 DIFF_LIMIT = 200_000
 NEW_FILE_LIMIT = 20_000
 READ_LIMIT = 512_000
@@ -157,6 +159,18 @@ def imports(path: str, text: str, known: set[str]) -> set[str]:
     return _script_imports(path, text, known)
 
 
+def services(text: str) -> set[str]:
+    found = set()
+    for match in re.findall(r"https?://[^\s'\"<>`]+", text):
+        try:
+            host = urlsplit(match).hostname
+        except ValueError:
+            continue
+        if host and re.fullmatch(r"[a-zA-Z0-9.-]+", host) and "." in host:
+            found.add(f"service:{host.lower()}")
+    return found
+
+
 def _blobs(repository: Path, commit: str, paths: list[str]) -> dict[str, str]:
     """Read many files at one commit in a single Git call."""
     request = "".join(f"{commit}:{path}\n" for path in paths).encode()
@@ -231,7 +245,18 @@ class Build:
         paths = paths[:MAP_LIMIT]
         known = set(paths)
         texts = _blobs(repository, commit, paths) if paths else {}
-        graph = {path: imports(path, texts.get(path, ""), known) for path in paths}
+        graph = {
+            path: imports(path, texts.get(path, ""), known)
+            | services(texts.get(path, ""))
+            for path in paths
+        }
+        for service in {
+            link
+            for links in graph.values()
+            for link in links
+            if link.startswith("service:")
+        }:
+            graph[service] = set()
         found = (graph, len(listed) - len(paths), cut)
         with self.lock:
             # Keep a few recent commits, such as one per open project.
@@ -285,16 +310,37 @@ class Build:
                     path = file["path"]
                     touched[path].append(attempt.id)
                     states[path]["attempts"].append(attempt.id)
-                    states[path]["state"] = (
-                        "new" if file["status"] == "added" else "editing"
-                    )
+                    paused = attempt.status in ("paused", "needs_input")
+                    if not paused or states[path].get("state") not in (
+                        "editing",
+                        "new",
+                    ):
+                        states[path]["state"] = (
+                            "paused"
+                            if paused
+                            else "new"
+                            if file["status"] == "added"
+                            else "editing"
+                        )
                     if not commit and readable(path) and file["status"] != "deleted":
                         graph.setdefault(path, set())
                         written[path].append(worktree)
-            for path in {
-                path for attempt in task.attempts for path in _changed(attempt)
-            }:
+            changed = {path for attempt in task.attempts for path in _changed(attempt)}
+            for path in changed:
                 states[path]["from"].append(task.id)
+            candidate = (
+                last_candidate(task)
+                if not commit and not task.done and not live
+                else None
+            )
+            if candidate:
+                with suppress(OSError, ValueError):
+                    candidate_graph, _, _ = self._map(
+                        repository, candidate.result.commit
+                    )
+                    for path in changed & candidate_graph.keys() - graph.keys():
+                        graph[path] = set(candidate_graph[path])
+                        states[path]["state"] = "review"
             if not task.done and not live:
                 for path in _mentions(task):
                     states[path]["planned"].append(task.id)
@@ -307,12 +353,27 @@ class Build:
             for worktree in worktrees:
                 source = _inside(worktree, path)
                 text = _read(source, READ_LIMIT) if source else None
-                found |= imports(path, text, known) if text is not None else graph[path]
+                found |= (
+                    imports(path, text, known) | services(text)
+                    if text is not None
+                    else graph[path]
+                )
             graph[path] = found
+        for service in {
+            link
+            for links in graph.values()
+            for link in links
+            if link.startswith("service:")
+        }:
+            graph.setdefault(service, set())
         files = []
         for path in sorted(graph):
             state = states.get(path, {})
-            marked = state.get("state") or ("planned" if state.get("planned") else "")
+            marked = (
+                "service"
+                if path.startswith("service:")
+                else state.get("state") or ("planned" if state.get("planned") else "")
+            )
             files.append(
                 {
                     "path": path,

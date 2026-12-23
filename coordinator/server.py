@@ -847,6 +847,8 @@ def create_server(
                 attempts.publish(project, revision, key, commit)
             elif body["action"] == "pause":
                 attempts.pause(project, revision, _project_id(body["attempt"]))
+            elif body["action"] == "stop":
+                attempts.stop(project, revision, _project_id(body["attempt"]))
             elif body["action"] == "resume":
                 key, runner = _project_id(body["attempt"]), body.get("runner", "")
                 attempts.resume(
@@ -870,7 +872,7 @@ def create_server(
                 self._move(project, revision, body)
             else:
                 raise ValueError(
-                    "Choose checkout, limits, start, answer, collect, publish, pause,"
+                    "Choose checkout, limits, start, answer, collect, publish, pause, stop,"
                     " resume, guide, comment, resolve, or move."
                 )
             return store.board_tasks(project, revision)
