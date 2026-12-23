@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      codeql-actions:
+        patterns:
+          - "github/codeql-action*"
     cooldown:
       default-days: 7
   - package-ecosystem: pip
