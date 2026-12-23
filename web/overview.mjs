@@ -1,7 +1,9 @@
 import { editorLink } from "./agents.mjs";
 import { h } from "./dom.mjs";
 import { checkSummary, clock, mergeable, money, shortCommit, statuses } from "./format.mjs";
+import { prototypeCard } from "./merge.mjs";
 import { emptyState } from "./shell.mjs";
+import { breakdown, estimate, history, minutesText, schedule } from "./timeline.mjs";
 
 // Add up how long attempts ran and what the runners said they cost.
 export function projectTotals(tasks, now = new Date().toISOString()) {
@@ -21,6 +23,19 @@ export function hoursText(minutes) {
   if (minutes < 60) return `${minutes} min`;
   const [days, hours] = [Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24];
   return days ? `${days} d ${hours} h` : `${hours} h ${minutes % 60} min`;
+}
+
+export function projectEstimates(tasks, now = Date.now()) {
+  const past = history(tasks);
+  const minutes = estimate(past.minutes);
+  const dollars = estimate(past.dollars);
+  const { rows, total } = breakdown(tasks, minutes, dollars);
+  const plan = schedule(tasks, now, minutes);
+  const { unmeasured } = projectTotals(tasks, new Date(now).toISOString());
+  const minutesLeft = rows.length === 0 ? 0 : plan.finish === null ? null : Math.max(0, (plan.finish - now) / 60000);
+  const remaining = rows.length === 0 ? { low: 0, high: 0 } : total.dollars;
+  const totalSpend = remaining && !unmeasured ? { low: past.spent + remaining.low, high: past.spent + remaining.high } : null;
+  return { minutesLeft, totalSpend, unmeasured };
 }
 
 export function needLink(need) {
@@ -48,7 +63,8 @@ function stateBar(tasks) {
       h("i", { "aria-hidden": "true" }), h("span", { class: "small" }, `${state} · ${count}`)))));
 }
 
-function readyCard({ board, needs }) {
+function readyCard(context) {
+  const { board, needs } = context;
   const need = needs.find(({ kind }) => kind === "merge");
   const review = need && board.reviews[need.task];
   const task = need && board.tasks.find(({ id }) => id === need.task);
@@ -57,7 +73,9 @@ function readyCard({ board, needs }) {
       h("h3", { class: "figure" }, review?.commit ? `Commit ${shortCommit(review.commit)}` : task.title),
       h("p", { class: "muted" }, task.title),
       review && h("span", { class: mergeable(review) ? "pill pass" : "pill" }, checkSummary(review)),
+      review?.checks.some(check => check.required !== false) && h("ul", { class: "plain" }, review.checks.filter(check => check.required !== false).map(check => h("li", {}, `${check.name} · ${check.status === "unapproved" ? "needs approval" : check.status === "missing" ? "not run" : check.status}`))),
       h("div", { class: "row" }, h("a", { class: "primary", href: needLink(need) }, "Review and merge")),
+      review && prototypeCard(task, review, context),
     ] : h("p", { class: "muted" }, "Nothing is waiting to merge. Finished work shows here once its checks run."));
 }
 
@@ -83,7 +101,8 @@ export function overviewView(context) {
   const repository = project.repository.replace(/^https:\/\/github\.com\//i, "") || "No repository yet";
   const revision = spec?.approved ? `Spec revision ${spec.approved.number} approved` : spec?.latest ? `Spec revision ${spec.latest.number} is a draft` : "No spec yet";
   const view = { title: "Overview", heading: project.name, lead: `${repository} · ${revision}`,
-    actions: [board?.checkout && editorLink(board.checkout)] };
+    actions: [board?.checkout && editorLink(board.checkout), h("a", { class: "button", href: "/web/index.html#new-project" }, "New project"),
+      h("a", { class: "button", href: "/web/index.html#attach" }, "Attach repository")] };
   if (!board) {
     return { ...view, body: [
       emptyState("Nothing woven yet", "Start with notes and a sketch, then write the spec. Work starts once you approve it.",
@@ -92,6 +111,7 @@ export function overviewView(context) {
   }
   const { tasks } = board;
   const totals = projectTotals(tasks);
+  const { minutesLeft, totalSpend } = projectEstimates(tasks);
   const done = tasks.filter(task => task.done).length;
   const breakdown = statuses.filter(state => state !== "Done").map(state => [state, tasks.filter(task => task.state === state).length])
     .filter(([, count]) => count).map(([state, count]) => `${count} ${state.toLowerCase()}`).join(" · ");
@@ -100,9 +120,12 @@ export function overviewView(context) {
       stat("Tasks done", `${done} of ${tasks.length}`, h("div", { class: "meter" }, h("i", { style: `width:${tasks.length ? done / tasks.length * 100 : 0}%` })),
         breakdown && h("p", { class: "small muted" }, breakdown)),
       stat("Waiting on you", String(needs.length), h("p", { class: "small muted" }, `${needs.filter(({ kind }) => kind === "merge").length} ready to merge`)),
-      stat("Time so far", hoursText(totals.minutes), h("p", { class: "small muted" }, `Across ${plural(totals.attempts, "attempt")}`)),
+      stat("Time so far", hoursText(totals.minutes), h("p", { class: "small muted" }, `Across ${plural(totals.attempts, "attempt")}`),
+        h("p", { class: "small" }, "Estimated time left: ", minutesLeft === null ? "Not known yet" : minutesLeft === 0 ? "None" : minutesText(minutesLeft))),
       stat("Spend so far", money(totals.dollars), h("p", { class: "small muted" }, totals.unmeasured
-        ? `${plural(totals.unmeasured, "attempt")} reported no cost, such as local runs` : "Every attempt reported its cost"))),
+        ? `${plural(totals.unmeasured, "attempt")} reported no cost, such as local runs` : "Every attempt reported its cost"),
+        h("p", { class: "small" }, "Estimated total spend: ", totalSpend ? `${money(totalSpend.low)} to ${money(totalSpend.high)}` : "Not known yet"),
+        h("a", { class: "small", href: "#timeline" }, "See Timeline estimates"))),
     tasks.length > 0 && stateBar(tasks),
     h("div", { class: "columns" }, readyCard(context), needsCard(needs)),
     activity(tasks)] };
