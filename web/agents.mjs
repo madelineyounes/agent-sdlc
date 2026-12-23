@@ -39,7 +39,7 @@ export function trace(attempt) {
 function controls(task, attempt, runner, { act }) {
   if (task.attempts[0]?.id !== attempt.id || !["running", "paused"].includes(attempt.status)) return null;
   if (!runner?.stop) {
-    return h("p", { class: "note pink" }, `${attempt.runner} can't be paused or guided: stopping its live session safely has not been verified.`);
+    return h("p", { class: "note pink" }, `${attempt.runner} can't be paused, guided, or stopped: stopping its live session safely has not been verified.`);
   }
   const running = attempt.status === "running";
   const key = `guide-${attempt.id}`;
@@ -50,7 +50,8 @@ function controls(task, attempt, runner, { act }) {
   return h("div", { class: "stack" },
     h("div", { class: "row" }, running
       ? h("button", { class: "button", type: "button", onclick: () => act("/api/attempts", { action: "pause", attempt: attempt.id }) }, "Pause")
-      : h("button", { class: "primary", type: "button", onclick: () => act("/api/attempts", { action: "resume", attempt: attempt.id }) }, "Resume")),
+      : h("button", { class: "primary", type: "button", onclick: () => act("/api/attempts", { action: "resume", attempt: attempt.id }) }, "Resume"),
+      running && h("button", { class: "button", type: "button", onclick: () => act("/api/attempts", { action: "stop", attempt: attempt.id }) }, "Stop now")),
     h("form", { class: "stack", "data-key": key, onsubmit: send },
       field("Send guidance", h("textarea", { name: "guidance", rows: 2, required: true, maxlength: 4000 }),
         running ? "The agent pauses, then carries on in the same worktree with your message." : "The agent resumes with your message."),
@@ -113,10 +114,12 @@ export function agentsView(context) {
     note: `${running} running · ${money(measured.reduce((sum, value) => sum + value, 0))} measured${unknown ? `, ${unknown} unknown` : ""}`,
     body: [
       h("div", { class: "card table-card scroll", "data-scroll": "attempts" }, h("table", {},
-        h("thead", {}, h("tr", {}, ["Attempt", "Task", "Runner", "Cost", "Status"].map(name => h("th", { scope: "col" }, name)))),
+        h("thead", {}, h("tr", {}, ["Attempt", "Task", "Runner", "Model", "Host", "Worktree", "Cost", "Status"].map(name => h("th", { scope: "col" }, name)))),
         h("tbody", {}, rows.map(row => h("tr", { "data-current": row === selected },
           h("th", { scope: "row" }, h("a", { href: `#agents/${row.attempt.id}`, "aria-current": row === selected && "true", "aria-label": `Attempt ${row.number}` }, `#${row.number}`)),
-          h("td", {}, row.task.title), h("td", {}, `${row.attempt.runner} ${row.attempt.version}${row.attempt.model ? ` · ${row.attempt.model}` : ""}`),
+          h("td", {}, row.task.title), h("td", {}, `${row.attempt.runner} ${row.attempt.version}`),
+          h("td", {}, row.attempt.model || "Runner default"), h("td", {}, row.attempt.host || "Unknown"),
+          h("td", {}, row.attempt.worktree ? editorLink(row.attempt.worktree, row.attempt.worktree) : "Not recorded"),
           h("td", {}, active.includes(row.attempt.status) ? "" : money(row.attempt.dollars)),
           h("td", {}, pill(status(row.attempt, board.reviews[row.task.id])))))))),
       detail(selected, context),
