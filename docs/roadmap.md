@@ -67,4 +67,88 @@ Each ticket should describe a result a builder can verify. Link published GitHub
 | BAML and implementation language | Try BAML on one structured proposal or critique if prompt maintenance becomes a problem. The coordinator stays in Python, because [measurements](coordinator-speed.md) show other costs are larger. [BAML proposal](https://github.com/madelineyounes/agent-sdlc/issues/21) · [Language investigation](https://github.com/madelineyounes/agent-sdlc/issues/19) |
 | Cloud and mobile controls | Decide which work may leave the builder's machine, which artifacts can be viewed remotely, and which actions require the builder's approval. Prove monitoring and reconnection before adding remote execution controls. |
 
+## Ollama Cloud subscription decision
+
+**No.** As of 23 December 2026, do not subscribe for the implementation role. The
+local Codex and Ollama route has completed a real model turn in [#135](https://github.com/madelineyounes/agent-sdlc/pull/135).
+There is no measured Cloud cost, latency or verified-task pass rate for Arachne
+yet. The hosted route still needs a live verification run. A subscription would
+commit spending before we know whether cloud inference improves the pilot.
+
+### Costs and capacity
+
+Ollama's current individual plans are based on tokens, with these monthly prices
+in USD. [Pricing](https://ollama.com/pricing) · [Pricing change](https://ollama.com/blog/transparent-pricing)
+
+| Plan | Monthly fee | Included monthly credits | Concurrent requests |
+| --- | ---: | ---: | ---: |
+| Pay as you go | $0 | Purchase as needed | 3 |
+| Pro | $20 | $60 | 3 |
+| Max | $100 | $300 | 10 |
+
+Included credits expire at each monthly reset. Further requests draw from
+purchased credits. Requests over the concurrency limit queue, then fail if the
+queue fills. Arachne allows eight execution slots, so one Cloud implementation
+route should initially use no more than three concurrent requests. Max's ten
+requests would add capacity, but only after contention is measured. Pro also
+offers an annual plan at $200, which is unnecessary for a trial.
+
+### Candidate route and cost estimate
+
+DeepSeek V4.1 Flash is an example for the implementation role because the model
+advertises tool calling and a one-million-token context. Its peak rates are
+$0.30 per million input tokens and $1.20 per million output tokens, with a lower
+cached-input rate. [Model and rates](https://ollama.com/library/deepseek-v4.1-flash)
+
+Assume each attempted task consumes 200,000 uncached input tokens and 20,000
+output tokens across its turns. The peak cost is
+`(0.2 × $0.30) + (0.02 × $1.20) = $0.084` per attempt. This is a scenario,
+with no measured Arachne Cloud token totals or allowance for retries.
+
+| Attempts per month | Pay as you go | Pro |
+| ---: | ---: | ---: |
+| 100 | $8.40 | $20 |
+| 250 | $21.00 | $20 |
+| 500 | $42.00 | $20 |
+| 800 | $67.20 | $27.20 |
+
+At these rates, the monthly Pro fee breaks even at about 239 attempts, assuming
+the same model and peak uncached rates. The local route has no provider token charge
+but still consumes hardware and electricity. The comparison must use cost per
+independently verified task, including failed attempts, before choosing a plan.
+
+### Data policy and integration
+
+Cloud inference sends task briefs, code and tool results to a service outside
+the builder's machine. Ollama says it processes requests transiently, does
+not retain prompt or response content beyond serving the request, and does not
+train on them. It retains account and usage metadata. Its current pricing FAQ
+describes US hosting with possible European overflow.
+[Privacy policy](https://ollama.com/privacy) · [Pricing FAQ](https://ollama.com/pricing)
+
+Keep local-only repositories on local Ollama or Unsloth. A cloud model accessed
+through a loopback Ollama server is still hosted. Arachne already excludes
+remote-backed Ollama model entries from local routes. To try Cloud, add an
+explicit hosted provider route and keep its credentials in the runner's
+environment. Ollama documents Codex integration and an authenticated Responses
+API with a subset of OpenAI capabilities, but Arachne has not verified that
+integration, tool replay, resume or cancellation. The Cloud documentation also
+excludes structured outputs, so do not assume support for structured proposals.
+[Codex integration](https://docs.ollama.com/integrations/codex) ·
+[OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility) ·
+[Cloud capabilities](https://docs.ollama.com/cloud)
+
+Revisit the decision once a builder approves a small pay-as-you-go trial on a
+disposable, hosted-eligible repository. Run identical independently verified
+tasks on the local route and the hosted implementation route. Record model
+version, pass rate, latency, token and billed cost, including retries. Check
+the provider's balance before and after the trial, because Codex's Arachne
+adapter does not enforce a dollar limit. Verify that a local-only task still
+waits instead of using Cloud. Consider Pro only if measured monthly spend would
+justify the fee and the hosted route provides useful quality or speed gains.
+Consider Max only if the three-request limit becomes a measured problem.
+
+No account, subscription, credits or paid model request was needed to reach this
+decision. This completes the paper assessment in [#22](https://github.com/madelineyounes/agent-sdlc/issues/22).
+
 Follow the [roadmap tracker](https://github.com/madelineyounes/agent-sdlc/issues/33) for current issue status. The [dependency manifest](../.github/roadmap-dependencies.json) records each issue's direct blockers. GitHub Actions verifies those links when the manifest changes. Maintainers can also run **Sync roadmap dependencies** from Actions.
