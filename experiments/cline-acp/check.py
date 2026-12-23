@@ -82,7 +82,9 @@ class ScriptedModel(BaseHTTPRequestHandler):
 class Client:
     """The few ACP v1 messages this check needs."""
 
-    def __init__(self, command, worktree: Path, env: dict, allow: bool = True):
+    def __init__(
+        self, command, worktree: Path, env: dict, allow: bool | str = True, attach=None
+    ):
         self.process = subprocess.Popen(  # nosec B603: No shell.
             [*command, "--acp"],
             cwd=worktree,
@@ -93,10 +95,20 @@ class Client:
             text=True,
             start_new_session=True,
         )
+        if attach is not None:
+            try:
+                attach(self.process)
+            except OSError:
+                self.process.kill()
+                self.process.wait(timeout=10)
+                raise
         self.allow, self.count = allow, 0
         self.replies: dict[int, dict] = {}
         self.updates: list[str] = []
+        self.notifications: list[dict] = []
         self.permissions: list[str] = []
+        self.permission_calls: list[dict] = []
+        self.permission_options: list[list[str]] = []
         self.ready = Condition()
         Thread(target=self._read, daemon=True).start()
         params = {"protocolVersion": 1, "clientCapabilities": {}}
@@ -111,12 +123,26 @@ class Client:
             data = json.loads(line)
             with self.ready:
                 if data.get("method") == "session/request_permission":
-                    self.permissions.append(data["params"]["toolCall"]["title"])
-                    choice = "allow_once" if self.allow else "reject_once"
+                    tool_call = data["params"]["toolCall"]
+                    self.permission_calls.append(tool_call)
+                    self.permission_options.append(
+                        [option["optionId"] for option in data["params"]["options"]]
+                    )
+                    title = tool_call["title"]
+                    self.permissions.append(title)
+                    commands = tool_call.get("rawInput", {}).get("commands")
+                    allowed = self.allow is True or (
+                        isinstance(self.allow, str)
+                        and tool_call.get("kind") == "execute"
+                        and commands == [self.allow]
+                    )
+                    choice = "allow_once" if allowed else "reject_once"
                     outcome = {"outcome": "selected", "optionId": choice}
                     self.send({"id": data["id"], "result": {"outcome": outcome}})
                 elif data.get("method") == "session/update":
-                    self.updates.append(data["params"]["update"]["sessionUpdate"])
+                    update = data["params"]["update"]
+                    self.updates.append(update["sessionUpdate"])
+                    self.notifications.append(update)
                 elif "method" not in data:
                     self.replies[data["id"]] = data
                 self.ready.notify_all()
@@ -126,9 +152,9 @@ class Client:
         self.send({"id": self.count, "method": method, "params": params})
         return self.count
 
-    def wait(self, number: int) -> dict:
+    def wait(self, number: int, timeout: float = 30) -> dict:
         with self.ready:
-            if not self.ready.wait_for(lambda: number in self.replies, 30):
+            if not self.ready.wait_for(lambda: number in self.replies, timeout):
                 raise TimeoutError("Cline did not answer.")
         reply = self.replies[number]
         if "error" in reply:
