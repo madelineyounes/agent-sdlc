@@ -51,7 +51,7 @@ from coordinator.routing import (
     validate,
 )
 from coordinator.runners import Runner, local_runners
-from coordinator.sketch_layout import ai_sketch_order
+from coordinator.sketch_layout import ai_sketch_groups, ai_sketch_wording
 from coordinator.slots import process_alive
 from coordinator.store import (
     LIBRARY_KINDS,
@@ -68,7 +68,7 @@ from coordinator.store import (
     Store,
     spec_criteria,
 )
-from coordinator.ui_spec import STARTERS, described_themes
+from coordinator.ui_spec import STARTERS, clean_theme, described_themes
 
 ROOT = Path(__file__).resolve().parents[1]
 # The only folders a browser can read. Each URL matches its path in the repository.
@@ -148,6 +148,13 @@ def _library_item(value: dict) -> LibraryItem:
     detail = _text(value["detail"], limit=2_000, required=not url)
     if kind == "check" and (not detail or len(detail) > 500 or "\n" in detail):
         raise ValueError("Enter the check's command on one line.")
+    if kind == "component" and not detail:
+        raise ValueError("Enter the component's layout lines.")
+    if kind == "theme":
+        theme = clean_theme(json.loads(detail))
+        if theme is None or url:
+            raise ValueError("Save a chosen theme from UI specs.")
+        return LibraryItem(kind, theme["name"], "", json.dumps(theme, sort_keys=True))
     return LibraryItem(kind, _text(value["title"], limit=120), url, detail)
 
 
@@ -168,36 +175,84 @@ def _brainstorm(value: dict) -> dict:
     return {"notes": notes, "sources": [asdict(_source(source)) for source in sources]}
 
 
-def _sketch(value: dict) -> dict:
-    def items(nodes: list) -> list[dict]:
-        if not isinstance(nodes, list) or len(nodes) > 60:
-            raise ValueError("The canvas can hold up to 60 items.")
-        saved = []
-        for node in nodes:
-            x, y, text = node["x"], node["y"], node["text"]
-            if node["kind"] not in ("note", "box", "ellipse"):
-                raise ValueError("Use a note, box, or ellipse.")
-            if type(x) is not int or type(y) is not int:
-                raise TypeError("Place sketch items at whole numbers.")
-            if not (0 <= x <= 440 and 0 <= y <= 12_000):
-                raise ValueError("Keep sketch items on the canvas.")
-            if not isinstance(text, str) or len(text) > 400:
-                raise ValueError("Use up to 400 characters for each item.")
-            key = _project_id(node["id"])
-            item = {"id": key, "kind": node["kind"], "text": text, "x": x, "y": y}
-            saved.append(item)
-        if len({item["id"] for item in saved}) != len(saved):
-            raise ValueError("Sketch items must have different IDs.")
-        return saved
+SKETCH_KINDS = ("note", "box", "ellipse", "text", "library", "drawing")
+SKETCH_COLORS = ("paper", "yellow", "pink", "teal", "blue")
+SKETCH_STROKES = ("ink", "coral", "green", "blue", "purple")
 
-    nodes, undo = items(value["nodes"]), value.get("undo")
+
+def _whole(value: object, most: int) -> int:
+    if type(value) is not int:
+        raise TypeError("Place sketch items at whole numbers.")
+    if not 0 <= value <= most:
+        raise ValueError("Keep sketch items on the canvas.")
+    return value
+
+
+def _sketch_node(node: dict) -> dict:
+    kind, text, points = node["kind"], node["text"], node.get("points", [])
+    if kind not in SKETCH_KINDS:
+        raise ValueError("Use a note, box, ellipse, text, Library item, or drawing.")
+    if not isinstance(text, str) or len(text) > 400:
+        raise ValueError("Use up to 400 characters for each item.")
+    if not isinstance(points, list) or len(points) > 300:
+        raise ValueError("Use up to 300 points for each drawing.")
+    saved = {
+        "id": _project_id(node["id"]),
+        "kind": kind,
+        "text": text,
+        "x": _whole(node["x"], 1_400),
+        "y": _whole(node["y"], 12_000),
+        "color": node.get("color", "yellow" if kind == "note" else "paper"),
+        "stroke": node.get("stroke", "ink"),
+        "fill": node.get("fill", "solid"),
+        "library": node.get("library", ""),
+        "points": [[_whole(x, 3_000), _whole(y, 12_000)] for x, y in points],
+    }
+    if saved["color"] not in SKETCH_COLORS or saved["stroke"] not in SKETCH_STROKES:
+        raise ValueError("Use one of the board's colors.")
+    if saved["fill"] not in ("solid", "hatched"):
+        raise ValueError("Use a solid or hatched fill.")
+    if saved["library"]:
+        _project_id(saved["library"])
+    return saved
+
+
+def _sketch_board(value: dict) -> dict:
+    nodes, edges, groups = value["nodes"], value["edges"], value.get("groups", [])
+    if not isinstance(nodes, list) or len(nodes) > 60:
+        raise ValueError("The canvas can hold up to 60 items.")
+    nodes = [_sketch_node(node) for node in nodes]
     ids = {node["id"] for node in nodes}
-    if not isinstance(value["edges"], list) or len(value["edges"]) > 60 * 60:
+    if len(ids) != len(nodes):
+        raise ValueError("Sketch items must have different IDs.")
+    if not isinstance(edges, list) or len(edges) > 60 * 60:
         raise ValueError("The sketch has too many connectors.")
-    edges = [{"from": edge["from"], "to": edge["to"]} for edge in value["edges"]]
+    edges = [{"from": edge["from"], "to": edge["to"]} for edge in edges]
     if any(edge["from"] not in ids or edge["to"] not in ids for edge in edges):
         raise ValueError("Connect items that are on the canvas.")
-    return {"nodes": nodes, "edges": edges, "undo": items(undo) if undo else None}
+    if not isinstance(groups, list):
+        raise TypeError("Send a list of groups.")
+    groups = [
+        {"name": _text(group["name"], limit=60), "nodes": list(group["nodes"])}
+        for group in groups
+    ]
+    grouped = [key for group in groups for key in group["nodes"]]
+    if len(set(grouped)) != len(grouped) or not ids.issuperset(grouped):
+        raise ValueError("Put each item on the canvas in at most one group.")
+    return {"nodes": nodes, "edges": edges, "groups": groups}
+
+
+def _sketch(value: dict) -> dict:
+    board, undo = _sketch_board(value), value.get("undo")
+    if isinstance(undo, list):
+        # Older versions kept only the items from before a layout.
+        undo = {"nodes": undo, "edges": value["edges"], "label": "Tidy the layout"}
+    if undo:
+        label, at = undo["label"], undo.get("at", "")
+        if not isinstance(at, str) or len(at) > 40:
+            raise ValueError("Send when the last change was made.")
+        undo = {**_sketch_board(undo), "label": _text(label, limit=60), "at": at}
+    return {**board, "undo": undo or None}
 
 
 DOCUMENTS = {"brainstorm": _brainstorm, "sketch": _sketch}
@@ -205,17 +260,40 @@ DOCUMENTS = {"brainstorm": _brainstorm, "sketch": _sketch}
 
 def _checks(values) -> tuple[Check, ...]:
     if not isinstance(values, list) or len(values) > 20:
-        raise ValueError("Send up to 20 required checks.")
-    checks = tuple(
-        Check(
-            _text(value["name"], limit=120),
-            _text(value["command"], limit=500, required=False),
+        raise ValueError("Send up to 20 checks.")
+    checks = []
+    for value in values:
+        if not isinstance(value, dict):
+            raise TypeError("Send checks as objects.")
+        kind = value.get("kind", "")
+        criteria = value.get("criteria", [])
+        required = value.get("required", True)
+        if kind not in (
+            "",
+            "command",
+            "unit",
+            "journey",
+            "build",
+            "repository",
+            "review",
+        ):
+            raise ValueError("Choose a listed check kind.")
+        if not isinstance(criteria, list) or not isinstance(required, bool):
+            raise TypeError(
+                "Send linked criteria and the required state for each check."
+            )
+        checks.append(
+            Check(
+                _text(value["name"], limit=120),
+                _text(value["command"], limit=500, required=False),
+                kind=kind,
+                criteria=tuple(dict.fromkeys(_text(key, limit=40) for key in criteria)),
+                required=required,
+            )
         )
-        for value in values
-    )
     if len({check.name.lower() for check in checks}) != len(checks):
-        raise ValueError("Give each required check a different name.")
-    return checks
+        raise ValueError("Give each check a different name.")
+    return tuple(checks)
 
 
 def _run_limits(body: dict) -> RunLimits:
@@ -396,7 +474,22 @@ def create_server(
                 elif route.path == REVIEWS_ROUTE:
                     revision = _revision(int(query["revision"][0]))
                     task, commit = _project_id(query["task"][0]), query["commit"][0]
-                    result = reviews.diff(project, revision, task, commit)
+                    if query.get("impact") == ["1"]:
+                        reviews.candidate(project, revision, task, commit)
+                        tasks = store.board_tasks(project, revision)
+                        result = build.describe(
+                            store.checkout(project), project, tasks, commit=commit
+                        )
+                        result["attempts"] = [
+                            {
+                                "attempt": row["attempt"],
+                                "task": row["task"],
+                                "files": row["files"],
+                            }
+                            for row in result.get("attempts", [])
+                        ]
+                    else:
+                        result = reviews.diff(project, revision, task, commit)
                     self._json(HTTPStatus.OK, result)
                 else:
                     revision = _revision(int(query["revision"][0]))
@@ -443,7 +536,7 @@ def create_server(
                 elif self.path == ROUTES_ROUTE:
                     result = self._write_routes(body)
                 elif self.path == SKETCH_LAYOUT_ROUTE:
-                    result = {"order": self._sketch_layout(body)}
+                    result = self._sketch_layout(body)
                 elif self.path == ENHANCE_ROUTE:
                     preview = store.preview_task_enhancement(
                         _project_id(body["project"]),
@@ -675,6 +768,8 @@ def create_server(
                 name, note = _text(body["check"], limit=120), body["note"]
                 note = _text(note, limit=4_000)
                 reviews.record(*candidate, CheckResult(name, "", body["result"], note))
+            elif action == "pomona":
+                reviews.import_pomona(*candidate, body["report"])
             elif action == "approve":
                 reviews.approve(*candidate, _text(body["launch"], limit=500))
             elif action == "open":
@@ -691,7 +786,7 @@ def create_server(
                 )
             else:
                 raise ValueError(
-                    "Choose check, review, approve, open, stop, or changes."
+                    "Choose check, review, pomona, approve, open, stop, or changes."
                 )
             return store.board_tasks(project, revision)
 
@@ -706,7 +801,7 @@ def create_server(
             return body
 
         @staticmethod
-        def _sketch_layout(body: dict) -> list[str]:
+        def _sketch_layout(body: dict) -> dict:
             nodes = body["nodes"]
             if not isinstance(nodes, list) or not 2 <= len(nodes) <= 60:
                 raise ValueError("Send between two and 60 sketch items.")
@@ -716,7 +811,11 @@ def create_server(
             ]
             if len({card["id"] for card in cards}) != len(cards):
                 raise ValueError("Sketch items must have different IDs.")
-            return ai_sketch_order(cards)
+            if body["action"] == "group":
+                return {"groups": ai_sketch_groups(cards)}
+            if body["action"] == "wording":
+                return {"texts": ai_sketch_wording(cards)}
+            raise ValueError("Choose group or wording.")
 
         def _attempt(self, body: dict) -> tuple[BoardTask, ...]:
             project = _project_id(body["project"])
@@ -1101,6 +1200,11 @@ def create_server(
             described, note = described_themes(description) if description else ([], "")
             return {
                 "earlier": store.earlier_themes(project),
+                "library": [
+                    json.loads(item.detail)
+                    for item in store.library()[0]
+                    if item.kind == "theme"
+                ],
                 "starters": [
                     {**theme, "source": "Arachne starter themes"} for theme in STARTERS
                 ],

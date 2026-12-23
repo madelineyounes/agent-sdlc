@@ -4,6 +4,7 @@ This needs Playwright and an installed Google Chrome, so CI runs it as its own s
 python -m unittest tests.browser.test_pilot -v
 """
 
+import json
 import re
 import sqlite3
 import struct
@@ -12,6 +13,7 @@ import sys
 import time
 import unittest
 import zlib
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -23,7 +25,14 @@ from playwright.sync_api import expect, sync_playwright
 from coordinator.routing import validate
 from coordinator.runners import RunnerEvent, ScriptedRunner, ScriptedSession
 from coordinator.server import create_server
-from coordinator.store import BoardTask, Check, Project, Question, Store
+from coordinator.store import (
+    BoardTask,
+    Check,
+    LibraryItem,
+    Project,
+    Question,
+    Store,
+)
 from tests.test_existing_plan import fake_github
 from tests.test_repositories import FakeGitHub
 
@@ -236,6 +245,26 @@ class PilotTests(unittest.TestCase):
 
     def test_two_tasks_run_through_a_decision_a_restart_and_a_correction(self):
         project, _ = self.pantry()
+        (self.root / "pantry" / "page.py").write_text(
+            "import items\n", encoding="utf-8"
+        )
+        self.git("add", "page.py")
+        self.git("commit", "-m", "Add a user of the item list")
+        task = next(
+            t for t in self.store.board_tasks(project.id, 1) if t.title == "Item list"
+        )
+        checks = (
+            replace(task.checks[0], kind="unit", criteria=("AC-1",)),
+            Check(
+                "Optional example",
+                f'"{PYTHON}" -c "raise SystemExit(1)"',
+                required=False,
+            ),
+        )
+        self.store.save_board_task(
+            project.id, 1, replace(task, checks=checks), create=False
+        )
+        self.store.approve_checks(project.id, 1, task.id, checks)
         page = self.page
         self.open(f"/?project={project.id}")
         expect(self.lane("Waiting")).to_contain_text("Waits for Expiry dates")
@@ -292,6 +321,42 @@ class PilotTests(unittest.TestCase):
         expect(unit.get_by_role("cell").last).to_have_text(
             re.compile(r"^(under 0\.1|\d+\.\d) s$")
         )
+        expect(unit.get_by_role("cell").first).to_contain_text("Unit tests")
+        expect(unit.get_by_text("AC-1", exact=True)).to_be_visible()
+        optional = page.get_by_role("row").filter(
+            has=page.get_by_role("rowheader", name="Optional example")
+        )
+        expect(optional.get_by_text("Optional", exact=True)).to_be_visible()
+        expect(optional.get_by_text("Failed", exact=True)).to_be_visible()
+        expect(merge).to_be_enabled()
+        expect(
+            page.get_by_role("region", name="What this affects").get_by_text(
+                "page.py", exact=True
+            )
+        ).to_be_visible()
+        expect(page.get_by_text("Blocked: Unit failed.")).to_be_visible()
+        current = next(
+            t for t in self.store.board_tasks(project.id, 1) if t.id == task.id
+        )
+        report = {
+            "schema_version": 1,
+            "cases": [
+                {
+                    "id": task.id,
+                    "run": {"commit": current.attempts[0].result.commit},
+                    "metrics": {"quality": {"score": 0.2, "status": "fail"}},
+                }
+            ],
+        }
+        page.get_by_label("Import Pomona report").set_input_files(
+            {
+                "name": "report.json",
+                "mimeType": "application/json",
+                "buffer": json.dumps(report).encode(),
+            }
+        )
+        expect(page.get_by_text("0.2 · fail")).to_be_visible()
+        expect(merge).to_be_enabled()
 
         # A merge that waits for approval is listed in Needs you.
         page.get_by_role("link", name="Needs you").click()
@@ -308,7 +373,11 @@ class PilotTests(unittest.TestCase):
             page.get_by_role("link", name="Open http://127.0.0.1:9/")
         ).to_be_visible()
         self.click("Stop prototype")
-        expect(page.get_by_text("Running. ")).to_be_hidden()
+        expect(
+            page.get_by_role("region", name="Open the prototype").get_by_text(
+                "Running. "
+            )
+        ).to_be_hidden()
 
         approved = next(
             t.approved_commit
@@ -422,25 +491,24 @@ class PilotTests(unittest.TestCase):
 
         # Brainstorm: the board moves by keyboard, and a layout is previewed.
         self.click("Brainstorm", "link", exact=True)
+        page.get_by_text("Plain notes", exact=True).click()
         page.get_by_role("textbox", name="Notes").fill(
             "Scan a barcode\nNudge before expiry"
         )
-        self.click("Save notes")
-        # Add saved notes reads what was saved, so wait for the save to finish.
-        expect(page.locator("#status")).to_have_text("Saved")
-        self.click("Add saved notes")
+        self.click("Add to the board")
         nodes = page.locator(".sketch-node")
         expect(nodes).to_have_count(2)
         nodes.last.press("ArrowRight")
         expect(page.get_by_text("Sketch saved.")).to_be_visible()
         nodes.last.press("Enter")
-        expect(page.get_by_label("Text", exact=True)).to_be_focused()
+        expect(page.get_by_label("Item text")).to_be_focused()
+        page.keyboard.press("Escape")
         self.click("Tidy the layout")
-        expect(page.get_by_role("button", name="Apply layout")).to_be_focused()
+        expect(page.get_by_role("button", name="Apply")).to_be_focused()
         page.keyboard.press("Enter")
-        expect(page.get_by_role("button", name="Undo layout")).to_be_enabled()
-        self.click("Undo layout")
-        expect(page.get_by_role("button", name="Undo layout")).to_be_disabled()
+        expect(page.get_by_text("Last change: Tidy the layout")).to_be_visible()
+        self.click("Undo")
+        expect(page.get_by_text("Last change: Move")).to_be_visible()
 
         # Spec: a new revision marks what it adds and needs a reason to approve.
         self.click("Specs", "link", exact=True)
@@ -576,6 +644,96 @@ class PilotTests(unittest.TestCase):
         latest = self.store.get_spec(project.id).latest
         self.assertEqual((latest.number, latest.theme["name"]), (3, "Warm"))
         self.assertEqual(latest.frames[0]["criteria"], ["AC-1"])
+        self.assertEqual(self.problems, [])
+
+    def test_frame_flows_canvas_and_library_reuse(self):
+        project, _ = self.pantry()
+        page = self.page
+        component = {
+            "kind": "component",
+            "title": "Confirm control",
+            "url": "",
+            "detail": "[Confirm]",
+        }
+        response = page.request.post(
+            f"http://127.0.0.1:{self.port}/api/library",
+            data={"action": "add", "item": component},
+        )
+        self.assertEqual(response.status, 200)
+        self.open(f"/web/project.html?project={project.id}#ui")
+        for name in ("Scan", "Confirm item"):
+            self.click("Add a frame", "link")
+            page.get_by_label("Screen name").fill(name)
+            page.get_by_label("Flow name (optional)").fill("Add an item")
+            page.get_by_role("checkbox", name="AC-1").check()
+            page.get_by_label("Layout").fill(f"# {name}")
+            if name == "Confirm item":
+                page.get_by_label("Insert Library component").select_option(
+                    label="Confirm control"
+                )
+                expect(page.get_by_label("Layout")).to_have_value(
+                    "# Confirm item\n[Confirm]"
+                )
+            self.click("Check what this changes")
+            self.click("Save to the spec draft")
+            expect(page.get_by_role("link", name=f"Edit {name}")).to_be_visible()
+        flow = page.get_by_role("region", name="Add an item")
+        flow.get_by_role("button", name="Move Confirm item earlier").click()
+        self.click("Save to the spec draft")
+        expect(page.get_by_role("button", name="Save to the spec draft")).to_have_count(
+            0
+        )
+        expect(flow.get_by_role("link", name="Edit Confirm item")).to_be_visible()
+        self.assertEqual(
+            [frame["name"] for frame in self.store.get_spec(project.id).latest.frames],
+            ["Confirm item", "Scan"],
+        )
+        handle = flow.get_by_role("button", name="Move Confirm item", exact=True)
+        handle.press("ArrowDown")
+        self.click("Save to the spec draft")
+        expect(page.get_by_role("button", name="Save to the spec draft")).to_have_count(
+            0
+        )
+        expect(handle).to_be_visible()
+        self.assertEqual(self.store.get_spec(project.id).latest.frames[0]["y"], 24)
+        box = handle.bounding_box()
+        page.mouse.move(box["x"] + 10, box["y"] + 10)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 50, box["y"] + 34, steps=4)
+        page.mouse.up()
+        self.click("Save to the spec draft")
+        expect(page.get_by_role("button", name="Save to the spec draft")).to_have_count(
+            0
+        )
+        expect(handle).to_be_visible()
+        frame = self.store.get_spec(project.id).latest.frames[0]
+        self.assertEqual((frame["x"], frame["y"]), (40, 48))
+        page.reload()
+        expect(flow.get_by_role("link", name="Edit Confirm item")).to_be_visible()
+        page.set_viewport_size({"width": 390, "height": 844})
+        self.assertLessEqual(
+            page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0
+        )
+        page.set_viewport_size({"width": 1280, "height": 900})
+        self.click("Theme", "link")
+        page.get_by_role("region", name="Starter themes").get_by_role(
+            "button", name="Use this theme"
+        ).first.click()
+        self.click("Save to the spec draft")
+        self.click("Save theme to Library")
+        expect(page.get_by_text("Saved to Library", exact=True)).to_be_visible()
+        other = Project(str(uuid4()), "Trail")
+        self.store.save_spec(other, None, "Track a walk.", "Open a route.", ())
+        self.open(f"/web/project.html?project={other.id}#ui/theme")
+        page.get_by_role("region", name="From your Library").get_by_role(
+            "button", name="Use this theme"
+        ).click()
+        self.click("Save to the spec draft")
+        expect(page.get_by_role("heading", name="App theme: Paper")).to_be_visible()
+        self.assertEqual(
+            self.store.get_spec(other.id).latest.theme,
+            self.store.get_spec(project.id).latest.theme,
+        )
         self.assertEqual(self.problems, [])
 
     def test_live_build_and_the_code_map_show_work_as_it_happens(self):
@@ -746,6 +904,113 @@ class PilotTests(unittest.TestCase):
         )
         self.server.attempts.pause(project.id, 1, latest.id)
         self.assertEqual(self.problems, [])
+
+    def test_the_board_draws_joins_styles_and_groups(self):
+        page = self.page
+        project = Project(str(uuid4()), "Pantry", "")
+        self.store.create_project(project)
+        self.store.save_library_item(
+            LibraryItem("api", "Open Food Facts API", "", "Barcode to product name")
+        )
+        self.open(f"/web/project.html?project={project.id}#brainstorm")
+        nodes = page.locator("button.sketch-node")
+
+        def note(text):
+            self.click("Sticky note")
+            page.get_by_label("Item text").fill(text)
+            page.keyboard.press("Enter")
+            expect(page.get_by_role("button", name=text)).to_be_focused()
+
+        for text in ("Scan a barcode", "Type it in", "Show what expires"):
+            note(text)
+        self.click("Rectangle")
+        page.keyboard.press("Escape")
+
+        # An arrow joins two items by keyboard, and can be removed again.
+        self.click("Arrow")
+        page.get_by_role("button", name="Scan a barcode").press("Enter")
+        page.get_by_role("button", name="Type it in").press("Enter")
+        expect(page.locator(".sketch-lines line")).to_have_count(1)
+        expect(
+            page.get_by_role("button", name="Remove arrow from Scan a barcode")
+        ).to_be_visible()
+
+        # Two chosen notes change paper together, and go to the spec.
+        page.get_by_role("button", name="Scan a barcode").first.click()
+        nodes.filter(has_text="Type it in").click(modifiers=["Shift"])
+        self.click("Teal paper")
+        expect(page.locator('.sketch-node[data-color="teal"]')).to_have_count(2)
+        expect(page.get_by_role("link", name="Make spec from 2 notes")).to_be_visible()
+
+        # The pencil draws, and zooming keeps the drawing where the pointer was.
+        self.click("Zoom out")
+        self.click("Pencil")
+        box = page.locator(".sketch-canvas").bounding_box()
+        page.mouse.move(box["x"] + 40, box["y"] + 330)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 120, box["y"] + 360, steps=8)
+        page.mouse.up()
+        drawing = page.get_by_role("button", name="Drawing", exact=True)
+        expect(drawing).to_be_visible()
+        self.assertAlmostEqual(drawing.bounding_box()["x"], box["x"] + 40, delta=12)
+        self.click("Select")
+        self.click("Zoom in")
+
+        # Dragging moves an item with the pointer.
+        moved = nodes.filter(has_text="Show what expires")
+        start = moved.bounding_box()
+        page.mouse.move(start["x"] + 60, start["y"] + 40)
+        page.mouse.down()
+        page.mouse.move(start["x"] + 90, start["y"] + 240, steps=6)
+        page.mouse.up()
+        self.assertAlmostEqual(moved.bounding_box()["y"], start["y"] + 200, delta=4)
+
+        self.click("Insert from Library")
+        page.get_by_label("Search the Library").fill("food")
+        page.keyboard.press("Enter")
+        expect(nodes.filter(has_text="From Library")).to_contain_text("Barcode to")
+
+        # AI groups are previewed, applied, saved, and undone.
+        ids = {node["text"]: node["id"] for node in self.sketch(project)["nodes"]}
+        pair = [ids["Scan a barcode"], ids["Type it in"]]
+        with patch("coordinator.server.ai_sketch_groups") as ai:
+            ai.return_value = [{"name": "Adding items", "nodes": pair}]
+            self.click("Group notes")
+            expect(page.get_by_text("Adding items: 2 notes")).to_be_visible()
+            self.assertEqual(self.sketch(project)["groups"], [])
+            self.click("Apply")
+        expect(page.get_by_text("Adding items · AI")).to_be_visible()
+        expect(page.get_by_text("Sketch saved.")).to_be_visible()
+        with patch("coordinator.server.ai_sketch_wording") as ai:
+            ai.side_effect = lambda cards: [
+                {**card, "text": card["text"].replace("Type it in", "Type the name")}
+                for card in cards
+            ]
+            self.click("Clean up wording")
+            expect(page.locator("ins")).to_have_text("Type the name")
+            self.click("Discard")
+        page.reload()
+        expect(page.get_by_text("Adding items · AI")).to_be_visible()
+        expect(page.get_by_text("Last change: Group notes")).to_be_visible()
+        self.click("Undo")
+        expect(page.get_by_text("Adding items · AI")).to_have_count(0)
+        expect(page.get_by_text("Sketch saved.")).to_be_visible()
+
+        # The notes wait in the spec draft until the builder saves it.
+        self.assertTrue(self.sketch(project)["nodes"][-1]["library"])
+        self.click("Make spec from 3 notes", "link")
+        criteria = page.get_by_label("Acceptance criteria")
+        expect(criteria).to_have_value("Scan a barcode\nType it in\nShow what expires")
+        self.click("Save draft")
+        expect(page.get_by_role("listitem").filter(has_text="AC-1")).to_contain_text(
+            "Scan a barcode"
+        )
+        expect(page.get_by_text("from Brainstorm are added")).to_have_count(0)
+        self.assertEqual(self.problems, [])
+
+    def sketch(self, project):
+        _, documents = self.store.open_project(project.id)
+        return documents["sketch"].content
 
     def test_a_local_only_task_waits_for_a_local_route_then_runs_on_it(self):
         project, _ = self.pantry()

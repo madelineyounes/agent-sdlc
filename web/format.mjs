@@ -1,6 +1,12 @@
 export const statuses = ["Ready", "In progress", "Waiting", "In review", "Done"];
 export const active = ["queued", "running"];
 
+export const checkKinds = { command: "Command", unit: "Unit tests", journey: "Scripted journey", build: "Build", repository: "Repository check", review: "Review" };
+
+export function checkKind(check) {
+  return checkKinds[check.kind] || (check.command ? "Command" : "Review");
+}
+
 export function parseChecks(text) {
   return text.split("\n").map(line => line.trim()).filter(Boolean).map(line => {
     const [name, ...command] = line.split(": ");
@@ -55,6 +61,7 @@ export function money(dollars) {
 }
 
 export function checkSummary({ checks }) {
+  checks = checks.filter(check => check.required !== false);
   const passed = checks.filter(({ status }) => status === "passed").length;
   const failed = checks.filter(({ status }) => status === "failed").length;
   if (failed) return `${failed} of ${checks.length} required checks failed`;
@@ -62,7 +69,8 @@ export function checkSummary({ checks }) {
 }
 
 export function mergeable(review) {
-  return review.checks.length > 0 && review.checks.every(({ status }) => status === "passed");
+  const required = review.checks.filter(check => check.required !== false);
+  return required.length > 0 && required.every(({ status }) => status === "passed");
 }
 
 // Place each task one column after its last prerequisite.
