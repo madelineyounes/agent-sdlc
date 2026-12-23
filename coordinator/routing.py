@@ -16,7 +16,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 from uuid import UUID
 
 # The roles Arachne knows. Only implementation is dispatched today: a task's attempt.
@@ -41,13 +41,24 @@ RUNNER_HOSTS = {
     "scripted": ("local", "hosted"),
     "claude": ("hosted",),
     "codex": ("local", "hosted"),
+    "cline": (),
 }
 HOSTS = ("local", "hosted")
+# The servers that run local models: the variable that moves each one, where it
+# listens by default, and its name.
+PROVIDERS = {
+    "ollama": ("AGENT_SDLC_OLLAMA_URL", "http://127.0.0.1:11434", "Ollama"),
+    # shortcut: 8888 is Unsloth Studio's usual port; not checked against a live server.
+    "unsloth": ("AGENT_SDLC_UNSLOTH_URL", "http://127.0.0.1:8888", "Unsloth"),
+}
+# Read only to ask Unsloth for its models and to hand to the runner that uses it.
+UNSLOTH_KEY = "AGENT_SDLC_UNSLOTH_API_KEY"
+# Runners Arachne can point at an Unsloth server. Others use Ollama or nothing local.
+UNSLOTH_RUNNERS = ("scripted", "codex")
 KEY = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}")
 MAX_CONTEXT = 10_000_000
 MAX_ROUTES = 8
-DEFAULT_OLLAMA = "http://127.0.0.1:11434"
 EMPTY: dict = {"models": [], "routes": {}, "projects": {}}
 
 
@@ -63,6 +74,9 @@ class Selection:
     label: str
     revision: int
     fallback: str = ""
+    # For a local model: the server that runs it, and where it listens.
+    provider: str = ""
+    address: str = ""
 
 
 def _text(value: object, name: str, pattern: re.Pattern[str]) -> str:
@@ -115,15 +129,25 @@ def validate(content: object, runners: Mapping[str, object]) -> dict:
         context = model.get("context")
         if not isinstance(context, int) or not 1 <= context <= MAX_CONTEXT:
             raise ValueError("Enter the model's context size in tokens.")
-        models.append(
-            {
-                "key": key,
-                "model": _text(model.get("model"), "model ID", MODEL_ID),
-                "host": host,
-                "tools": model.get("tools") is True,
-                "context": context,
-            }
-        )
+        clean = {
+            "key": key,
+            "model": _text(model.get("model"), "model ID", MODEL_ID),
+            "host": host,
+            "tools": model.get("tools") is True,
+            "context": context,
+        }
+        if host == "local":
+            # Routes saved before providers existed ran on Ollama.
+            provider = model.get("provider") or "ollama"
+            if provider not in PROVIDERS:
+                raise ValueError("Choose Ollama or Unsloth for each local model.")
+            address = model.get("url") or ""
+            if not isinstance(address, str):
+                raise TypeError("Send the model's address as text.")
+            # Empty means the provider's own address, which can change later.
+            clean["provider"] = provider
+            clean["url"] = local_address(address) if address.strip() else ""
+        models.append(clean)
     keys = {model["key"] for model in models}
     if len(keys) != len(models):
         raise ValueError("Give each model a different short name.")
@@ -152,11 +176,17 @@ def validate(content: object, runners: Mapping[str, object]) -> dict:
     for scope in [routes, *(p["routes"] for p in clean_projects.values())]:
         for entries in scope.values():
             for entry in entries:
-                host = by_key[entry["model"]]["host"]
+                model = by_key[entry["model"]]
+                host = model["host"]
                 if host not in RUNNER_HOSTS.get(entry["runner"], HOSTS):
                     raise ValueError(
                         f"{entry['runner']} can't run a {host} model here. Choose"
                         " another runner or model."
+                    )
+                if _unsupported(entry["runner"], model):
+                    raise ValueError(
+                        f"{entry['runner']} can't use a model served by Unsloth."
+                        " Choose Codex or another model."
                     )
     paused = content.get("paused", [])
     if not isinstance(paused, list) or len(paused) > 50:
@@ -177,37 +207,71 @@ def validate(content: object, runners: Mapping[str, object]) -> dict:
     return result
 
 
-def ollama_url() -> str:
-    """Where the local Ollama server listens. Only this computer is allowed."""
-    url = os.environ.get("AGENT_SDLC_OLLAMA_URL", DEFAULT_OLLAMA).rstrip("/")
-    parts = urlsplit(url)
+def _unsupported(runner: str, model: dict) -> bool:
+    return model.get("provider") == "unsloth" and runner not in UNSLOTH_RUNNERS
+
+
+def local_address(url: str, setting: str = "the address") -> str:
+    """Check an address is plain http on this computer, as scheme, host and port."""
+    parts = urlsplit(url.strip().rstrip("/"))
     host = parts.hostname or ""
     try:
         loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
+        parts.port  # noqa: B018 - raises ValueError for a bad port.
     except ValueError:
         loopback = False
-    if parts.scheme != "http" or not loopback:
+    plain = not (parts.path or parts.query or parts.fragment or "@" in parts.netloc)
+    if parts.scheme != "http" or not loopback or not plain:
         raise ValueError(
-            "Set AGENT_SDLC_OLLAMA_URL to an http address on this computer."
+            f"Set {setting} to an http address on this computer, like"
+            " http://127.0.0.1:8888."
         )
-    return url
+    return f"http://{parts.netloc}"
 
 
-def installed_models() -> set[str] | None:
-    """List the models the local Ollama server has, or None if it isn't running."""
+def provider_url(provider: str = "ollama", url: str = "") -> str:
+    """Where a local provider listens: the model's own address, else its default."""
+    variable, default, _ = PROVIDERS[provider]
+    if url:
+        return local_address(url)
+    return local_address(os.environ.get(variable, default), variable)
+
+
+def installed_models(provider: str = "ollama", url: str = "") -> set[str] | None:
+    """List the models a local provider has, or None if it isn't running."""
     try:
-        url = ollama_url()
-        # nosec B310: ollama_url() allows only http on a loopback address.
-        with urlopen(f"{url}/api/tags", timeout=2) as response:  # nosec B310
+        address = provider_url(provider, url)
+        if provider == "unsloth":
+            # Unsloth's API is OpenAI-compatible: GET /v1/models with the key.
+            key = os.environ.get(UNSLOTH_KEY, "")
+            headers = {"Authorization": f"Bearer {key}"} if key else {}
+            request = Request(f"{address}/v1/models", headers=headers)
+        else:
+            request = Request(f"{address}/api/tags")
+        # nosec B310: provider_url() allows only http on a loopback address.
+        with urlopen(request, timeout=2) as response:  # nosec B310
             data = json.load(response)
     except (OSError, ValueError):
         return None
+    if not isinstance(data, dict):
+        return set()
+    unsloth = provider == "unsloth"
+    listed = data.get("data" if unsloth else "models", [])
     names = set()
-    for model in data.get("models", []) if isinstance(data, dict) else []:
-        name = model.get("name", "") if isinstance(model, dict) else ""
-        if isinstance(name, str) and name:
-            names.add(name)
-            names.add(name.removesuffix(":latest"))
+    for model in listed if isinstance(listed, list) else []:
+        if not isinstance(model, dict):
+            continue
+        name = model.get("id" if unsloth else "name", "")
+        if not isinstance(name, str) or not name:
+            continue
+        # Ollama lists cloud models too; those don't run on this computer.
+        cloud = model.get("remote_model") or model.get("remote_host")
+        if not unsloth and (
+            cloud or name.removesuffix(":latest").endswith((":cloud", "-cloud"))
+        ):
+            continue
+        names.add(name)
+        names.add(name.removesuffix(":latest"))
     return names
 
 
@@ -223,7 +287,7 @@ def select(
     project: str,
     role: str,
     runners: Mapping[str, object],
-    local_models: Callable[[], set[str] | None] = installed_models,
+    local_models: Callable[[str, str], set[str] | None] = installed_models,
 ) -> Selection:
     """Pick the first route that can run this role now, or say why none can."""
     policy = config.get("projects", {}).get(project, {})
@@ -239,15 +303,17 @@ def select(
         )
     models = {model["key"]: model for model in config.get("models", [])}
     tools, context = ROLE_NEEDS[role]
-    installed: set[str] | None = None
-    checked = False
+    # What each local server has, asked once per server.
+    installed: dict[tuple[str, str], set[str] | None] = {}
     skipped = []
     for number, entry in enumerate(entries, 1):
         model = models[entry["model"]]
         name = _runner_name(runners, entry["runner"])
+        provider = model.get("provider", "")
+        where = PROVIDERS[provider][2] if provider else model["host"]
         label = (
             f"{scope} {ROLE_NAMES[role].lower()} route {number}: {name} with"
-            f" {model['model']} ({model['host']})"
+            f" {model['model']} ({where})"
         )
         runner = runners.get(entry["runner"])
         reason = ""
@@ -258,19 +324,32 @@ def select(
             reason = "this project keeps its work on this computer"
         elif model["host"] not in RUNNER_HOSTS.get(entry["runner"], HOSTS):
             reason = f"{name} can't run a {model['host']} model"
+        elif _unsupported(entry["runner"], model):
+            reason = f"{name} can't use a model served by Unsloth"
         elif runner is None or not runner.describe().available:
             reason = f"{name} is not installed"
         elif tools and not model["tools"]:
             reason = f"{model['model']} has no tool calling"
         elif model["context"] < context:
             reason = f"{model['model']} has less than {context:,} tokens of context"
-        elif model["host"] == "local":
-            if not checked:
-                installed, checked = local_models(), True
-            if installed is None:
-                reason = "Ollama is not running on this computer"
-            elif model["model"] not in installed:
-                reason = f"{model['model']} is not installed in Ollama"
+        address = ""
+        if not reason and model["host"] == "local":
+            server = PROVIDERS[provider][2]
+            try:
+                address = provider_url(provider, model.get("url", ""))
+            except ValueError as error:
+                reason = str(error).rstrip(".")
+            else:
+                if (provider, address) not in installed:
+                    installed[provider, address] = local_models(provider, address)
+                found = installed[provider, address]
+                if found is None:
+                    reason = f"{server} is not running on this computer"
+                    if provider == "unsloth":
+                        reason += f" at {address}, or it refused {UNSLOTH_KEY}"
+                elif model["model"] not in found:
+                    loaded = "installed in" if provider == "ollama" else "loaded in"
+                    reason = f"{model['model']} is not {loaded} {server}"
         if not reason:
             fallback = "; ".join(skipped)
             return Selection(
@@ -280,7 +359,13 @@ def select(
                 label,
                 revision,
                 fallback,
+                provider,
+                address,
             )
         skipped.append(f"Skipped {label}: {reason}.")
-    ask = " Add a local route in Settings, or start Ollama." if local_only else ""
+    ask = (
+        " Add a local route in Settings, or start Ollama or Unsloth."
+        if local_only
+        else ""
+    )
     raise NoRoute(" ".join(skipped) + ask)

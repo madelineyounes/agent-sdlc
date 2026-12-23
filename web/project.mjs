@@ -129,7 +129,7 @@ async function load() {
     context.needs = context.board.needs;
     // Reading worktrees costs more than the board, so only Build asks for it.
     context.build = route()[0] === "build" ? await coordinatorRequest(`/api/build?${query}`) : null;
-    // Settings and Agent health also ask Ollama what it has, so only they load the routes.
+    // Settings and Agent health also ask the local model servers what they have, so only they load the routes.
     if (["settings", "health"].includes(route()[0])) context.routes = await coordinatorRequest("/api/routes");
   } else {
     const { projects } = await coordinatorRequest("/api/overview");

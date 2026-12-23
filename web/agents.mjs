@@ -1,6 +1,7 @@
 import { facts, field, h } from "./dom.mjs";
 import { active, checkSummary, clock, duration, mergeable, money, numberedAttempts, shortCommit } from "./format.mjs";
 import { tabs } from "./health.mjs";
+import { PROVIDER_NAMES } from "./routes.mjs";
 import { emptyState } from "./shell.mjs";
 
 function status(attempt, review) {
@@ -77,7 +78,7 @@ function detail({ task, attempt, number }, context) {
       h("div", { class: "stack" }, h("h3", {}, "Run"), facts([
         ["Status", pill(status(attempt, review))],
         ["Runner", `${attempt.runner} ${attempt.version}`],
-        ["Model", attempt.model ? `${attempt.model} (${attempt.host === "local" ? "on this computer" : "hosted"})` : "The runner's default"],
+        ["Model", attempt.model ? `${attempt.model} (${attempt.host === "local" ? `on this computer through ${PROVIDER_NAMES[attempt.provider || "ollama"]}` : "hosted"})` : "The runner's default"],
         ["Route", attempt.route || "Chosen by you under Run with"],
         ["Routes revision", attempt.route_revision && `Number ${attempt.route_revision}`],
         ["Fallback", attempt.fallback],

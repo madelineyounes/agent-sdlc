@@ -15,13 +15,50 @@ Arachne coordinates tasks and owns the worktree, session record, approval state,
 - **Observe.** Emit progress, requests for input, and a terminal result in a versioned event format. Record artifacts and model or tool usage when the runner reports them. Treat unknown events as diagnostic data and keep sensitive fields out of the shared handoff cache.
 - **Control.** Advertise only controls verified on the installed runner, such as stop, resume, and live messages. Confirm that work stopped before releasing the slot. Queue handoffs for a later turn if live messages are unavailable. If the original session cannot resume, label a new attempt and link the previous evidence.
 
-The scheduler calls the adapter for the runner selected by role or repository configuration. A route's model reaches the adapter as `RunRequest.model`, and `RunRequest.local` says it runs on this computer through Ollama. Codex receives `--model`, plus `--oss` for a local model. Claude Code receives `--model` and refuses a local model, which has not been verified. Neither flag has been checked against a live CLI yet. The router checks runner and model compatibility together. A local-only route must resolve to a local model supported by that adapter. Runner-specific credentials and native session data stay with the runner. The coordinator accounts for each execution slot, including delegated work it controls.
+The scheduler calls the adapter for the runner selected by role or repository configuration. A route's model reaches the adapter as `RunRequest.model`. `RunRequest.local` says it runs on this computer, `RunRequest.provider` names the server (`ollama` or `unsloth`), and `RunRequest.address` says where it listens. Codex receives `--model`, plus the settings for the local server below. Claude Code receives `--model` and refuses a local model. Cline's headless adapter cannot select a model, so it is unavailable for routes. The router checks runner and model compatibility together. A local-only project always uses routes, including when a runner is chosen manually. If no eligible route is available, the task waits with its requested changes, retry count and guidance. Runner-specific credentials and native session data stay with the runner. The coordinator accounts for each execution slot, including delegated work it controls.
+
+### Verify live model routes
+
+Set `ARACHNE_LIVE_CODEX` to the native Codex executable and set either
+`ARACHNE_LIVE_LOCAL_MODEL` to an installed Ollama model or
+`ARACHNE_LIVE_HOSTED_MODEL` to a model available to your Codex login. Run
+`python -m unittest tests.test_routing.LiveRoutingTests -v` from the repository
+root. The smoke tests dispatch through the real router and check the saved model,
+host, revision, native session and token usage in a disposable Git repository.
+
+On 23 December 2026, the local smoke test passed with Codex 0.179.0 on Windows
+and Ollama `qwen3.5:9b`. An earlier file-writing task reached the model but its
+nested sandbox denied tool writes. The hosted smoke test was blocked when Codex
+could not write to its login directory in the restricted verification
+environment. Run it from a normal authenticated Codex installation to complete
+hosted verification.
 
 ### Requests for input
 
 A turn can end with a `needs_input` event in place of `succeeded`. The event's `question` holds a `version`, the question, a recommendation, one to four options, and up to ten evidence paths or links. The slot is released while the builder decides.
 
 An agent asks by writing `arachne-question.json` at the top of its worktree and ending its turn. The coordinator checks the file, removes it, and saves the question. A file it cannot read fails the attempt. The answer and reason are saved before work restarts. A new attempt linked to the first then continues in the same worktree. It resumes the native session if the same runner supports that. Otherwise its brief includes the question and answer.
+
+## Local model servers
+
+A local model runs on [Ollama](https://docs.ollama.com) or [Unsloth](https://unsloth.ai/docs/basics/api). In **Settings → Models**, choose **On this computer, through Ollama** or **On this computer, through Unsloth**. Optionally, enter the server's address. Addresses must be `http` on this computer, such as `http://127.0.0.1:8888`, with no path. Settings shows whether each server is running and which models it has.
+
+| | Ollama | Unsloth |
+| --- | --- | --- |
+| Usual address | `http://127.0.0.1:11434`, or `AGENT_SDLC_OLLAMA_URL` | `http://127.0.0.1:8888`, or `AGENT_SDLC_UNSLOTH_URL` |
+| Setup | Install Ollama and run `ollama pull <model>`. | Start Unsloth with its tools off, for example `unsloth run --model <model> --disable-tools -p 8888`. Set `AGENT_SDLC_UNSLOTH_API_KEY` to its `sk-unsloth-` key before starting Arachne. Use the model ID that `GET /v1/models` reports. |
+| How Arachne checks a model | `GET /api/tags` | `GET /v1/models` with the API key |
+| Runners | Codex (`--oss --local-provider ollama`, with `CODEX_OSS_BASE_URL` set to the address), scripted | Codex (a custom OpenAI-compatible provider), scripted |
+
+Claude Code does not run local models here, and Cline is not available for routes. Routing refuses Claude Code with a local model, and any runner but Codex or scripted with Unsloth, and says why. The scripted runner is a test double that ignores the model.
+
+For Unsloth, Codex receives `-c model_provider="unsloth"` and `model_providers.unsloth` with the address plus `/v1`, `wire_api="responses"`, and `env_key="UNSLOTH_API_KEY"`. Arachne copies `AGENT_SDLC_UNSLOTH_API_KEY` into `UNSLOTH_API_KEY` for that Codex process only. The key is never saved in the database, written to the attempt record or logs, or sent to the browser. Settings shows only whether it is set.
+
+Agents act only through their runner. Codex runs its own tools in the worktree and asks Unsloth only for model replies. Arachne never asks Unsloth to run tools. Unsloth can run Python, web search, and shell commands itself, so start it with `--disable-tools`: it then refuses server-side tools on every request and passes Codex's own tool calls through. Arachne cannot check this setting.
+
+A project that keeps its work on this computer can use either server. If neither has the model, the task waits and shows why. It starts once a server has the model.
+
+The Unsloth provider settings for Codex have not yet been run against a live Unsloth server.
 
 ## Run an adapter locally
 

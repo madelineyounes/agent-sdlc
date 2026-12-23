@@ -7,7 +7,7 @@ import { filterLibrary } from "../web/library.mjs";
 import { configuredRoutes, median, routeHealth, routeKey, routeLabel, sharedTasks, togglePaused, verified } from "../web/health.mjs";
 import { markdownBlocks } from "../web/markdown.mjs";
 import { hoursText, needLink, projectTotals, recentActivity } from "../web/overview.mjs";
-import { addRoute, effectiveRoutes, moveRoute, removeRoute, routeText, setLocalOnly, withModel, withoutModel } from "../web/routes.mjs";
+import { addRoute, effectiveRoutes, hostChoice, moveRoute, removeRoute, routeText, serverFor, setLocalOnly, withModel, withoutModel } from "../web/routes.mjs";
 import { siteName, topicGroups, usedIn } from "../web/sources.mjs";
 import { compareCriteria, criteriaRows } from "../web/spec.mjs";
 import { contrast, frameId, onColour, parseLines, photoTheme, readability } from "../web/uispec.mjs";
@@ -330,6 +330,8 @@ test("routes change as copies, keep their order, and lose a removed model", () =
   assert.equal(routeText({ runner: "cline", model: "gone" }, config.models, runners), "cline with a removed model");
 });
 
+const ollama = (running, models = []) => ({ provider: "ollama", name: "Ollama", url: "http://127.0.0.1:11434", default: true, running, models, error: "" });
+
 test("agent health groups attempts by route, and keeps what is not measured unknown", () => {
   const at = minutes => new Date(Date.UTC(2026, 11, 1, 9) + minutes * 60_000).toISOString();
   const attempt = (id, runner, model, host, { status = "succeeded", start = 0, took = 30, dollars = 1, commit = "", decision = null, note = "" } = {}) => ({
@@ -351,22 +353,22 @@ test("agent health groups attempts by route, and keeps what is not measured unkn
     projects: {}, paused: [{ runner: "codex", model: "o" }],
   };
   const runners = [{ id: "claude", name: "Claude Code", available: true }, { id: "codex", name: "Codex", available: true }];
-  const rows = routeHealth(tasks, reviews, { config, project: "p", runners, ollama: { running: true, url: "u", models: ["qwen"] } });
+  const rows = routeHealth(tasks, reviews, { config, project: "p", runners, servers: [ollama(true, ["qwen"])] });
   assert.deepEqual(rows.map(({ status }) => status), ["Healthy", "Degraded", "Paused"]);
   const [hosted, qwen, other] = rows;
   assert.deepEqual([hosted.attempts, hosted.firstTime, hosted.asked, hosted.medianMinutes, hosted.costPerVerified], [2, { passed: 1, of: 2 }, 1, 30, 1]);
   assert.deepEqual([qwen.attempts, qwen.firstTime, qwen.asked, qwen.medianMinutes, qwen.costPerVerified], [3, { passed: 0, of: 1 }, 0, 20, null]);
   assert.match(qwen.problem, /^Failed its last 3 attempts\. Latest: Model crashed/);
   assert.deepEqual([other.attempts, other.firstTime, other.asked, other.medianMinutes, other.route.order], [0, null, null, null, 3]);
-  assert.equal(routeLabel(qwen), "Codex · qwen · on this computer");
+  assert.equal(routeLabel(qwen), "Codex · qwen · on this computer through Ollama");
   assert.equal(routeLabel({ name: "Scripted", model: "", host: "" }), "Scripted · its default model · where it ran is not recorded");
   assert.deepEqual(sharedTasks(tasks).map(({ task, routes }) => [task.title, routes]), [["Item list", 2]]);
-  assert.equal(routeKey(tasks[0].attempts[0]), "codex|qwen|local");
-  const offline = routeHealth(tasks, reviews, { config, project: "p", runners: [{ id: "codex", name: "Codex", available: false, detail: "Install it." }, runners[0]], ollama: { running: false, url: "http://127.0.0.1:11434", models: [] } });
+  assert.equal(routeKey(tasks[0].attempts[0]), "codex|qwen|local|ollama");
+  const offline = routeHealth(tasks, reviews, { config, project: "p", runners: [{ id: "codex", name: "Codex", available: false, detail: "Install it." }, runners[0]], servers: [ollama(false)] });
   assert.match(offline.find(({ model }) => model === "qwen").problem, /^Codex is not available here\. Install it\./);
-  const down = routeHealth([], {}, { config, project: "p", runners, ollama: { running: false, url: "http://127.0.0.1:11434", models: [] } });
+  const down = routeHealth([], {}, { config, project: "p", runners, servers: [ollama(false)] });
   assert.match(down.find(({ model }) => model === "qwen").problem, /^Ollama is not running/);
-  const missing = routeHealth([], {}, { config: { ...config, paused: [] }, project: "p", runners, ollama: { running: true, url: "u", models: [] } });
+  const missing = routeHealth([], {}, { config: { ...config, paused: [] }, project: "p", runners, servers: [ollama(true)] });
   assert.match(missing.find(({ model }) => model === "other").problem, /ollama pull other/);
   assert.equal(missing.find(({ model }) => model === "sonnet").status, "Not tried");
 });
@@ -386,4 +388,31 @@ test("pausing a route is saved in the routes, and the project's own routes come 
   assert.equal(verified(task, { id: "x", result: null }, undefined), false);
   assert.equal(verified(task, { id: "x", result: { commit: "c" } }, { attempt: "x", checks: [{ status: "passed" }] }), true);
   assert.equal(verified(task, { id: "x", result: { commit: "c" } }, { attempt: "y", checks: [{ status: "passed" }] }), false);
+});
+
+test("a local model names Ollama or Unsloth, and health asks the server it uses", () => {
+  assert.deepEqual(hostChoice("hosted", "http://x"), { host: "hosted" });
+  assert.deepEqual(hostChoice("local", ""), { host: "local", provider: "ollama", url: "" });
+  assert.deepEqual(hostChoice("unsloth", " http://127.0.0.1:9000 "), { host: "local", provider: "unsloth", url: "http://127.0.0.1:9000" });
+  const studio = { key: "s", model: "qwen3", host: "local", provider: "unsloth", url: "" };
+  const runners = [{ id: "codex", name: "Codex", available: true }];
+  assert.equal(routeText({ runner: "codex", model: "s" }, [studio], runners), "Codex with qwen3 (Unsloth)");
+  const unsloth = { provider: "unsloth", name: "Unsloth", url: "http://127.0.0.1:8888", default: true, running: true, models: [], error: "", key: true };
+  const own = { ...unsloth, url: "http://127.0.0.1:9000", default: false, models: ["qwen3"] };
+  const servers = [ollama(true, ["qwen3"]), unsloth, own];
+  assert.equal(serverFor(servers, "unsloth"), unsloth);
+  assert.equal(serverFor(servers, "unsloth", "http://127.0.0.1:9000"), own);
+  assert.equal(serverFor(servers, "unsloth", "http://127.0.0.1:1"), null);
+  const config = { models: [studio], routes: { implementation: [{ runner: "codex", model: "s" }] }, projects: {} };
+  const [row] = routeHealth([], {}, { config, project: "p", runners, servers });
+  assert.equal(routeLabel(row), "Codex · qwen3 · on this computer through Unsloth");
+  assert.match(row.problem, /^qwen3 is not loaded in Unsloth\. Load qwen3 in Unsloth/);
+  const moved = { ...config, models: [{ ...studio, url: own.url }] };
+  assert.equal(routeHealth([], {}, { config: moved, project: "p", runners, servers })[0].status, "Not tried");
+  const down = routeHealth([], {}, { config, project: "p", runners, servers: [{ ...unsloth, running: false }] })[0];
+  assert.match(down.problem, /^Unsloth is not running at http:\/\/127\.0\.0\.1:8888\. Start it and check that AGENT_SDLC_UNSLOTH_API_KEY is its API key, then reload/);
+  // An attempt that ran on Unsloth is its own route, apart from the same model on Ollama.
+  const attempt = { id: "a", runner_id: "codex", runner: "Codex", model: "qwen3", host: "local", provider: "unsloth", address: unsloth.url, status: "succeeded", created_at: "", finished_at: "", events: [] };
+  assert.equal(routeKey(attempt), "codex|qwen3|local|unsloth");
+  assert.notEqual(routeKey(attempt), routeKey({ ...attempt, provider: "" }));
 });
