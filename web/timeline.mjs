@@ -128,8 +128,8 @@ export function schedule(tasks, now, minutes) {
 const steps = [5, 15, 30, 60, 180, 360, 720, 1440, 2880, 10080].map(step => step * MINUTE);
 
 // Evenly spaced marks for the time axis, at most eight of them.
-export function ticks(from, to) {
-  const step = steps.find(each => (to - from) / each <= 8) ?? Math.ceil((to - from) / 8 / steps.at(-1)) * steps.at(-1);
+export function ticks(from, to, minimum = 0) {
+  const step = steps.find(each => each >= minimum && (to - from) / each <= 8) ?? Math.ceil((to - from) / 8 / steps.at(-1)) * steps.at(-1);
   const marks = [];
   for (let at = Math.ceil(from / step) * step; at <= to; at += step) marks.push(at);
   return { step, marks };

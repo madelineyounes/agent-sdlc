@@ -301,18 +301,32 @@ class SpecTests(unittest.TestCase):
             self.assertEqual(save(client, "Setup")[0], 409)
             self.assertEqual(self.request(client, self.draft())[0], 200)
             self.assertEqual(self.request(client, self.approval(1))[0], 200)
-            status, board = save(client, "Setup", tags=["local", "pilot", "PILOT"])
+            status, board = save(
+                client,
+                "Setup",
+                tags=["local", "pilot", "PILOT"],
+                milestone="Pilot",
+                milestone_due="2027-01-15",
+            )
             self.assertEqual(status, 200)
             setup = board["tasks"][0]
             setup_id = setup["id"]
             repeated = task("Setup", id=setup_id, create=True)
             self.assertEqual(self.request(client, repeated, "/api/tasks"), (200, board))
             self.assertEqual(save(client, "Write docs")[0], 200)
-            status, board = save(client, "Verify", prerequisites=[setup["id"]])
+            status, board = save(
+                client,
+                "Verify",
+                prerequisites=[setup["id"]],
+                milestone="Pilot",
+                milestone_due="2027-01-20",
+            )
             self.assertEqual(status, 200)
             rows = {row["title"]: row for row in board["tasks"]}
             self.assertEqual(sum(not row["blockers"] for row in rows.values()), 2)
             self.assertEqual(rows["Setup"]["tags"], ["local", "pilot"])
+            self.assertEqual(rows["Setup"]["milestone"], "Pilot")
+            self.assertEqual(rows["Setup"]["milestone_due"], "2027-01-20")
             self.assertEqual(rows["Verify"]["blockers"], [["task", setup["id"]]])
             verify = rows["Verify"]["id"]
             status, error = save(client, "Setup", id=setup_id, prerequisites=[verify])
@@ -331,12 +345,14 @@ class SpecTests(unittest.TestCase):
             self.assertIn('"Setup Verify pilot" to "Verify"', rejected_edge)
             self.assertEqual(self.request(client, path="/api/tasks"), (200, board))
 
-            proposed = task("Test Setup for pilot")
+            proposed = task("Test Setup for pilot", criteria=["AC-1"])
             status, preview = self.request(client, proposed, "/api/task-enhancements")
             self.assertEqual(status, 200)
             self.assertEqual(preview["tags"], ["pilot"])
             self.assertEqual(preview["prerequisites"], [[setup_id, "Setup"]])
             self.assertEqual(preview["rejected_edges"], [])
+            self.assertEqual(preview["checks"][0]["name"], "Review AC-1")
+            self.assertEqual(preview["checks"][0]["criteria"], ["AC-1"])
             self.assertEqual(self.request(client, path="/api/tasks"), (200, board))
             status, updated = save(
                 client, "Setup", id=setup["id"], tags=setup["tags"], done=True
@@ -349,11 +365,15 @@ class SpecTests(unittest.TestCase):
 
             proposed["tags"] = preview["tags"]
             proposed["prerequisites"] = [key for key, _ in preview["prerequisites"]]
+            proposed["checks"] = preview["checks"]
             status, updated = self.request(client, proposed, "/api/tasks")
             self.assertEqual(status, 200)
             rows = {row["title"]: row for row in updated["tasks"]}
             self.assertEqual(rows["Test Setup for pilot"]["prerequisites"], [setup_id])
             self.assertEqual(rows["Test Setup for pilot"]["tags"], ["pilot"])
+            self.assertEqual(
+                rows["Test Setup for pilot"]["checks"][0]["criteria"], ["AC-1"]
+            )
 
     def test_approving_a_new_revision_carries_tasks_forward(self):
         def task(title, **changes):
