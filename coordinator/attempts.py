@@ -170,7 +170,9 @@ class Attempts:
         repository = Path(find_checkout(checkout))
         continues = self._continuing(project, revision, task_id)
         route_revision, config = self.store.routing()
-        local_only = config.get("projects", {}).get(project, {}).get("local_only", False)
+        local_only = (
+            config.get("projects", {}).get(project, {}).get("local_only", False)
+        )
         if local_only:
             runner_id = ROUTED
         choice, selection = runner_id, None
