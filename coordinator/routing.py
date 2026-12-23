@@ -41,6 +41,7 @@ RUNNER_HOSTS = {
     "scripted": ("local", "hosted"),
     "claude": ("hosted",),
     "codex": ("local", "hosted"),
+    "cline": (),
 }
 HOSTS = ("local", "hosted")
 KEY = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
