@@ -250,7 +250,7 @@ class SelectionTests(unittest.TestCase):
             ):
                 config({"implementation": [route("cline", model)]}, runners=runners)
 
-    def test_opencode_routes_only_to_ollama(self):
+    def test_opencode_routes_to_local_providers(self):
         runners = {**RUNNERS, "opencode": Recording("OpenCode")}
         settings = config(
             {"implementation": [route("opencode", "coder")]}, runners=runners
@@ -269,14 +269,20 @@ class SelectionTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "can't run a hosted"):
             config({"implementation": [route("opencode", "big")]}, runners=runners)
-        with self.assertRaisesRegex(ValueError, "Unsloth"):
-            validate(
-                {
-                    "models": [UNSLOTH],
-                    "routes": {"implementation": [route("opencode", "studio")]},
-                },
-                runners,
-            )
+        settings = validate(
+            {
+                "models": [UNSLOTH],
+                "routes": {"implementation": [route("opencode", "studio")]},
+            },
+            runners,
+        )
+        chosen = select(
+            settings, 1, PROJECT, "implementation", runners, lambda *_: {"qwen3-coder"}
+        )
+        self.assertEqual(
+            (chosen.runner, chosen.provider, chosen.model),
+            ("opencode", "unsloth", "qwen3-coder"),
+        )
 
     def test_cloud_stubs_are_not_eligible_as_local_models(self):
         with patch("coordinator.routing.urlopen") as urlopen:

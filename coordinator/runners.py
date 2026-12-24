@@ -18,7 +18,7 @@ from threading import Event, Thread
 from typing import Protocol
 from uuid import UUID, uuid4
 
-from coordinator.routing import installed_models, provider_url
+from coordinator.routing import PROVIDERS, UNSLOTH_KEY, installed_models, provider_url
 from coordinator.slots import run_in_slot
 from coordinator.store import Question, Store
 from coordinator.worktrees import allocate_worktree
@@ -824,30 +824,28 @@ class OpenCodeRunner:
                 "OpenCode",
                 version,
                 False,
-                detail="Use OpenCode 1.x; its JSON CLI and Ollama config are supported.",
+                detail="Use OpenCode 1.x; its JSON CLI and local provider config are supported.",
             )
         return RunnerInfo(
             "OpenCode",
             version,
             True,
-            detail="Choose an Ollama model in Settings → Routes. Resume and stop are not verified.",
+            detail="Choose an Ollama or Unsloth model in Settings → Routes. Resume and stop are not verified.",
             requires_route=True,
         )
 
     def start(self, request: RunRequest, resume: str | None = None) -> OpenCodeSession:
         if resume is not None:
             raise ValueError("OpenCode resume has not been verified.")
-        if (
-            not request.local
-            or request.provider not in ("", "ollama")
-            or not request.model
-        ):
+        provider = request.provider or "ollama"
+        if not request.local or provider not in PROVIDERS or not request.model:
             raise ValueError(
-                "Choose Routes and configure an Ollama model for OpenCode."
+                "Choose Routes and configure an Ollama or Unsloth model for OpenCode."
             )
-        address = provider_url("ollama", request.address)
-        if request.model not in (installed_models("ollama", address) or set()):
-            raise ValueError("OpenCode requires an installed local Ollama model.")
+        address = provider_url(provider, request.address)
+        name = PROVIDERS[provider][2]
+        if request.model not in (installed_models(provider, address) or set()):
+            raise ValueError(f"OpenCode requires an installed local {name} model.")
         info = self.describe()
         if not info.available:
             raise ValueError(info.detail)
@@ -858,14 +856,18 @@ class OpenCodeRunner:
             raise ValueError(
                 "OpenCode output tokens must be positive and smaller than its context window."
             )
+        options = {"baseURL": f"{address}/v1"}
+        key = os.environ.get(UNSLOTH_KEY, "") if provider == "unsloth" else ""
+        if provider == "unsloth":
+            options["apiKey"] = "{env:UNSLOTH_API_KEY}"
         settings = {
-            "enabled_providers": ["ollama"],
-            "model": f"ollama/{model}",
+            "enabled_providers": [provider],
+            "model": f"{provider}/{model}",
             "provider": {
-                "ollama": {
+                provider: {
                     "npm": "@ai-sdk/openai-compatible",
-                    "name": "Ollama",
-                    "options": {"baseURL": f"{address}/v1"},
+                    "name": name,
+                    "options": options,
                     "models": {
                         model: {
                             "name": model,
@@ -887,6 +889,8 @@ class OpenCodeRunner:
             "OPENCODE_DISABLE_MODELS_FETCH": "true",
             "OPENCODE_DISABLE_AUTOUPDATE": "true",
         }
+        if key:
+            overrides["UNSLOTH_API_KEY"] = key
         args = [
             *self.command,
             "run",
@@ -894,7 +898,7 @@ class OpenCodeRunner:
             "--format",
             "json",
             "--model",
-            f"ollama/{model}",
+            f"{provider}/{model}",
         ]
         try:
             process = _launch(args, request, self.environment, overrides=overrides)
@@ -921,7 +925,13 @@ def main() -> int:
     parser.add_argument(
         "runner", choices=("scripted", "codex", "claude", "cline", "opencode")
     )
-    parser.add_argument("--model", help="Local Ollama model for OpenCode.")
+    parser.add_argument("--model", help="Local model for OpenCode.")
+    parser.add_argument(
+        "--provider",
+        choices=PROVIDERS,
+        default="ollama",
+        help="Local provider for OpenCode.",
+    )
     parser.add_argument("worktree", type=Path)
     parser.add_argument("--codex-executable", type=Path)
     parser.add_argument("--starting-commit", help="Full commit ID for a new worktree.")
@@ -973,7 +983,7 @@ def main() -> int:
             brief,
             model=options.model or "",
             local=options.runner == "opencode",
-            provider="ollama" if options.runner == "opencode" else "",
+            provider=options.provider if options.runner == "opencode" else "",
         )
         for event in run_in_slot(Store(options.db), runner, request, options.role):
             print(json.dumps(asdict(event)), flush=True)

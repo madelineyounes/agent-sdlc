@@ -122,7 +122,7 @@ function modelsCard(routes, save) {
       field("Runs", h("select", { name: "host" }, h("option", { value: "hosted" }, "Hosted"),
         h("option", { value: "local" }, "On this computer, through Ollama"), h("option", { value: "unsloth" }, "On this computer, through Unsloth"))),
       field("Local address", h("input", { name: "url", type: "url", maxlength: 200, placeholder: "http://127.0.0.1:8888" }),
-        "Optional, for a local model. Leave it empty to use the server's usual address. Only Codex can use a model served by Unsloth."),
+        "Optional, for a local model. Leave it empty to use the server's usual address. Codex and OpenCode can use Unsloth."),
       field("Context in tokens", h("input", { name: "context", type: "number", min: 1, max: 10000000, step: 1, required: true, value: 128000 })),
       h("label", { class: "choice" }, h("input", { name: "tools", type: "checkbox", checked: true }), "Supports tool calling"),
       h("button", { class: "primary" }, "Add model")));
