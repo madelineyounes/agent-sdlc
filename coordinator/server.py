@@ -642,49 +642,60 @@ def create_server(
         def _arachne(self, body: dict):
             """Handle Arachne discussion actions."""
             action = body.get("action")
+            
+            # Extract project_id and attempt from path like /api/attempts/{attempt}/...
+            path_parts = self.path.strip("/").split("/")
+            if len(path_parts) < 3:
+                raise ValueError("Invalid path format for Arachne discussion.")
+            
+            attempt_id = _project_id(path_parts[2])
+            project_id = path_parts[1]
+            
             if action == "ask":
                 question = _text(body["question"], limit=4_000)
-                # Extract project_id and attempt from path
-                path_parts = self.path.strip("/").split("/")
-                if len(path_parts) >= 3:
-                    try:
-                        attempt_id = _project_id(path_parts[2])
-                        store.ask_arachne(path_parts[1], attempt_id, question)
-                    except (KeyError, ValueError) as error:
-                        raise ValueError(str(error))
+                self.attempts.store.ask_arachne(project_id, attempt_id, question)
+                
             elif action == "reply":
                 parent = body.get("parent", "")
                 text = _text(body["text"], limit=2_000)
-                path_parts = self.path.strip("/").split("/")
-                if len(path_parts) >= 3:
-                    try:
-                        attempt_id = _project_id(path_parts[2])
-                        store.reply(path_parts[1], attempt_id, parent, text)
-                    except (KeyError, ValueError) as error:
-                        raise ValueError(str(error))
+                self.attempts.store.reply(project_id, attempt_id, parent, text)
+                
             elif action == "resolve":
                 comment_id = body.get("comment", "")
                 answer = _text(body["answer"], limit=2_000)
                 reason = _text(body["reason"], limit=4_000)
-                path_parts = self.path.strip("/").split("/")
-                if len(path_parts) >= 3:
-                    try:
-                        attempt_id = _project_id(path_parts[2])
-                        undo_id = store.resolve_comment(path_parts[1], attempt_id, comment_id, answer, reason)
-                        return {"undo": undo_id}
-                    except (KeyError, ValueError) as error:
-                        raise ValueError(str(error))
+                undo_id = self.attempts.store.resolve_comment(project_id, attempt_id, comment_id, answer, reason)
+                return {"undo": undo_id}
+                
             elif action == "comments":
-                path_parts = self.path.strip("/").split("/")
-                if len(path_parts) >= 3:
-                    try:
-                        attempt_id = _project_id(path_parts[2])
-                        comments = store._comments(path_parts[1], attempt_id)
-                        return {"comments": comments}
-                    except (KeyError, ValueError) as error:
-                        raise ValueError(str(error))
+                comments = self.attempts.store._comments(project_id, attempt_id)
+                return {"comments": comments}
+                
+            elif action == "undo":
+                undo_id = body.get("undo", "")
+                # Find and revert the answer using stored undo record
+                db = self.attempts.store.db
+                with self.attempts.store._transaction(write=True) as db:
+                    history_row = db.execute(
+                        """SELECT undo_id, question FROM answer_history 
+                           WHERE project_id = ? AND attempt_id = ? AND undo_id = ?""",
+                        (project_id, attempt_id, undo_id),
+                    ).fetchone()
+                    if not history_row:
+                        raise ValueError("Undo record not found.")
+                    
+                    undo_undo_id, original_question = history_row
+                    db.execute(
+                        """UPDATE attempt_questions 
+                           SET answer = ?, reason = ?
+                           WHERE project_id = ? AND attempt_id = ?""",
+                        (json.dumps(history_row[1]), json.dumps(history_row[1]), 
+                         project_id, attempt_id),
+                    )
+                return {"status": "reverted"}
+                
             else:
-                raise ValueError("Choose ask, reply, resolve, or comments.")
+                raise ValueError("Choose ask, reply, resolve, comments, or undo.")
 
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:
             action = body.get("action")
