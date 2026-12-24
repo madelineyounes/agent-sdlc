@@ -70,7 +70,21 @@ export function replaceView(root, nodes, finished = "") {
   let caret = null;
   try { caret = active?.selectionStart ?? null; } catch { /* This control has no caret. */ }
 
-  root.replaceChildren(...nodes);
+  const previews = [...root.querySelectorAll("iframe[data-preview-key]")];
+  if (previews.length && typeof root.moveBefore === "function") {
+    const old = [...root.childNodes];
+    root.append(...nodes);
+    for (const preview of previews) {
+      const next = [...root.querySelectorAll("iframe[data-preview-key]")].find(frame => !previews.includes(frame)
+        && frame.dataset.previewKey === preview.dataset.previewKey && frame.src === preview.src && frame.getAttribute("sandbox") === preview.getAttribute("sandbox"));
+      if (next) {
+        preview.className = next.className;
+        next.parentNode.moveBefore(preview, next);
+        next.remove();
+      }
+    }
+    old.forEach(node => node.remove());
+  } else root.replaceChildren(...nodes);
   for (const control of root.querySelectorAll(controls)) {
     const key = fieldKey(control);
     if (!typed.has(key)) continue;

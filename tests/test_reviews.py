@@ -119,6 +119,7 @@ class ReviewTests(unittest.TestCase):
 
         review = self.check(fixed)
         self.assertEqual([c["status"] for c in review["checks"]], ["passed", "missing"])
+        self.assertEqual(review["earlier_checks"][attempt][0]["status"], "failed")
         # The review covers everything since the work began, not only the correction.
         self.assertEqual(review["starting"], self.starting)
         self.assertEqual(set(review["files"]), {"added app.py", "added draft.py"})
@@ -128,7 +129,15 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("before it merges", self.needs()[0]["title"])
 
         self.reviews.approve("p", 1, "t", fixed, "python app.py")
-        review = self.until(lambda: (r := self.review()) and not r["busy"] and r)
+        # The task list is read before the busy flag, so wait for the outcome itself.
+        review = self.until(
+            lambda: (
+                (r := self.review())
+                and not r["busy"]
+                and (r["approved"] or r["error"])
+                and r
+            )
+        )
         self.assertEqual((review["error"], review["approved"]), ("", True))
         self.assertEqual(review["launch"], "python app.py")
         self.assertEqual(self.tasks()[0].state, "Done")
@@ -141,6 +150,30 @@ class ReviewTests(unittest.TestCase):
                 act("p", 1, "t", self.starting)
         with self.assertRaisesRegex(ValueError, "Reload the board"):
             self.reviews.open("p", 1, "t", self.starting, "python app.py")
+
+    def test_pomona_report_must_match_the_commit_and_cannot_approve_it(self):
+        with self.assertRaisesRegex(ValueError, "version 1 report"):
+            self.reviews.import_pomona("p", 1, "t", self.first, [])
+        report = {
+            "schema_version": 1,
+            "cases": [
+                {
+                    "id": "t",
+                    "run": {"commit": self.starting},
+                    "metrics": {"quality": {"status": "pass", "score": 0.9}},
+                }
+            ],
+        }
+        with self.assertRaisesRegex(ValueError, "exact commit"):
+            self.reviews.import_pomona("p", 1, "t", self.first, report)
+        report["cases"][0]["run"]["commit"] = self.first
+        self.reviews.import_pomona("p", 1, "t", self.first, report)
+        self.assertEqual(
+            self.review()["pomona"],
+            {"metrics": [{"name": "quality", "score": 0.9, "status": "pass"}]},
+        )
+        with self.assertRaisesRegex(ValueError, "Required checks"):
+            self.reviews.approve("p", 1, "t", self.first, "python app.py")
 
     def test_a_prototype_opens_from_its_commit_and_stops(self):
         for launch, error in (("", "Enter the command"), ("'", "could not be read")):

@@ -24,8 +24,8 @@ One Python process serves the app, starts the runners, and owns every write to t
 
 | Part | Can reach | Limits |
 | --- | --- | --- |
-| Coordinator | The SQLite file, your chosen checkout, and GitHub when you set `AGENT_SDLC_GITHUB_TOKEN`. Choosing **Preview AI layout** sends sketch text to OpenAI. | Accepts requests only from this computer. A checkout must be inside your home folder, or the folder given with `--checkouts`. It pushes a branch only when you choose **Push and open draft PR**, and never changes `main`. |
-| Agents | Their worktree, plus the files, commands, and network access their runner's own settings allow. They run as you and use your runner account. | They get an [allowlist of environment variables](runners.md#what-a-runner-can-read-from-the-environment), so the coordinator's keys and tokens stay out. Codex runs with its `workspace-write` sandbox. Claude Code may edit files, and other tools need an allow rule in its settings. |
+| Coordinator | The SQLite file, your chosen checkout, and GitHub when you set `AGENT_SDLC_GITHUB_TOKEN`. Choosing **Group notes** or **Clean up wording** in Brainstorm sends sketch text to OpenAI. | Accepts requests only from this computer. A checkout must be inside your home folder, or the folder given with `--checkouts`. It pushes a branch only when you choose **Push and open draft PR**, and never changes `main`. |
+| Agents | Their worktree, plus the files, commands, and network access their runner's own settings allow. They run as you and use your runner account. | They get an [allowlist of environment variables](runners.md#what-a-runner-can-read-from-the-environment), so the coordinator's keys and tokens stay out. Codex runs with its `workspace-write` sandbox. Claude Code may edit files, and other tools need an allow rule in its settings. Cline runs every tool without asking and has no sandbox. |
 | Checks | A separate checkout of the exact commit. They run as you. | Only commands you approved can run, without a shell, for up to 15 minutes each. They get the same basic variables as a runner and no credentials. |
 
 A worktree keeps parallel edits apart. It is not a security boundary: an agent or check can read other files that your user account can read. Run only runners and repositories you trust. A stronger boundary is needed before work runs on a shared or cloud host.
@@ -93,7 +93,7 @@ Connect Cline, Codex, and Claude Code through the shared [coding runner adapter 
 
 The global cap is eight live executions, including the lead when it is running. Configure a lower cap and optional per-model limits for local hardware. Queue work when a limit is reached. A worker waiting on you releases its slot only after the runner confirms it has stopped executing. A lost heartbeat alone cannot free the slot. On restart, reconcile active sessions and existing worktrees before starting replacements.
 
-The configuration below is illustrative, and the pilot does not read it yet. Today you choose the runner when you start a task. Enter your own provider and model IDs. The router validates that a model supports the task's required tools and context size before dispatch. Use a small model for summaries and issue drafts, and choose local or hosted models for planning, coding, or review. You can override a role for the next attempt. Each attempt records its chosen route, model, configuration revision, and any fallback reason.
+The pilot stores models and routes in Settings rather than this file, and only dispatches the implementation role. You can still choose a runner yourself when you start a task. The configuration below shows the shape of the settings. Enter your own provider and model IDs. The router validates that a model supports the task's required tools and context size before dispatch. Use a small model for summaries and issue drafts, and choose local or hosted models for planning, coding, or review. You can override a role for the next attempt. Each attempt records its chosen route, model, configuration revision, and any fallback reason.
 
 ```toml
 [execution]
@@ -114,6 +114,12 @@ provider = "ollama"
 model = "<installed-coding-model-id>"
 max_parallel = 1
 
+[models.local_unsloth]
+provider = "unsloth"
+model = "<loaded-model-id>"
+url = "http://127.0.0.1:8888"
+credential_env = "AGENT_SDLC_UNSLOTH_API_KEY"
+
 [routes]
 planning = ["hosted_coding"]
 implementation = ["hosted_coding"]
@@ -126,11 +132,11 @@ local_only = true
 
 [repositories."owner/private-project".routes]
 planning = ["local_coding"]
-implementation = ["local_coding"]
+implementation = ["local_coding", "local_unsloth"]
 review = ["local_coding"]
 ```
 
-Repository routes override the default for that role. Ordered routes can name fallback models. Filter them against repository policies before selecting a model. If a local-only repo has no eligible route, show why it is waiting and ask for a local route. Keep credentials out of the database and handoff files. Ollama is the proposed local adapter. [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling)
+Repository routes override the default for that role. Ordered routes can name fallback models. Filter them against repository policies before selecting a model. If a local-only repo has no eligible route, show why it is waiting and ask for a local route. Keep credentials out of the database and handoff files. A local model runs on Ollama or Unsloth, at an http address on this computer. The Unsloth API key comes from an environment variable and reaches only the runner that uses it. See [local model servers](runners.md#local-model-servers). [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling) · [Unsloth API](https://unsloth.ai/docs/basics/api)
 
 ## Runtime acceptance cases
 

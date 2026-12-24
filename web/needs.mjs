@@ -24,11 +24,12 @@ function decisionForm(task, attempt, { act }) {
     },
   },
   h("fieldset", {}, h("legend", {}, "Your answer"), question.options.map(option => choice("radio", "answer", option, option))),
-  field("Why did you choose this?", h("textarea", { name: "reason", rows: 3, required: true, maxlength: 4000 }), "Required, and saved to the decision record."),
+  field("Why did you choose this?", h("textarea", { name: "reason", rows: 3, required: true, maxlength: 4000, placeholder: "In your own words. Learn will quote this later." }), "Required, and saved to the decision record."),
   h("p", { class: "muted" }, "Choose an answer and give your reason to continue."), submit);
   return form;
 }
 
+<<<<<<< HEAD
 function askArachneForm(attempt) {
   const commentId = `arachne-${attempt.id}-discussion`;
   return h("section", { class: "card stack", style: "margin-top: 20px" },
@@ -55,6 +56,33 @@ function askArachneForm(attempt) {
       )
     )
   );
+=======
+const anchorText = anchor => ({ question: "the question", recommendation: "the recommendation" })[anchor] ?? `“${anchor}”`;
+
+// Comments on parts of a question, saved in the coordinator.
+function comments(attempt, { act }) {
+  const { question } = attempt.decision;
+  const key = `comment-${attempt.id}`;
+  const add = event => {
+    event.preventDefault();
+    const { anchor, text } = event.target.elements;
+    act("/api/attempts", { action: "comment", attempt: attempt.id, anchor: anchor.value, text: text.value }, key);
+  };
+  const resolve = (note, resolved) => () => act("/api/attempts", { action: "resolve", comment: note.id, resolved });
+  return h("section", { class: "stack", "aria-labelledby": `comments-${attempt.id}` },
+    h("h3", { id: `comments-${attempt.id}` }, `Comments · ${attempt.comments.filter(note => !note.resolved).length} open`),
+    attempt.comments.length
+      ? h("ul", { class: "plain stack" }, attempt.comments.map(note => h("li", { class: note.resolved ? "comment resolved" : "comment" },
+        h("p", { class: "small muted" }, `On ${anchorText(note.anchor)} · ${new Date(note.at).toLocaleString()}${note.resolved ? " · Resolved" : ""}`),
+        h("p", {}, note.text),
+        h("button", { class: "button", type: "button", onclick: resolve(note, !note.resolved) }, note.resolved ? "Reopen" : "Resolve"))))
+      : h("p", { class: "muted" }, "No comments yet. Note anything you want to remember while you decide."),
+    h("form", { class: "stack", "data-key": key, onsubmit: add },
+      field("About", h("select", { name: "anchor" },
+        ["question", "recommendation", ...question.options].map(anchor => h("option", { value: anchor }, anchorText(anchor))))),
+      field("Comment", h("textarea", { name: "text", rows: 2, required: true, maxlength: 4000 })),
+      h("button", { class: "button", type: "submit" }, "Add comment")));
+>>>>>>> 200ffd287972cbcc493b52437a9a327316b8c6b4
 }
 
 function questionPanel(task, context) {
@@ -68,7 +96,8 @@ function questionPanel(task, context) {
   const tab = (href, text, current) => h("a", { href, "aria-current": current && "page" }, text);
   const criteria = task.criteria.filter(key => key in board.criteria).map(key => h("p", {}, `${key}: ${board.criteria[key]}`));
   return [
-    h("p", { class: "row" }, h("span", { class: "pill wait" }, "Agent question"), h("span", { class: "pill" }, `Blocks ${blocked.length} ${blocked.length === 1 ? "task" : "tasks"}`)),
+    h("p", { class: "row" }, h("span", { class: "pill wait" }, "Agent question"), h("span", { class: "pill" }, `Blocks ${blocked.length} ${blocked.length === 1 ? "task" : "tasks"}`),
+      attempt.comments.length > 0 && h("a", { class: "pill", href: `#comments-${attempt.id}` }, `${attempt.comments.length} ${attempt.comments.length === 1 ? "comment" : "comments"}`)),
     h("h2", {}, question.question),
     h("p", { class: "muted" }, `Asked by attempt ${number} on ${task.title}. Work paused in its worktree, started from ${shortCommit(attempt.starting_commit)}.`),
     h("nav", { class: "tabs", "aria-label": "Decision" },
@@ -87,8 +116,13 @@ function questionPanel(task, context) {
         ["Waiting on this", list(blocked)], ["Time and cost", waitingCost(board.tasks, blocked)],
         ["Not affected", list(free) || "No other open task"]]),
     ],
-    h("div", { class: "note" }, h("strong", {}, "Agent's recommendation"), h("p", {}, question.recommendation)),
-    decisionForm(task, attempt, context),
+    // The answer is given on Context. It stays on the page, hidden, while the
+    // evidence is open, so what the builder chose so far is kept.
+    evidence && h("a", { class: "button", href: `#needs/${task.id}` }, "Back to your decision"),
+    h("div", { class: "stack", hidden: evidence },
+      h("div", { class: "note" }, h("strong", {}, "Agent's recommendation"), h("p", {}, question.recommendation)),
+      decisionForm(task, attempt, context),
+      comments(attempt, context)),
   ];
 }
 
@@ -139,8 +173,7 @@ function panel(need, context) {
       h("div", { class: "row" }, h("a", { class: "button", href: `#roadmap/${task.id}` }, "Read the task"), startButton(task, context, "primary"))];
   }
   if (need.kind === "issue") return [...intro, issueForm(context, task)];
-  const query = new URLSearchParams({ project: context.project.id });
-  return [...intro, link(`/prototype/plan.html?${query}#spec-title`, "Review the draft")];
+  return [...intro, link("#specs", "Review the draft")];
 }
 
 export function needsView(context) {

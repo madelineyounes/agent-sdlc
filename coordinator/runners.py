@@ -18,6 +18,7 @@ from threading import Event, Thread
 from typing import Protocol
 from uuid import UUID, uuid4
 
+from coordinator.routing import provider_url
 from coordinator.slots import run_in_slot
 from coordinator.store import Question, Store
 from coordinator.worktrees import allocate_worktree
@@ -117,6 +118,13 @@ class RunRequest:
     worktree: Path
     brief: str
     limits: Limits = Limits()
+    # The model a route chose, and whether it runs on this computer. Empty means the
+    # runner's own default.
+    model: str = ""
+    local: bool = False
+    # For a local model: "ollama" or "unsloth", and the server's http address.
+    provider: str = ""
+    address: str = ""
 
     def directory(self) -> Path:
         directory = self.worktree.resolve(strict=True)
@@ -343,7 +351,11 @@ class CliSession:
 
 
 def _launch(
-    args: list[str], request: RunRequest, names: tuple[str, ...]
+    args: list[str],
+    request: RunRequest,
+    names: tuple[str, ...],
+    *,
+    overrides: dict[str, str] | None = None,
 ) -> subprocess.Popen[str]:
     directory = request.directory()
     with TemporaryFile() as prompt:
@@ -352,7 +364,7 @@ def _launch(
         return subprocess.Popen(  # nosec B603: No shell; brief goes through stdin.
             args,
             cwd=directory,
-            env=runner_environment(*names),
+            env={**runner_environment(*names), **(overrides or {})},
             stdin=prompt,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -400,6 +412,12 @@ def _usage(data: dict) -> Usage:
 
 
 class CodexSession(CliSession):
+    def __init__(
+        self, request: RunRequest, process: subprocess.Popen[str], can_stop: bool
+    ):
+        super().__init__(request, process)
+        self.can_stop = can_stop
+
     def _translate(self, data: dict) -> Iterator[RunnerEvent]:
         kind = data.get("type")
         if kind == "thread.started":
@@ -413,7 +431,29 @@ class CodexSession(CliSession):
             self.failed = True
 
     def stop(self) -> None:
-        raise ValueError("Stopping a live Codex session has not been verified.")
+        if not self.can_stop:
+            raise ValueError("Stopping a live Codex session has not been verified.")
+        self.close()
+
+
+def codex_unsloth(address: str) -> list[str]:
+    """Point Codex at an Unsloth server as a custom OpenAI-compatible provider.
+
+    Routing checked the address is plain http on this computer, so it is safe
+    inside the TOML string. Codex reads the key from UNSLOTH_API_KEY.
+    """
+    # Codex speaks only the Responses API; Unsloth serves it at /v1/responses.
+    # shortcut: not yet run against a live Unsloth server with Codex.
+    provider = (
+        f'{{name="Unsloth", base_url="{address}/v1",'
+        ' env_key="UNSLOTH_API_KEY", wire_api="responses"}'
+    )
+    return [
+        "-c",
+        'model_provider="unsloth"',
+        "-c",
+        f"model_providers.unsloth={provider}",
+    ]
 
 
 class CodexRunner:
@@ -435,18 +475,16 @@ class CodexRunner:
             return RunnerInfo(
                 "Codex", "", False, detail="Could not query the Codex CLI."
             )
-        return RunnerInfo(
-            "Codex",
-            version,
-            True,
-            detail="CLI detected. A live run requires configured Codex authentication.",
-        )
+        verified = sys.platform == "win32" and version == "codex-cli 0.174.0"
+        detail = "CLI detected. A live run requires configured Codex authentication."
+        if not verified:
+            detail += " Resume and stop are verified only for 0.174.0 on Windows."
+        return RunnerInfo("Codex", version, True, verified, verified, detail)
 
     def start(self, request: RunRequest, resume: str | None = None) -> CodexSession:
-        if resume is not None:
-            raise ValueError("Resuming a live Codex session has not been verified.")
         if not self.command:
             raise ValueError("Install the native Codex CLI or supply its executable.")
+        info = self.describe()
         args = [
             *self.command,
             "-a",
@@ -455,9 +493,31 @@ class CodexRunner:
             "--json",
             "--sandbox",
             "workspace-write",
-            "-",
         ]
-        return CodexSession(request, _launch(args, request, self.environment))
+        overrides = {}
+        if request.local and request.provider == "unsloth":
+            args += codex_unsloth(request.address)
+            # The key reaches only this process, under the name the provider names.
+            key = os.environ.get("AGENT_SDLC_UNSLOTH_API_KEY", "")
+            if key:
+                overrides["UNSLOTH_API_KEY"] = key
+        elif request.local:
+            args += ["--oss", "--local-provider", "ollama"]
+            # The same loopback address routing asked, so Codex finds the model.
+            address = request.address or provider_url("ollama")
+            overrides["CODEX_OSS_BASE_URL"] = f"{address}/v1"
+        if request.model:
+            args += ["--model", request.model]
+        if resume is not None:
+            if not info.resume:
+                raise ValueError("Resuming a live Codex session has not been verified.")
+            args += ["resume", "-c", 'approval_policy="never"', str(UUID(resume))]
+        args.append("-")
+        return CodexSession(
+            request,
+            _launch(args, request, self.environment, overrides=overrides),
+            info.stop,
+        )
 
 
 class ClaudeCodeSession(CliSession):
@@ -542,6 +602,10 @@ class ClaudeCodeRunner:
         ]
         if request.limits.dollars:
             args += ["--max-budget-usd", f"{request.limits.dollars:g}"]
+        if request.local:
+            raise ValueError("Claude Code with a local model has not been verified.")
+        if request.model:
+            args += ["--model", request.model]
         if resume is not None:
             if not info.resume:
                 raise ValueError(
@@ -576,8 +640,14 @@ class ClineSession(CliSession):
         elif kind == "run_result":
             reason = data.get("finishReason")
             self.completed = reason == "completed"
+<<<<<<< HEAD
             self.stopped = self.stopped or reason == "aborted"
             self.failed = not (self.completed or self.stopped)
+=======
+            # Cline also says "aborted" when it gives up after repeated errors.
+            # Only our own stop counts as stopped, and close() records that.
+            self.failed = not self.completed
+>>>>>>> 200ffd287972cbcc493b52437a9a327316b8c6b4
             usage = data.get("usage")
             if isinstance(usage, dict):
                 self.usage = _usage(
@@ -634,7 +704,11 @@ class ClineRunner:
             )
         verified = sys.platform == "win32" and version == "3.0.77"
         detail = "CLI detected. A live run requires configured Cline authentication and workspace trust."
+<<<<<<< HEAD
         detail += " Headless resume is unavailable."
+=======
+        detail += " It runs every tool without asking. Headless resume is unavailable."
+>>>>>>> 200ffd287972cbcc493b52437a9a327316b8c6b4
         if not verified:
             detail += " Stop is verified only for 3.0.77 on Windows."
         return RunnerInfo("Cline", version, True, stop=verified, detail=detail)

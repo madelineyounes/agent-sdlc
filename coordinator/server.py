@@ -1,11 +1,14 @@
 import argparse
 import json
+import os
 import sqlite3
 from dataclasses import asdict
+from datetime import date
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import TCPServer
+from threading import Thread
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 from uuid import UUID
 
@@ -27,9 +30,29 @@ from coordinator.github_links import (
     sync_github_link,
 )
 from coordinator.needs import needs_you
+from coordinator.repositories import (
+    check_workflow,
+    clone,
+    create,
+    owners,
+    preview,
+    proposals,
+    propose_pull,
+)
 from coordinator.reviews import Reviews
+from coordinator.routing import (
+    PROVIDERS,
+    ROLE_NAMES,
+    ROLE_NEEDS,
+    ROLES,
+    RUNNER_HOSTS,
+    UNSLOTH_KEY,
+    installed_models,
+    provider_url,
+    validate,
+)
 from coordinator.runners import Runner, local_runners
-from coordinator.sketch_layout import ai_sketch_order
+from coordinator.sketch_layout import ai_sketch_groups, ai_sketch_wording
 from coordinator.slots import process_alive
 from coordinator.store import (
     LIBRARY_KINDS,
@@ -38,6 +61,7 @@ from coordinator.store import (
     CheckResult,
     LibraryItem,
     Project,
+    RepositorySetup,
     RunLimits,
     Source,
     SpecState,
@@ -45,11 +69,11 @@ from coordinator.store import (
     Store,
     spec_criteria,
 )
-from coordinator.ui_spec import STARTERS, described_themes
+from coordinator.ui_spec import STARTERS, clean_theme, described_themes
 
 ROOT = Path(__file__).resolve().parents[1]
 # The only folders a browser can read. Each URL matches its path in the repository.
-PAGES = (ROOT / "web", ROOT / "prototype")
+PAGES = (ROOT / "web",)
 SPEC_ROUTE = "/api/spec"
 BOARD_ROUTE = "/api/tasks"
 ENHANCE_ROUTE = "/api/task-enhancements"
@@ -65,6 +89,8 @@ OVERVIEW_ROUTE = "/api/overview"
 PLAN_ROUTE = "/api/plan"
 UI_ROUTE = "/api/ui"
 BUILD_ROUTE = "/api/build"
+REPOSITORY_ROUTE = "/api/repository"
+ROUTES_ROUTE = "/api/routes"
 
 
 def _project_id(value: str) -> str:
@@ -123,6 +149,13 @@ def _library_item(value: dict) -> LibraryItem:
     detail = _text(value["detail"], limit=2_000, required=not url)
     if kind == "check" and (not detail or len(detail) > 500 or "\n" in detail):
         raise ValueError("Enter the check's command on one line.")
+    if kind == "component" and not detail:
+        raise ValueError("Enter the component's layout lines.")
+    if kind == "theme":
+        theme = clean_theme(json.loads(detail))
+        if theme is None or url:
+            raise ValueError("Save a chosen theme from UI specs.")
+        return LibraryItem(kind, theme["name"], "", json.dumps(theme, sort_keys=True))
     return LibraryItem(kind, _text(value["title"], limit=120), url, detail)
 
 
@@ -143,36 +176,84 @@ def _brainstorm(value: dict) -> dict:
     return {"notes": notes, "sources": [asdict(_source(source)) for source in sources]}
 
 
-def _sketch(value: dict) -> dict:
-    def items(nodes: list) -> list[dict]:
-        if not isinstance(nodes, list) or len(nodes) > 60:
-            raise ValueError("The canvas can hold up to 60 items.")
-        saved = []
-        for node in nodes:
-            x, y, text = node["x"], node["y"], node["text"]
-            if node["kind"] not in ("note", "box", "ellipse"):
-                raise ValueError("Use a note, box, or ellipse.")
-            if type(x) is not int or type(y) is not int:
-                raise TypeError("Place sketch items at whole numbers.")
-            if not (0 <= x <= 440 and 0 <= y <= 12_000):
-                raise ValueError("Keep sketch items on the canvas.")
-            if not isinstance(text, str) or len(text) > 400:
-                raise ValueError("Use up to 400 characters for each item.")
-            key = _project_id(node["id"])
-            item = {"id": key, "kind": node["kind"], "text": text, "x": x, "y": y}
-            saved.append(item)
-        if len({item["id"] for item in saved}) != len(saved):
-            raise ValueError("Sketch items must have different IDs.")
-        return saved
+SKETCH_KINDS = ("note", "box", "ellipse", "text", "library", "drawing")
+SKETCH_COLORS = ("paper", "yellow", "pink", "teal", "blue")
+SKETCH_STROKES = ("ink", "coral", "green", "blue", "purple")
 
-    nodes, undo = items(value["nodes"]), value.get("undo")
+
+def _whole(value: object, most: int) -> int:
+    if type(value) is not int:
+        raise TypeError("Place sketch items at whole numbers.")
+    if not 0 <= value <= most:
+        raise ValueError("Keep sketch items on the canvas.")
+    return value
+
+
+def _sketch_node(node: dict) -> dict:
+    kind, text, points = node["kind"], node["text"], node.get("points", [])
+    if kind not in SKETCH_KINDS:
+        raise ValueError("Use a note, box, ellipse, text, Library item, or drawing.")
+    if not isinstance(text, str) or len(text) > 400:
+        raise ValueError("Use up to 400 characters for each item.")
+    if not isinstance(points, list) or len(points) > 300:
+        raise ValueError("Use up to 300 points for each drawing.")
+    saved = {
+        "id": _project_id(node["id"]),
+        "kind": kind,
+        "text": text,
+        "x": _whole(node["x"], 1_400),
+        "y": _whole(node["y"], 12_000),
+        "color": node.get("color", "yellow" if kind == "note" else "paper"),
+        "stroke": node.get("stroke", "ink"),
+        "fill": node.get("fill", "solid"),
+        "library": node.get("library", ""),
+        "points": [[_whole(x, 3_000), _whole(y, 12_000)] for x, y in points],
+    }
+    if saved["color"] not in SKETCH_COLORS or saved["stroke"] not in SKETCH_STROKES:
+        raise ValueError("Use one of the board's colors.")
+    if saved["fill"] not in ("solid", "hatched"):
+        raise ValueError("Use a solid or hatched fill.")
+    if saved["library"]:
+        _project_id(saved["library"])
+    return saved
+
+
+def _sketch_board(value: dict) -> dict:
+    nodes, edges, groups = value["nodes"], value["edges"], value.get("groups", [])
+    if not isinstance(nodes, list) or len(nodes) > 60:
+        raise ValueError("The canvas can hold up to 60 items.")
+    nodes = [_sketch_node(node) for node in nodes]
     ids = {node["id"] for node in nodes}
-    if not isinstance(value["edges"], list) or len(value["edges"]) > 60 * 60:
+    if len(ids) != len(nodes):
+        raise ValueError("Sketch items must have different IDs.")
+    if not isinstance(edges, list) or len(edges) > 60 * 60:
         raise ValueError("The sketch has too many connectors.")
-    edges = [{"from": edge["from"], "to": edge["to"]} for edge in value["edges"]]
+    edges = [{"from": edge["from"], "to": edge["to"]} for edge in edges]
     if any(edge["from"] not in ids or edge["to"] not in ids for edge in edges):
         raise ValueError("Connect items that are on the canvas.")
-    return {"nodes": nodes, "edges": edges, "undo": items(undo) if undo else None}
+    if not isinstance(groups, list):
+        raise TypeError("Send a list of groups.")
+    groups = [
+        {"name": _text(group["name"], limit=60), "nodes": list(group["nodes"])}
+        for group in groups
+    ]
+    grouped = [key for group in groups for key in group["nodes"]]
+    if len(set(grouped)) != len(grouped) or not ids.issuperset(grouped):
+        raise ValueError("Put each item on the canvas in at most one group.")
+    return {"nodes": nodes, "edges": edges, "groups": groups}
+
+
+def _sketch(value: dict) -> dict:
+    board, undo = _sketch_board(value), value.get("undo")
+    if isinstance(undo, list):
+        # Older versions kept only the items from before a layout.
+        undo = {"nodes": undo, "edges": value["edges"], "label": "Tidy the layout"}
+    if undo:
+        label, at = undo["label"], undo.get("at", "")
+        if not isinstance(at, str) or len(at) > 40:
+            raise ValueError("Send when the last change was made.")
+        undo = {**_sketch_board(undo), "label": _text(label, limit=60), "at": at}
+    return {**board, "undo": undo or None}
 
 
 DOCUMENTS = {"brainstorm": _brainstorm, "sketch": _sketch}
@@ -180,17 +261,40 @@ DOCUMENTS = {"brainstorm": _brainstorm, "sketch": _sketch}
 
 def _checks(values) -> tuple[Check, ...]:
     if not isinstance(values, list) or len(values) > 20:
-        raise ValueError("Send up to 20 required checks.")
-    checks = tuple(
-        Check(
-            _text(value["name"], limit=120),
-            _text(value["command"], limit=500, required=False),
+        raise ValueError("Send up to 20 checks.")
+    checks = []
+    for value in values:
+        if not isinstance(value, dict):
+            raise TypeError("Send checks as objects.")
+        kind = value.get("kind", "")
+        criteria = value.get("criteria", [])
+        required = value.get("required", True)
+        if kind not in (
+            "",
+            "command",
+            "unit",
+            "journey",
+            "build",
+            "repository",
+            "review",
+        ):
+            raise ValueError("Choose a listed check kind.")
+        if not isinstance(criteria, list) or not isinstance(required, bool):
+            raise TypeError(
+                "Send linked criteria and the required state for each check."
+            )
+        checks.append(
+            Check(
+                _text(value["name"], limit=120),
+                _text(value["command"], limit=500, required=False),
+                kind=kind,
+                criteria=tuple(dict.fromkeys(_text(key, limit=40) for key in criteria)),
+                required=required,
+            )
         )
-        for value in values
-    )
     if len({check.name.lower() for check in checks}) != len(checks):
-        raise ValueError("Give each required check a different name.")
-    return checks
+        raise ValueError("Give each check a different name.")
+    return tuple(checks)
 
 
 def _run_limits(body: dict) -> RunLimits:
@@ -241,9 +345,13 @@ def create_server(
     port: int = 8080,
     runners: dict[str, Runner] | None = None,
     checkouts: Path | None = None,
+    local_models=installed_models,
 ) -> CoordinatorServer:
     store = Store(path)
-    attempts = Attempts(store, local_runners() if runners is None else runners)
+    attempts = Attempts(
+        store, local_runners() if runners is None else runners, local_models
+    )
+    attempts.watch()
     reviews = Reviews(store)
     build = Build()
 
@@ -273,7 +381,10 @@ def create_server(
             """Send / to Welcome, and an older project address to its workspace."""
             page = "project.html" if "project" in parse_qs(query) else "index.html"
             # Rebuild the query so only encoded text reaches the header.
-            query = urlencode(parse_qsl(query))
+            values = parse_qsl(query)
+            if page == "index.html":
+                values.append(("startup", "1"))
+            query = urlencode(values)
             self.send_response(HTTPStatus.FOUND)
             self.send_header(
                 "Location", f"/web/{page}" + (f"?{query}" if query else "")
@@ -306,6 +417,12 @@ def create_server(
             if route.path == "/":
                 self._redirect_home(route.query)
                 return
+            if route.path == ROUTES_ROUTE:
+                try:
+                    self._json(HTTPStatus.OK, self._routes())
+                except sqlite3.Error:
+                    self._unavailable()
+                return
             if route.path == RUNNERS_ROUTE:
                 descriptions = [
                     {"id": key, **asdict(runner.describe())}
@@ -323,6 +440,7 @@ def create_server(
                 PLAN_ROUTE,
                 UI_ROUTE,
                 BUILD_ROUTE,
+                REPOSITORY_ROUTE,
             }:
                 super().do_GET()
                 return
@@ -351,13 +469,31 @@ def create_server(
                 elif route.path == UI_ROUTE:
                     description = query.get("description", [""])[0][:500]
                     self._json(HTTPStatus.OK, self._themes(project, description))
+                elif route.path == REPOSITORY_ROUTE:
+                    stack = tuple(query.get("stack", [""])[0].split(","))
+                    self._json(HTTPStatus.OK, self._repository(project, stack))
                 elif route.path == BUILD_ROUTE:
                     revision = _revision(int(query["revision"][0]))
                     self._json(HTTPStatus.OK, self._build(project, revision))
                 elif route.path == REVIEWS_ROUTE:
                     revision = _revision(int(query["revision"][0]))
                     task, commit = _project_id(query["task"][0]), query["commit"][0]
-                    result = reviews.diff(project, revision, task, commit)
+                    if query.get("impact") == ["1"]:
+                        reviews.candidate(project, revision, task, commit)
+                        tasks = store.board_tasks(project, revision)
+                        result = build.describe(
+                            store.checkout(project), project, tasks, commit=commit
+                        )
+                        result["attempts"] = [
+                            {
+                                "attempt": row["attempt"],
+                                "task": row["task"],
+                                "files": row["files"],
+                            }
+                            for row in result.get("attempts", [])
+                        ]
+                    else:
+                        result = reviews.diff(project, revision, task, commit)
                     self._json(HTTPStatus.OK, result)
                 else:
                     revision = _revision(int(query["revision"][0]))
@@ -381,11 +517,15 @@ def create_server(
             routes |= {PUBLICATION_ROUTE, SKETCH_LAYOUT_ROUTE, ATTEMPTS_ROUTE}
             routes |= {PROJECTS_ROUTE, LIBRARY_ROUTE, REVIEWS_ROUTE, PLAN_ROUTE}
             routes |= {UI_ROUTE}
+<<<<<<< HEAD
             routes |= {BUILD_ROUTE}
             # Arachne discussion routes
             ATTEMPTS_COMMENTS_ROUTE = "/api/attempts/{attempt}/comments"
             ATTEMPTS_ARACHNE_ROUTE = "/api/attempts/{attempt}/arachne"
             routes |= {ATTEMPTS_COMMENTS_ROUTE, ATTEMPTS_ARACHNE_ROUTE}
+=======
+            routes |= {BUILD_ROUTE, REPOSITORY_ROUTE, ROUTES_ROUTE}
+>>>>>>> 200ffd287972cbcc493b52437a9a327316b8c6b4
             if self.path not in routes:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
@@ -403,8 +543,12 @@ def create_server(
                     result = self._write_ui(body)
                 elif self.path == BUILD_ROUTE:
                     result = self._write_build(body)
+                elif self.path == REPOSITORY_ROUTE:
+                    result = self._write_repository(body)
+                elif self.path == ROUTES_ROUTE:
+                    result = self._write_routes(body)
                 elif self.path == SKETCH_LAYOUT_ROUTE:
-                    result = {"order": self._sketch_layout(body)}
+                    result = self._sketch_layout(body)
                 elif self.path == ENHANCE_ROUTE:
                     preview = store.preview_task_enhancement(
                         _project_id(body["project"]),
@@ -437,11 +581,93 @@ def create_server(
                 self._unavailable()
 
         @staticmethod
+        def _servers(config: dict) -> list[dict]:
+            """Ask each local server in use, and each provider's default, what it has.
+
+            The Unsloth key is never sent back, only whether it is set.
+            """
+            wanted = {(provider, "") for provider in PROVIDERS}
+            for model in config.get("models", []):
+                if model.get("provider"):
+                    wanted.add((model["provider"], model.get("url", "")))
+            servers, seen = [], set()
+            for provider, url in sorted(wanted):
+                try:
+                    address = provider_url(provider, url)
+                except ValueError as error:
+                    address, error_text = "", str(error)
+                else:
+                    error_text = ""
+                if address and (provider, address) in seen:
+                    continue
+                seen.add((provider, address))
+                models = local_models(provider, address) if address else None
+                server = {
+                    "provider": provider,
+                    "name": PROVIDERS[provider][2],
+                    "url": address,
+                    "default": not url,
+                    "running": models is not None,
+                    "models": sorted(models or ()),
+                    "error": error_text,
+                }
+                if provider == "unsloth":
+                    server["key"] = bool(os.environ.get(UNSLOTH_KEY))
+                servers.append(server)
+            return servers
+
+        @staticmethod
+        def _routes() -> dict:
+            """Describe the routing settings, roles, and the local model servers."""
+            revision, config = store.routing()
+            return {
+                "revision": revision,
+                "config": config,
+                "roles": [
+                    {
+                        "id": role,
+                        "name": ROLE_NAMES[role],
+                        "tools": ROLE_NEEDS[role][0],
+                        "context": ROLE_NEEDS[role][1],
+                    }
+                    for role in ROLES
+                ],
+                "hosts": {
+                    key: list(RUNNER_HOSTS.get(key, ("local", "hosted")))
+                    for key in attempts.runners
+                },
+                "servers": Handler._servers(config),
+            }
+
+        def _write_routes(self, body: dict) -> dict:
+            """Save routes as a new revision, then try tasks waiting for one."""
+            content = validate(body["config"], attempts.runners)
+            expected = body["revision"]
+            if not isinstance(expected, int) or isinstance(expected, bool):
+                raise TypeError("Send the routes revision you edited.")
+            store.save_routing(expected, content)
+            Thread(target=attempts.retry_waiting, daemon=True).start()
+            return self._routes()
+
+        @staticmethod
         def _board(project: str, tasks: tuple[BoardTask, ...]) -> dict:
             spec = store.get_spec(project)
             approved, found = spec.approved, reviews.describe(project, tasks)
+            _, config = store.routing()
+            policy = config.get("projects", {}).get(project, {})
+            routed = policy.get("routes", {}).get("implementation") or config.get(
+                "routes", {}
+            ).get("implementation")
             return {
+                "routing": {
+                    "routes": bool(routed),
+                    "local_only": bool(policy.get("local_only")),
+                },
                 "reviews": found,
+                "github_synced_at": max(
+                    store.github_synced_at(project),
+                    (store.github_plan(project) or {}).get("read_at", ""),
+                ),
                 "needs": needs_you(spec, tasks, found),
                 "checkout": store.checkout(project),
                 "limits": asdict(store.run_limits(project)),
@@ -499,6 +725,7 @@ def create_server(
                 number = spec.approved.number if spec.approved else None
                 tasks = store.board_tasks(project.id, number) if number else ()
                 found = reviews.describe(project.id, tasks)
+                attempts = [attempt for task in tasks for attempt in task.attempts]
                 projects.append(
                     {
                         **asdict(project),
@@ -508,9 +735,26 @@ def create_server(
                         "done": sum(task.done for task in tasks),
                         "running": sum(task.state == "In progress" for task in tasks),
                         "needs": needs_you(spec, tasks, found),
+                        "checkout": store.checkout(project.id),
+                        "last_activity": max(
+                            (
+                                at
+                                for attempt in attempts
+                                for at in (
+                                    attempt.created_at,
+                                    attempt.finished_at,
+                                    *(event[2] for event in attempt.events),
+                                )
+                            ),
+                            default="",
+                        ),
                     }
                 )
-            return {"projects": projects}
+            _, proposals = store.library()
+            return {
+                "projects": projects,
+                "proposals": [asdict(item) for item in proposals],
+            }
 
         def _write_plan(self, body: dict) -> dict:
             """Attach a repository, read its plan again, or build on what it says."""
@@ -562,6 +806,8 @@ def create_server(
                 name, note = _text(body["check"], limit=120), body["note"]
                 note = _text(note, limit=4_000)
                 reviews.record(*candidate, CheckResult(name, "", body["result"], note))
+            elif action == "pomona":
+                reviews.import_pomona(*candidate, body["report"])
             elif action == "approve":
                 reviews.approve(*candidate, _text(body["launch"], limit=500))
             elif action == "open":
@@ -578,7 +824,7 @@ def create_server(
                 )
             else:
                 raise ValueError(
-                    "Choose check, review, approve, open, stop, or changes."
+                    "Choose check, review, pomona, approve, open, stop, or changes."
                 )
             return store.board_tasks(project, revision)
 
@@ -593,7 +839,7 @@ def create_server(
             return body
 
         @staticmethod
-        def _sketch_layout(body: dict) -> list[str]:
+        def _sketch_layout(body: dict) -> dict:
             nodes = body["nodes"]
             if not isinstance(nodes, list) or not 2 <= len(nodes) <= 60:
                 raise ValueError("Send between two and 60 sketch items.")
@@ -603,7 +849,11 @@ def create_server(
             ]
             if len({card["id"] for card in cards}) != len(cards):
                 raise ValueError("Sketch items must have different IDs.")
-            return ai_sketch_order(cards)
+            if body["action"] == "group":
+                return {"groups": ai_sketch_groups(cards)}
+            if body["action"] == "wording":
+                return {"texts": ai_sketch_wording(cards)}
+            raise ValueError("Choose group or wording.")
 
         def _attempt(self, body: dict) -> tuple[BoardTask, ...]:
             project = _project_id(body["project"])
@@ -633,12 +883,39 @@ def create_server(
                 key = _project_id(body["attempt"])
                 commit = _text(body["commit"], limit=64)
                 attempts.publish(project, revision, key, commit)
+            elif body["action"] == "pause":
+                attempts.pause(project, revision, _project_id(body["attempt"]))
+            elif body["action"] == "stop":
+                attempts.stop(project, revision, _project_id(body["attempt"]))
+            elif body["action"] == "resume":
+                key, runner = _project_id(body["attempt"]), body.get("runner", "")
+                attempts.resume(
+                    project, revision, key, _text(runner, limit=40, required=False)
+                )
+            elif body["action"] == "guide":
+                key = _project_id(body["attempt"])
+                attempts.guide(
+                    project, revision, key, _text(body["guidance"], limit=4_000)
+                )
+            elif body["action"] == "comment":
+                key = _project_id(body["attempt"])
+                anchor = _text(body["anchor"], limit=2_000)
+                store.add_comment(
+                    project, key, anchor, _text(body["text"], limit=4_000)
+                )
+            elif body["action"] == "resolve":
+                comment = _project_id(body["comment"])
+                store.resolve_comment(project, comment, body["resolved"] is True)
+            elif body["action"] == "move":
+                self._move(project, revision, body)
             else:
                 raise ValueError(
-                    "Choose checkout, limits, start, answer, collect, or publish."
+                    "Choose checkout, limits, start, answer, collect, publish, pause, stop,"
+                    " resume, guide, comment, resolve, or move."
                 )
             return store.board_tasks(project, revision)
 
+<<<<<<< HEAD
         def _arachne(self, body: dict):
             """Handle Arachne discussion actions."""
             action = body.get("action")
@@ -696,6 +973,77 @@ def create_server(
                 
             else:
                 raise ValueError("Choose ask, reply, resolve, comments, or undo.")
+=======
+        @staticmethod
+        def _move(project: str, revision: int, body: dict) -> None:
+            """Do what moving a card to a column means, or say why it can't move."""
+            key, to = _project_id(body["id"]), body["to"]
+            task = next(
+                (t for t in store.board_tasks(project, revision) if t.id == key), None
+            )
+            if task is None:
+                raise ValueError("Choose a task from this board.")
+            if to not in ("Ready", "In progress", "Waiting", "In review", "Done"):
+                raise ValueError("Choose a column on the board.")
+            latest = task.attempts[0] if task.attempts else None
+            if to == task.state:
+                return
+            if task.done:
+                raise ValueError(f"{task.title} is done, so it stays in Done.")
+            if to == "In progress":
+                runner = _text(body.get("runner", ""), limit=40, required=False)
+                if latest and latest.status == "paused":
+                    attempts.resume(project, revision, latest.id, runner)
+                elif task.state == "Ready":
+                    attempts.start(project, revision, key, runner)
+                elif task.blockers:
+                    raise ValueError(
+                        f"{task.title} can't start until the work it waits for is"
+                        " approved."
+                    )
+                elif task.state == "In review":
+                    raise ValueError(
+                        f"{task.title} has work waiting for review. Request changes in"
+                        " Ready to merge to send it back."
+                    )
+                else:
+                    raise ValueError(f"{task.title} needs your decision first.")
+            elif to == "Waiting":
+                if task.state != "In progress" or not latest:
+                    raise ValueError(
+                        "Only running work can be moved to Waiting, to pause it."
+                    )
+                attempts.pause(project, revision, latest.id)
+            elif to == "Done":
+                result = latest.result if latest else None
+                if (
+                    task.state != "In review"
+                    or not result
+                    or result.outcome != "candidate"
+                ):
+                    raise ValueError(
+                        f"{task.title} has no commit to approve. Done needs an approved"
+                        " commit."
+                    )
+                # Say what blocks approval, such as a check that has not passed.
+                store.require_passing(project, key, result.commit)
+                launch = _text(body.get("launch", ""), limit=500, required=False)
+                launch = launch or next(
+                    reversed(store.launch_commands(project).values()), ""
+                )
+                if not launch:
+                    raise ValueError(
+                        "Approve it in Ready to merge, with the command that opens the"
+                        " prototype."
+                    )
+                reviews.approve(project, revision, key, result.commit, launch)
+            elif to == "Ready":
+                raise ValueError(
+                    "Tasks become Ready on their own once nothing blocks them."
+                )
+            else:
+                raise ValueError("Work reaches In review when an agent finishes it.")
+>>>>>>> 200ffd287972cbcc493b52437a9a327316b8c6b4
 
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:
             action = body.get("action")
@@ -716,9 +1064,26 @@ def create_server(
             create = body["create"]
             if not isinstance(create, bool):
                 raise TypeError("Send the create state as a boolean.")
+            project = _project_id(body["project"])
+            revision = _revision(body["revision"])
+            if not create and "milestone" not in body:
+                existing = next(
+                    (
+                        task
+                        for task in store.board_tasks(project, revision)
+                        if task.id == body["id"]
+                    ),
+                    None,
+                )
+                if existing:
+                    body = {
+                        **body,
+                        "milestone": existing.milestone,
+                        "milestone_due": existing.milestone_due,
+                    }
             return store.save_board_task(
-                _project_id(body["project"]),
-                _revision(body["revision"]),
+                project,
+                revision,
                 self._board_task(body),
                 create=create,
             )
@@ -736,7 +1101,9 @@ def create_server(
                 if url:
                     links.append(github_link(url, kind))
             snapshots = tuple(sync_github_link(link) for link in links)
-            return store.save_github_links(project_id, revision, task_id, snapshots)
+            return store.save_github_links(
+                project_id, revision, task_id, snapshots, synced=True
+            )
 
         def _publication(self, body: dict) -> tuple[BoardTask, ...]:
             project = _project_id(body["project"])
@@ -795,6 +1162,10 @@ def create_server(
             for value in tags:
                 tag = _text(value, limit=40)
                 known_tags.setdefault(tag.lower(), tag)
+            milestone = _text(body.get("milestone", ""), limit=120, required=False)
+            due = _text(body.get("milestone_due", ""), limit=10, required=False)
+            if due and (not milestone or date.fromisoformat(due).isoformat() != due):
+                raise ValueError("Choose a milestone and a target date.")
             return BoardTask(
                 _project_id(body["id"]),
                 _text(body["title"], limit=120),
@@ -806,6 +1177,8 @@ def create_server(
                     dict.fromkeys(_text(item, limit=20) for item in criteria)
                 ),
                 checks=_checks(body["checks"]),
+                milestone=milestone,
+                milestone_due=due,
             )
 
         @staticmethod
@@ -853,10 +1226,110 @@ def create_server(
             return {"version": saved, "content": content}
 
         @staticmethod
+        def _repository(project_id: str, stack: tuple[str, ...] = ()) -> dict:
+            """Describe the repository plan and the workflows Arachne can propose."""
+            project, _ = store.open_project(project_id)
+            spec = store.get_spec(project_id).approved
+            tasks = store.board_tasks(project_id, spec.number) if spec else ()
+            setup = store.repository_setup(project_id)
+            chosen = tuple(name for name in stack if name in ("python", "node"))
+            existing = ""
+            if project.repository:
+                try:
+                    existing = repository_name(project.repository)
+                except ValueError:
+                    existing = ""
+            return {
+                "repository": project.repository,
+                "existing": existing,
+                "checkout": store.checkout(project_id),
+                "setup": asdict(setup) if setup else None,
+                "preview": preview(setup, project.name) if setup else None,
+                "proposals": proposals(spec, tasks, store.library()[0], chosen),
+            }
+
+        def _write_repository(self, body: dict) -> dict:
+            project_id = _project_id(body["project"])
+            action = body["action"]
+            if action == "owners":
+                return {"owners": owners()}
+            if action == "save":
+                project, _ = store.open_project(project_id)
+                if project.repository:
+                    owner, _, name = repository_name(project.repository).partition("/")
+                    kind = "existing"
+                else:
+                    owner, _, name = github_repository(
+                        f"{_text(body['owner'], limit=39)}/{_text(body['name'], limit=100)}"
+                    ).partition("/")
+                    kind = "new"
+                if not isinstance(body.get("private", True), bool):
+                    raise TypeError("Send private as true or false.")
+                setup = RepositorySetup(
+                    "",
+                    kind,
+                    owner,
+                    name,
+                    body.get("private", True),
+                    _text(body["source"], limit=200),
+                    # A file ends with a newline, which _text trims.
+                    check_workflow(_text(body["workflow"], limit=20_000) + "\n"),
+                    "draft",
+                )
+                expected = body.get("id")
+                store.save_repository_setup(
+                    project_id, setup, _project_id(expected) if expected else None
+                )
+            elif action == "approve":
+                store.approve_repository_setup(project_id, _project_id(body["id"]))
+            elif action == "run":
+                self._run_repository(project_id, _project_id(body["id"]))
+            elif action == "clone":
+                project, _ = store.open_project(project_id)
+                if not project.repository:
+                    raise ValueError("Create or add the repository first.")
+                source = f"https://github.com/{repository_name(project.repository)}.git"
+                root = checkouts or Path.home()
+                folder = clone(source, root, _text(body["folder"], limit=100))
+                store.save_checkout(project_id, allowed_checkout(str(folder), root))
+            else:
+                raise ValueError("Choose owners, save, approve, run, or clone.")
+            return self._repository(project_id)
+
+        @staticmethod
+        def _run_repository(project_id: str, key: str) -> None:
+            setup, claimed = store.claim_repository_setup(project_id, key)
+            if setup.state == "done":
+                return
+            project, _ = store.open_project(project_id)
+            try:
+                if setup.kind == "new":
+                    result = create(setup, project.name, claimed)
+                else:
+                    result = propose_pull(setup)
+            except PublishRejected as error:
+                store.finish_repository_setup(
+                    project_id, key, "approved", note=str(error)
+                )
+                raise
+            except ValueError as error:
+                # Leave it pending, so the next try looks for what was made.
+                store.finish_repository_setup(
+                    project_id, key, "pending", url=setup.url, note=str(error)
+                )
+                raise
+            store.finish_repository_setup(project_id, key, **result)
+
+        @staticmethod
         def _themes(project: str, description: str) -> dict:
             described, note = described_themes(description) if description else ([], "")
             return {
                 "earlier": store.earlier_themes(project),
+                "library": [
+                    json.loads(item.detail)
+                    for item in store.library()[0]
+                    if item.kind == "theme"
+                ],
                 "starters": [
                     {**theme, "source": "Arachne starter themes"} for theme in STARTERS
                 ],

@@ -75,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: [ubuntu-24.04, windows-2025, macos-15-intel]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -127,8 +127,8 @@ jobs:
       - name: Check the pages' JavaScript
         if: ${{ needs.changes.outputs.code == 'true' }}
         run: |
-          for file in web/*.js web/*.mjs prototype/*.mjs; do node --check "$file"; done
-          node --experimental-test-coverage --test-coverage-include=web/format.mjs --test-coverage-include=prototype/projects.mjs --test-coverage-include=web/uispec.mjs --test-coverage-include=web/codemap.mjs --test-coverage-include=web/timeline.mjs \
+          for file in web/*.js web/*.mjs; do node --check "$file"; done
+          node --experimental-test-coverage --test-coverage-include=web/format.mjs --test-coverage-include=web/projects.mjs --test-coverage-include=web/uispec.mjs --test-coverage-include=web/codemap.mjs --test-coverage-include=web/timeline.mjs \
             --test-coverage-lines=80 --test-coverage-branches=70 --test-coverage-functions=80 \
             --test tests/web.test.mjs tests/projects.test.mjs tests/sketch.test.mjs
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -197,13 +197,13 @@ jobs:
           # Only documentation changed, so the Python jobs were not needed.
           if [[ "$CODE_CHANGED" == false && "$PYTHON_RESULT" == skipped ]]; then exit 0; fi
 
-          # A local pass counts only when GitHub never assigned a Mac (runner_id 0), not when the job ran and failed.
+          # A local pass counts only when GitHub never assigned a Mac (runner_id 0 or null and no steps), not when the job ran and failed.
           failed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest" \
-            --jq '.jobs[] | select((.name | startswith("Python (")) and .conclusion != "success") | "\(.name) \(.conclusion) \(.runner_id)"')
+            --jq '.jobs[] | select((.name | startswith("Python (")) and .conclusion != "success") | "\(.name) \(.conclusion) \(.runner_id // 0) \(.steps | length)"')
           local_mac=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/status" \
             --jq '.statuses[] | select(.context == "macos-local") | .state')
           printf 'Not passed: %s\nmacos-local: %s\n' "$failed" "${local_mac:-none}"
-          [[ "$failed" == "Python (macos-15) cancelled 0" && "$local_mac" == success ]]
+          [[ "$failed" == "Python (macos-15-intel) cancelled 0 0" && "$local_mac" == success ]]
 
   codeql:
     name: CodeQL (Python and JavaScript)
@@ -217,10 +217,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           languages: python, javascript-typescript
           build-mode: none
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           wait-for-processing: true

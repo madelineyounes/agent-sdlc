@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from coordinator.build import Build, imports, live_changes
+from coordinator.build import Build, imports, live_changes, services
 from coordinator.reviews import Reviews
 from coordinator.store import Attempt, AttemptResult, BoardTask, Store
 
@@ -13,6 +13,14 @@ PYTHON = Path(sys.executable).as_posix()
 
 
 class ImportTests(unittest.TestCase):
+    def test_service_references_expose_only_literal_hosts(self):
+        self.assertEqual(
+            services(
+                'fetch("https://api.example.com/private?token=hidden")\nhttps://user:password@db.example.org:443/test'
+            ),
+            {"service:api.example.com", "service:db.example.org"},
+        )
+
     def test_python_imports_resolve_to_project_files(self):
         known = {"app/__init__.py", "app/store.py", "app/items.py", "src/tools.py"}
         text = (
@@ -158,12 +166,44 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(files["page.py"]["from"], ["t3"])
         self.assertEqual(found["map"]["unread"], 1)
 
+        candidate = Build().describe(
+            str(self.repository), "p" * 36, tasks, commit=self.starting
+        )
+        self.assertEqual(candidate["base"], self.starting)
+        exact = {file["path"]: file for file in candidate["map"]["files"]}
+        self.assertNotIn("reminders.py", exact)
+        self.assertNotIn("dates.py", exact)
+        self.assertEqual(exact["page.py"]["uses"], ["search.py"])
+        self.assertEqual(candidate["overlaps"], found["overlaps"])
+
     def test_without_a_checkout_it_says_what_to_do(self):
         found = Build().describe("", "p", ())
         self.assertEqual(
             found,
             {"available": False, "why": "Set the project's local checkout first."},
         )
+
+    def test_paused_files_and_service_hosts_appear_on_the_map(self):
+        self.write(
+            self.worktrees["one"],
+            "search.py",
+            'import store\nurl = "https://api.example.com/items"\n',
+        )
+        tasks = (
+            BoardTask(
+                "t",
+                "Search",
+                (),
+                (),
+                False,
+                attempts=(self.attempt("a", "one", "paused"),),
+            ),
+        )
+        found = Build().describe(str(self.repository), "p", tasks)
+        by_path = {file["path"]: file for file in found["map"]["files"]}
+        self.assertEqual(by_path["search.py"]["state"], "paused")
+        self.assertIn("service:api.example.com", by_path["search.py"]["uses"])
+        self.assertEqual(by_path["service:api.example.com"]["state"], "service")
 
 
 class PreviewTests(unittest.TestCase):

@@ -37,7 +37,7 @@ class DesignTests(unittest.TestCase):
             with self.subTest(role=role):
                 self.assertTrue(route)
                 providers = {models[alias]["provider"] for alias in route}
-                self.assertEqual(providers, {"ollama"})
+                self.assertLessEqual(providers, {"ollama", "unsloth"})
 
         for route in defaults.values():
             self.assertTrue(route)

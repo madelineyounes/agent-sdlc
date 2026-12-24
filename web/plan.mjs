@@ -70,16 +70,15 @@ function documents(plan) {
 }
 
 function build(context, plan) {
-  const { spec, board, project } = context;
+  const { spec, board } = context;
   const form = () => document.querySelector("#existing-plan");
   const chosen = () => {
     const values = new FormData(form());
     return { issues: values.getAll("issue").map(Number), documents: values.getAll("document") };
   };
-  const drafts = `/prototype/plan.html?${new URLSearchParams({ project: project.id })}#spec-title`;
   const toDraft = attempt(context, async () => {
     context.spec = await context.request(url, { action: "draft", revision: spec.latest?.number ?? null, ...chosen() });
-    location.assign(drafts);
+    context.go("specs");
   });
   const toBoard = attempt(context, async () => {
     const { issues } = chosen();
@@ -94,7 +93,7 @@ function build(context, plan) {
     h("p", { class: "small muted" }, "In the draft, each unfinished checklist item becomes an acceptance criterion, or the issue title if it has none. Documents become sources. You approve the draft before any work starts.",
       board ? " A roadmap task links to its issue, and waits for the issues it says block it." : " After that you can add the issues to the roadmap."),
     h("div", { class: "row" },
-      h("a", { class: "button", href: `/prototype/plan.html?${new URLSearchParams({ project: project.id })}#brainstorm-title` }, "Add your own notes"),
+      h("a", { class: "button", href: "#brainstorm" }, "Add your own notes"),
       board && h("a", { class: "button", href: "#roadmap/new" }, "Add a new task")));
 }
 
