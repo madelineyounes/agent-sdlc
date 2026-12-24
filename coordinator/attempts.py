@@ -200,6 +200,8 @@ class Attempts:
         info = runner.describe()
         if not info.available:
             raise ValueError(info.detail)
+        if info.requires_route and selection is None:
+            raise ValueError(f"Choose Routes and configure a model for {info.name}.")
         limits = self.store.run_limits(project)
         if limits.dollars and not info.spend_limit:
             raise ValueError(

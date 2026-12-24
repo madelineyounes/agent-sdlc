@@ -203,8 +203,9 @@ try {
     coordinatorRequest(`/api/projects?${query}`), coordinatorRequest("/api/runners"),
     coordinatorRequest("/api/library"), coordinatorRequest(`/api/plan?${query}`),
   ]);
-  const found = runners.filter(({ available }) => available).map(runner => runner.id);
-  const usual = found.find(name => name !== "scripted") ?? found[0] ?? "";
+  const found = runners.filter(({ available, requires_route }) => available && !requires_route).map(runner => runner.id);
+  const needsRoute = runners.some(({ available, requires_route }) => available && requires_route);
+  const usual = found.find(name => name !== "scripted") ?? (needsRoute ? "route" : found[0]) ?? "";
   const runner = [...found, "route"].includes(saved("runner")) ? saved("runner") : usual;
   Object.assign(context, { project, brainstorm, sketch, runners, library: items, proposals, plan, runner });
   await load();
