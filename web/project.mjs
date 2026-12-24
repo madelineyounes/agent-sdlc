@@ -34,7 +34,7 @@ let timer;
 let shown = "";
 
 const context = {
-  local: {}, runners: [], library: [], proposals: [], board: null, plan: null, needs: [], build: null, routes: null, reviewMap: null,
+  local: {}, runners: [], library: [], proposals: [], libraryProjects: [], board: null, plan: null, needs: [], build: null, routes: null, reviewMap: null,
   brainstorm: null, sketch: null,
   request: (url, body) => coordinatorRequest(url, { project: id, revision: context.board?.spec.number, ...body }),
   query: (url, values) => coordinatorRequest(`${url}?${new URLSearchParams({ project: id, revision: context.board.spec.number, ...values })}`),
@@ -141,7 +141,11 @@ async function load() {
     context.board = null;
     context.needs = projects.find(project => project.id === id)?.needs ?? [];
   }
-  const now = JSON.stringify([context.spec, context.board, context.needs, context.build, context.routes, context.reviewMap]);
+  if (route()[0] === "library" && !context.libraryBusy) {
+    const { items, proposals, projects } = await coordinatorRequest("/api/library");
+    if (!context.libraryBusy) Object.assign(context, { library: items, proposals, libraryProjects: projects });
+  }
+  const now = JSON.stringify([context.spec, context.board, context.needs, context.build, context.routes, context.reviewMap, context.library, context.proposals, context.libraryProjects]);
   if (now !== shown || !context.route) {
     shown = now;
     paint();
@@ -179,7 +183,7 @@ addEventListener("hashchange", () => {
   failure.textContent = "";
   const [before, part] = context.route ?? [];
   paint();
-  if ((["build", "settings", "health"].includes(context.route[0]) && before !== context.route[0]) || context.route[0] === "merge") refresh();
+  if ((["build", "settings", "health", "library"].includes(context.route[0]) && before !== context.route[0]) || context.route[0] === "merge") refresh();
   const [name, selected] = context.route;
   if (context.project) save("lastView", location.hash.slice(1) || "overview");
   // Move to what was opened, so a keyboard or screen reader starts there.
@@ -199,14 +203,14 @@ addEventListener("focus", refresh);
 app.replaceChildren(h("main", { class: "sheet" }, loadingState()));
 try {
   const query = new URLSearchParams({ project: id ?? "" });
-  const [{ project, brainstorm, sketch }, { runners }, { items, proposals }, { plan }] = await Promise.all([
+  const [{ project, brainstorm, sketch }, { runners }, { items, proposals, projects: libraryProjects }, { plan }] = await Promise.all([
     coordinatorRequest(`/api/projects?${query}`), coordinatorRequest("/api/runners"),
     coordinatorRequest("/api/library"), coordinatorRequest(`/api/plan?${query}`),
   ]);
   const found = runners.filter(({ available }) => available).map(runner => runner.id);
   const usual = found.find(name => name !== "scripted") ?? found[0] ?? "";
   const runner = [...found, "route"].includes(saved("runner")) ? saved("runner") : usual;
-  Object.assign(context, { project, brainstorm, sketch, runners, library: items, proposals, plan, runner });
+  Object.assign(context, { project, brainstorm, sketch, runners, library: items, proposals, libraryProjects, plan, runner });
   await load();
   save("lastProject", project.id);
   save("lastView", location.hash.slice(1) || "overview");

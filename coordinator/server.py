@@ -1112,20 +1112,85 @@ def create_server(
         @staticmethod
         def _library() -> dict:
             items, proposals = store.library()
+            projects = []
+            for project in store.projects():
+                approved = store.get_spec(project.id).approved
+                revision = approved.number if approved else None
+                tasks = (
+                    store.board_tasks(project.id, revision)
+                    if revision and store.checkout(project.id)
+                    else ()
+                )
+                projects.append(
+                    {
+                        "id": project.id,
+                        "name": project.name,
+                        "revision": revision,
+                        "tasks": [
+                            {"id": task.id, "title": task.title}
+                            for task in tasks
+                            if task.state == "Ready" and not task.needs_review
+                        ],
+                    }
+                )
             return {
                 "items": [asdict(item) for item in items],
                 "proposals": [asdict(item) for item in proposals],
+                "projects": projects,
             }
 
         def _write_library(self, body: dict) -> dict:
             action = body["action"]
             if action == "add":
                 store.save_library_item(_library_item(body["item"]))
+            elif action == "propose":
+                store.propose_library_item(_library_item(body["item"]))
+            elif action == "look":
+                store.look_for_library_proposals()
             elif action in ("save", "decline"):
                 origin = _text(body["origin"], limit=2_048)
                 store.decide_library_proposal(origin, action == "save")
+            elif action == "reply":
+                store.reply_library_proposal(
+                    _text(body["origin"], limit=2_048),
+                    _text(body["text"], limit=2_000),
+                )
+            elif action == "use":
+                brainstorm = store.use_library_item(
+                    _project_id(body["project"]), _project_id(body["id"])
+                )
+                return {**self._library(), "brainstorm": asdict(brainstorm)}
+            elif action == "try":
+                item = store.library_proposal(_text(body["origin"], limit=2_048))
+                project = _project_id(body["project"])
+                revision = _revision(body["revision"])
+                task_id = _project_id(body["task"])
+                task = next(
+                    (
+                        task
+                        for task in store.board_tasks(project, revision)
+                        if task.id == task_id
+                    ),
+                    None,
+                )
+                if task is None or task.state != "Ready" or task.needs_review:
+                    raise ValueError("Choose a ready task in the approved spec.")
+                guidance = (
+                    "Trial a proposed Library resource for this task only. Evaluate its fit, "
+                    "use it if appropriate, and explain the result in your work. "
+                    "Keep the task's acceptance criteria. This resource is not approved for other tasks.\n\n"
+                    f"Resource: {item.title}\nKind: {item.kind}\nURL: {item.url}\n"
+                    f"Description: {item.detail}\nReason: {item.reason}"
+                )
+                attempts.start(
+                    project,
+                    revision,
+                    task_id,
+                    _text(body["runner"], limit=40),
+                    guidance=guidance,
+                )
             else:
-                raise ValueError("Choose add, save, or decline.")
+                raise ValueError("Choose a Library action.")
             return self._library()
 
         @staticmethod

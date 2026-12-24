@@ -31,6 +31,7 @@ from coordinator.store import (
     LibraryItem,
     Project,
     Question,
+    Source,
     Store,
 )
 from tests.test_existing_plan import fake_github
@@ -572,7 +573,12 @@ class PilotTests(unittest.TestCase):
         page.get_by_label("Title").fill("Scripted journey")
         page.get_by_label("Kind").select_option("Check template")
         page.get_by_label("What it is for").fill("python -m unittest")
-        self.click("Save to Library")
+        self.click("Propose", exact=True)
+        page.get_by_label("Reply to Arachne: Scripted journey").fill(
+            "Use it for journey tests."
+        )
+        self.click("Send reply: Scripted journey")
+        self.click("Save to Library: Scripted journey")
         expect(page.get_by_text("Saved · 2")).to_be_visible()
         self.click("Check template 1")
         expect(page.get_by_text("Showing 1 of 2")).to_be_visible()
@@ -580,6 +586,67 @@ class PilotTests(unittest.TestCase):
         page.get_by_label("Search the Library").press_sequentially("food")
         expect(page.get_by_text("Showing 1 of 2")).to_be_visible()
         expect(page.get_by_label("Search the Library")).to_be_focused()
+        self.assertEqual(self.problems, [])
+
+    def test_library_proposals_can_be_discussed_tried_and_used(self):
+        project, tasks = self.pantry()
+        other = Project(str(uuid4()), "Trail")
+        self.store.save_spec(
+            other,
+            None,
+            "Open the trail.",
+            "It opens.",
+            (Source("Trail guide", "https://example.com/trail"),),
+        )
+        self.store.approve_spec(other.id, 1, "Agreed")
+        self.open(f"/web/project.html?project={project.id}#library")
+        page = self.page
+        self.click("Ask Arachne to look")
+        expect(
+            page.get_by_text(
+                "Cited in the approved spec for Trail, revision 1", exact=True
+            )
+        ).to_be_visible()
+        expect(page.get_by_role("list", name="Discussion: Trail guide")).to_be_visible()
+        page.get_by_label("Title").fill("Date guide")
+        page.get_by_label("Kind").select_option("Reference")
+        page.get_by_label("URL (optional)").fill("https://example.com/dates")
+        page.get_by_label("What it is for").fill("Use calendar dates.")
+        self.click("Propose", exact=True)
+        discussion = page.get_by_role("list", name="Discussion: Date guide")
+        expect(discussion.get_by_text("Arachne", exact=True)).to_be_visible()
+        expect(
+            page.get_by_role("button", name="Save to Library: Date guide")
+        ).to_be_disabled()
+        page.get_by_label("Reply to Arachne: Date guide").fill(
+            "Try it on the item list."
+        )
+        self.click("Send reply: Date guide")
+        expect(discussion.get_by_text("Try it on the item list.")).to_be_visible()
+        page.get_by_label("Trial task: Date guide").select_option(
+            label="Pantry · Item list"
+        )
+        self.click("Try it on one task: Date guide")
+        expect(page.get_by_text("Trial requested", exact=True)).to_be_visible()
+        expect(page.get_by_text("Saved · 0", exact=True)).to_be_visible()
+        self.assertEqual(
+            sum(bool(task.attempts) for task in self.store.board_tasks(project.id, 1)),
+            1,
+        )
+        self.assertTrue(
+            next(
+                task
+                for task in self.store.board_tasks(project.id, 1)
+                if task.id == tasks["Item list"]
+            ).attempts
+        )
+        self.click("Save to Library: Date guide")
+        expect(page.get_by_text("Saved · 1", exact=True)).to_be_visible()
+        page.get_by_label("Use in project: Date guide").select_option(other.id)
+        self.click("Use in a project: Date guide")
+        expect(page.get_by_text("Used in Trail", exact=True)).to_be_visible()
+        self.open(f"/web/project.html?project={other.id}#research")
+        expect(page.get_by_role("link", name="Date guide", exact=True)).to_be_visible()
         self.assertEqual(self.problems, [])
 
     def test_a_new_repository_is_previewed_approved_then_created_with_its_ci(self):
