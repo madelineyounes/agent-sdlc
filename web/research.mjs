@@ -23,7 +23,7 @@ function edit(context, index) {
 
 function row(context, { source, index }) {
   const { sources } = brainstormContent(context);
-  const places = usedIn(source, context.spec);
+  const places = usedIn(source, context);
   const without = sources.filter((_, other) => other !== index);
   const ai = source.origin === "ai";
   const action = (text, label, work) => h("button", { class: "link", type: "button", "aria-label": `${label}: ${source.title}`, onclick: work }, text);
@@ -31,7 +31,7 @@ function row(context, { source, index }) {
     h("th", { scope: "row" }, source.url ? webLink(source.url, source.title) : h("span", {}, source.title), h("br"),
       h("span", { class: "small muted" }, source.library ? "From your Library" : siteName(source.url) || "Note · no link")),
     h("td", {}, source.claim || h("span", { class: "muted" }, "No claim yet")),
-    h("td", {}, places.length ? places.map(place => h("a", { href: "#specs" }, place)).reduce((all, link) => [...all, all.length ? ", " : "", link], [])
+    h("td", {}, places.length ? places.map(({ href, label }) => h("a", { href }, label)).reduce((all, link) => [...all, all.length ? ", " : "", link], [])
       : h("span", { class: "muted" }, "Not used yet")),
     h("td", {}, h("span", { class: ai ? "pill suggestion" : "pill" }, ai ? "AI suggestion" : "You"),
       h("span", { class: "row small" },

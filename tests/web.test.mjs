@@ -283,10 +283,28 @@ test("references are grouped by topic, with references without a topic last", ()
 test("a reference says which spec revisions use it", () => {
   const source = { title: "A", url: "https://a.example" };
   const approved = { number: 1, sources: [source] };
-  assert.deepEqual(usedIn(source, { approved, latest: approved }), ["Spec revision 1"]);
-  assert.deepEqual(usedIn(source, { approved, latest: { number: 2, sources: [source] } }), ["Spec revision 1", "Spec draft 2"]);
-  assert.deepEqual(usedIn({ ...source, title: "B" }, { approved, latest: approved }), []);
-  assert.deepEqual(usedIn(source, null), []);
+  assert.deepEqual(usedIn(source, { spec: { approved, latest: approved } }), [{ label: "Spec revision 1", href: "#specs" }]);
+  assert.deepEqual(usedIn(source, { spec: { approved, latest: { number: 2, sources: [source] } } }), [
+    { label: "Spec revision 1", href: "#specs" }, { label: "Spec draft 2", href: "#specs" },
+  ]);
+  assert.deepEqual(usedIn({ ...source, title: "B" }, { spec: { approved, latest: approved } }), []);
+  assert.deepEqual(usedIn(source, {}), []);
+});
+
+test("reference usage links explicit citations in tasks, decisions and sketch notes", () => {
+  const source = { title: "A", url: "https://a.example/docs" };
+  const task = { id: "one", title: "Use A", goal: "See https://a.example/docs.", attempts: [
+    { decision: { question: { question: "Use A?" }, answer: "Yes", reason: "See https://a.example/docs" } },
+  ] };
+  const other = { id: "two", title: "Other", goal: "See https://a.example/docs-extra", attempts: [] };
+  const context = { board: { tasks: [task, other] }, sketch: { content: { nodes: [
+    { text: "Expiry\nhttps://a.example/docs" },
+  ] } } };
+  assert.deepEqual(usedIn(source, context), [
+    { label: "Task: Use A", href: "#roadmap/one" },
+    { label: "Decision: Use A?", href: "#needs/history" },
+    { label: "Brainstorm: Expiry", href: "#brainstorm" },
+  ]);
 });
 
 test("criteria are read the way the coordinator numbers them, and a draft marks its changes", () => {

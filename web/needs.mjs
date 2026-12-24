@@ -150,7 +150,7 @@ function panel(need, context) {
 export function needsView(context) {
   const { needs, board, route } = context;
   const decided = (board?.tasks ?? []).flatMap(task => task.attempts.filter(({ decision }) => decision?.answer).map(({ decision }) => ({ task, decision })));
-  const history = decided.length > 0 && h("details", { class: "card", "data-key": "decisions" },
+  const history = decided.length > 0 && h("details", { class: "card", "data-key": "decisions", open: route[1] === "history" },
     h("summary", {}, `Decision history · ${decided.length} recorded`),
     h("ul", { class: "plain stack" }, decided.map(({ task, decision }) => h("li", {}, h("strong", {}, decision.question.question),
       h("p", {}, `${decision.answer}. ${decision.reason}`), h("p", { class: "small muted" }, task.title)))));
