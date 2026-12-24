@@ -46,6 +46,12 @@ def emit(**event):
     print(json.dumps(event), flush=True)
 emit(type="agent_event", event={"type": "iteration_start", "conversationId": "conv_1797907726730_jowmxx5", "parentAgentId": None})
 emit(type="agent_event", event={"type": "iteration_end", "text": "private contents"})
+<<<<<<< HEAD
+reason = "completed" if Path("exit.txt").read_text(encoding="utf-8") == "0" else "error"
+emit(type="run_result", finishReason=reason, usage={"inputTokens": 7, "outputTokens": 3})
+"""
+
+=======
 reasons = {"0": "completed", "2": "aborted"}
 reason = reasons.get(Path("exit.txt").read_text(encoding="utf-8"), "error")
 emit(type="run_result", finishReason=reason, usage={"inputTokens": 7, "outputTokens": 3})
@@ -65,6 +71,7 @@ def assert_lifecycle(test, events, attempt):
         test.assertNotIn("private contents", event.message)
 
 
+>>>>>>> 200ffd287972cbcc493b52437a9a327316b8c6b4
 CODEX_FIXTURE = """\
 import json
 import os
@@ -356,11 +363,14 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(events[-1].kind, "failed")
         self.assertEqual(events[-1].usage, Usage(None, 7, 3))
 
+<<<<<<< HEAD
+=======
     def test_cline_giving_up_is_a_failure_not_a_stop(self):
         self.exit_code.write_text("2", encoding="utf-8")
         events = list(self.cline.start(self.request).events())
         self.assertEqual(events[-1].kind, "failed")
 
+>>>>>>> 200ffd287972cbcc493b52437a9a327316b8c6b4
     def test_cline_advertises_only_verified_stop(self):
         with patch("coordinator.runners._version", return_value="3.0.77"):
             with patch("sys.platform", "win32"):

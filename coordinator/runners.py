@@ -640,9 +640,14 @@ class ClineSession(CliSession):
         elif kind == "run_result":
             reason = data.get("finishReason")
             self.completed = reason == "completed"
+<<<<<<< HEAD
+            self.stopped = self.stopped or reason == "aborted"
+            self.failed = not (self.completed or self.stopped)
+=======
             # Cline also says "aborted" when it gives up after repeated errors.
             # Only our own stop counts as stopped, and close() records that.
             self.failed = not self.completed
+>>>>>>> 200ffd287972cbcc493b52437a9a327316b8c6b4
             usage = data.get("usage")
             if isinstance(usage, dict):
                 self.usage = _usage(
@@ -699,7 +704,11 @@ class ClineRunner:
             )
         verified = sys.platform == "win32" and version == "3.0.77"
         detail = "CLI detected. A live run requires configured Cline authentication and workspace trust."
+<<<<<<< HEAD
+        detail += " Headless resume is unavailable."
+=======
         detail += " It runs every tool without asking. Headless resume is unavailable."
+>>>>>>> 200ffd287972cbcc493b52437a9a327316b8c6b4
         if not verified:
             detail += " Stop is verified only for 3.0.77 on Windows."
         return RunnerInfo("Cline", version, True, stop=verified, detail=detail)

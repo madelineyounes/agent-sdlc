@@ -11,3 +11,34 @@ export async function coordinatorRequest(url, body) {
   if (!response.ok) throw new Error(result.error);
   return result;
 }
+
+export async function askArachne(projectId, attemptId, text) {
+  return coordinatorRequest(`/api/needs/${projectId}/${attemptId}/arachne`, {
+    question: text,
+  });
+}
+
+export async function replyToComment(projectId, attemptId, parentId, text) {
+  return coordinatorRequest(`/api/needs/${projectId}/${attemptId}/reply`, {
+    parent: parentId,
+    text,
+  });
+}
+
+export async function resolveDiscussion(projectId, attemptId, commentId, answer, reason) {
+  return coordinatorRequest(`/api/needs/${projectId}/${attemptId}/resolve`, {
+    comment: commentId,
+    answer,
+    reason,
+  });
+}
+
+export async function undoDecision(projectId, attemptId, undoId) {
+  return coordinatorRequest(`/api/needs/${projectId}/${attemptId}/undo`, {
+    undo: undoId,
+  });
+}
+
+export async function getComments(projectId, attemptId) {
+  return coordinatorRequest(`/api/needs/${projectId}/${attemptId}/comments`);
+}

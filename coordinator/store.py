@@ -248,6 +248,28 @@ CREATE TABLE attempt_questions (
 );
 ALTER TABLE attempts ADD COLUMN runner_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE attempts ADD COLUMN continues TEXT NOT NULL DEFAULT ''
+
+CREATE TABLE attempt_comments (
+    project_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    question TEXT NOT NULL,
+    parent TEXT,
+    PRIMARY KEY (project_id, attempt_id, id),
+    FOREIGN KEY (project_id, attempt_id) REFERENCES attempts (project_id, id)
+);
+
+CREATE TABLE answer_history (
+    project_id TEXT NOT NULL REFERENCES projects (id),
+    attempt_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    undo_id TEXT NOT NULL PRIMARY KEY,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX answer_history_attempt ON answer_history (project_id, attempt_id);
 """,
     """
 CREATE TABLE integration_problems (
@@ -2008,6 +2030,30 @@ class Store:
             data[name] = tuple(data[name])
         return Decided(Question(**data), row[1], row[2])
 
+    @staticmethod
+    def _comments(
+        db: sqlite3.Connection, project_id: str, attempt: str
+    ) -> list[dict]:
+        """List comments in a discussion thread, newest first."""
+        rows = db.execute(
+            """SELECT id, question, parent FROM attempt_comments
+               WHERE project_id = ? AND attempt_id = ?
+               ORDER BY rowid DESC""",
+            (project_id, attempt),
+        )
+        return [{"id": row[0], "question": row[1], "parent": row[2]} for row in rows]
+
+    @staticmethod
+    def _history(
+        db: sqlite3.Connection, project_id: str, attempt: str
+    ) -> list[tuple[str, dict, str]]:
+        """List undone answers that can be reverted."""
+        rows = db.execute(
+            "SELECT undo_id, question, answer FROM answer_history WHERE project_id = ? AND attempt_id = ?",
+            (project_id, attempt),
+        )
+        return [(undo_id, json.loads(question), answer) for undo_id, question, answer in rows]
+
     def answer_question(
         self, project_id: str, attempt: str, answer: str, reason: str
     ) -> None:
@@ -2021,6 +2067,101 @@ class Store:
             )
             if result.rowcount == 0:
                 raise StaleRevision("This question already has an answer.")
+
+    def ask_arachne(
+        self, project_id: str, attempt: str, question: str
+    ) -> None:
+        """Save a discussion question with Arachne. Work stays paused."""
+        with self._transaction(write=True) as db:
+            # Store the question in a separate table for threading discussions
+            comment_id = f"{project_id}:{attempt}:comment:{uuid4().hex[:8]}"
+            db.execute(
+                "INSERT INTO attempt_comments (project_id, attempt_id, id, question) VALUES (?, ?, ?, ?)",
+                (project_id, attempt, comment_id, question),
+            )
+
+    def reply_to_comment(
+        self, project_id: str, attempt: str, comment_id: str, text: str, author: str = "You"
+    ) -> None:
+        """Add a reply to an Arachne discussion."""
+        with self._transaction(write=True) as db:
+            # Find the most recent comment in this thread
+            last_comment = db.execute(
+                """SELECT id FROM attempt_comments
+                   WHERE project_id = ? AND attempt_id = ? AND id > ?
+                   ORDER BY rowid DESC LIMIT 1""",
+                (project_id, attempt, comment_id),
+            ).fetchone()
+            parent = last_comment[0] if last_comment else comment_id
+            
+            reply_id = f"{comment_id}-reply-{uuid4().hex[:8]}"
+            db.execute(
+                "INSERT INTO attempt_comments (project_id, attempt_id, id, question, parent) VALUES (?, ?, ?, ?, ?)",
+                (project_id, attempt, reply_id, text, parent),
+            )
+
+    def resolve_comment(
+        self, 
+        project_id: str, 
+        attempt: str, 
+        comment_id: str, 
+        answer: str, 
+        reason: str
+    ) -> str:
+        """Resolve a question and optionally post as comment. Returns undo ID."""
+        with self._transaction(write=True) as db:
+            # Find the original question
+            question_row = db.execute(
+                "SELECT question FROM attempt_questions WHERE project_id = ? AND attempt_id = ?",
+                (project_id, attempt),
+            ).fetchone()
+            if not question_row:
+                raise StaleRevision("No question found for this attempt.")
+            
+            original_question = json.loads(question_row[0])
+            
+            # Update the answer and reason to the decision record
+            db.execute(
+                "UPDATE attempt_questions SET answer = ?, reason = ?, answered_at = ? WHERE project_id = ? AND attempt_id = ?",
+                (answer, reason, NOW, project_id, attempt),
+            )
+            
+            # Generate undo ID for reverting this resolution
+            undo_id = f"undo:{project_id}:{attempt}:{uuid4().hex[:12]}"
+            
+            # Save the undo record
+            db.execute(
+                "INSERT INTO answer_history (project_id, attempt_id, undo_id, question, answer, reason) VALUES (?, ?, ?, ?, ?, ?)",
+                (project_id, attempt, undo_id, original_question["question"], 
+                 json.dumps(original_question), question_row[2]),
+            )
+            
+            # Optionally post as a comment to the discussion thread
+            if answer.strip():  # Only post if there's an actual answer
+                self.add_comment(
+                    project_id, attempt, 
+                    f"Resolved: {answer}\nReason: {reason}"
+                )
+            
+            return undo_id
+
+    def add_comment(self, project_id: str, attempt: str, text: str) -> None:
+        """Add a comment to the discussion thread."""
+        with self._transaction(write=True) as db:
+            comment_id = f"{project_id}:{attempt}:comment:{uuid4().hex[:8]}"
+            db.execute(
+                "INSERT INTO attempt_comments (project_id, attempt_id, id, question) VALUES (?, ?, ?, ?)",
+                (project_id, attempt, comment_id, text),
+            )
+
+    def answer_history(self, project_id: str, attempt: str) -> list[dict]:
+        """Get the history of answers that can be undone."""
+        with self._transaction() as db:
+            rows = db.execute(
+                "SELECT undo_id, question, answer, reason FROM answer_history WHERE project_id = ? AND attempt_id = ?",
+                (project_id, attempt),
+            )
+            return [dict(row) for row in rows]
 
     def save_attempt_result(
         self, project_id: str, attempt: str, result: AttemptResult

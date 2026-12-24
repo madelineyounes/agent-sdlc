@@ -517,7 +517,15 @@ def create_server(
             routes |= {PUBLICATION_ROUTE, SKETCH_LAYOUT_ROUTE, ATTEMPTS_ROUTE}
             routes |= {PROJECTS_ROUTE, LIBRARY_ROUTE, REVIEWS_ROUTE, PLAN_ROUTE}
             routes |= {UI_ROUTE}
+<<<<<<< HEAD
+            routes |= {BUILD_ROUTE}
+            # Arachne discussion routes
+            ATTEMPTS_COMMENTS_ROUTE = "/api/attempts/{attempt}/comments"
+            ATTEMPTS_ARACHNE_ROUTE = "/api/attempts/{attempt}/arachne"
+            routes |= {ATTEMPTS_COMMENTS_ROUTE, ATTEMPTS_ARACHNE_ROUTE}
+=======
             routes |= {BUILD_ROUTE, REPOSITORY_ROUTE, ROUTES_ROUTE}
+>>>>>>> 200ffd287972cbcc493b52437a9a327316b8c6b4
             if self.path not in routes:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
@@ -555,8 +563,12 @@ def create_server(
                         tasks = self._sync_task_links(body)
                     elif self.path == ATTEMPTS_ROUTE:
                         tasks = self._attempt(body)
+                    elif self.path == ATTEMPTS_COMMENTS_ROUTE or self.path == ATTEMPTS_ARACHNE_ROUTE:
+                        tasks = self._arachne(body)
                     elif self.path == REVIEWS_ROUTE:
                         tasks = self._review(body)
+                    elif self.path == ATTEMPTS_COMMENTS_ROUTE or self.path == ATTEMPTS_ARACHNE_ROUTE:
+                        tasks = self._arachne(body)
                     else:
                         tasks = self._write_task(body)
                     result = self._board(body["project"], tasks)
@@ -903,6 +915,65 @@ def create_server(
                 )
             return store.board_tasks(project, revision)
 
+<<<<<<< HEAD
+        def _arachne(self, body: dict):
+            """Handle Arachne discussion actions."""
+            action = body.get("action")
+            
+            # Extract project_id and attempt from path like /api/attempts/{attempt}/...
+            path_parts = self.path.strip("/").split("/")
+            if len(path_parts) < 3:
+                raise ValueError("Invalid path format for Arachne discussion.")
+            
+            attempt_id = _project_id(path_parts[2])
+            project_id = path_parts[1]
+            
+            if action == "ask":
+                question = _text(body["question"], limit=4_000)
+                self.attempts.store.ask_arachne(project_id, attempt_id, question)
+                
+            elif action == "reply":
+                parent = body.get("parent", "")
+                text = _text(body["text"], limit=2_000)
+                self.attempts.store.reply(project_id, attempt_id, parent, text)
+                
+            elif action == "resolve":
+                comment_id = body.get("comment", "")
+                answer = _text(body["answer"], limit=2_000)
+                reason = _text(body["reason"], limit=4_000)
+                undo_id = self.attempts.store.resolve_comment(project_id, attempt_id, comment_id, answer, reason)
+                return {"undo": undo_id}
+                
+            elif action == "comments":
+                comments = self.attempts.store._comments(project_id, attempt_id)
+                return {"comments": comments}
+                
+            elif action == "undo":
+                undo_id = body.get("undo", "")
+                # Find and revert the answer using stored undo record
+                db = self.attempts.store.db
+                with self.attempts.store._transaction(write=True) as db:
+                    history_row = db.execute(
+                        """SELECT undo_id, question FROM answer_history 
+                           WHERE project_id = ? AND attempt_id = ? AND undo_id = ?""",
+                        (project_id, attempt_id, undo_id),
+                    ).fetchone()
+                    if not history_row:
+                        raise ValueError("Undo record not found.")
+                    
+                    undo_undo_id, original_question = history_row
+                    db.execute(
+                        """UPDATE attempt_questions 
+                           SET answer = ?, reason = ?
+                           WHERE project_id = ? AND attempt_id = ?""",
+                        (json.dumps(history_row[1]), json.dumps(history_row[1]), 
+                         project_id, attempt_id),
+                    )
+                return {"status": "reverted"}
+                
+            else:
+                raise ValueError("Choose ask, reply, resolve, comments, or undo.")
+=======
         @staticmethod
         def _move(project: str, revision: int, body: dict) -> None:
             """Do what moving a card to a column means, or say why it can't move."""
@@ -972,6 +1043,7 @@ def create_server(
                 )
             else:
                 raise ValueError("Work reaches In review when an agent finishes it.")
+>>>>>>> 200ffd287972cbcc493b52437a9a327316b8c6b4
 
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:
             action = body.get("action")
