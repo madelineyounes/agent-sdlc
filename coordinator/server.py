@@ -423,6 +423,8 @@ def create_server(
                         tasks = self._arachne(body)
                     elif self.path == REVIEWS_ROUTE:
                         tasks = self._review(body)
+                    elif self.path == ATTEMPTS_COMMENTS_ROUTE or self.path == ATTEMPTS_ARACHNE_ROUTE:
+                        tasks = self._arachne(body)
                     else:
                         tasks = self._write_task(body)
                     result = self._board(body["project"], tasks)

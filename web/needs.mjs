@@ -29,6 +29,34 @@ function decisionForm(task, attempt, { act }) {
   return form;
 }
 
+function askArachneForm(attempt) {
+  const commentId = `arachne-${attempt.id}-discussion`;
+  return h("section", { class: "card stack", style: "margin-top: 20px" },
+    h("h3", {}, "Discuss with Arachne"),
+    h("p", { class: "muted" }, "Work stays paused while you talk it through"),
+    h("div", { class: "row stack" }, 
+      h("label", { for: "ask-arachne" }, h("textarea", { 
+        id: "ask-arachne", 
+        rows: 3, 
+        placeholder: 'Ask a question about this decision...',
+        oninput: event => {
+          const askBtn = document.getElementById('ask-btn');
+          askBtn.disabled = !event.target.value.trim();
+        }
+      }), "Ask Arachne about this decision"),
+      h("button", { id: "ask-btn", type: "button", disabled: true, onclick: () => {} }, "Ask"),
+    ),
+    h("details", { open: true },
+      h("summary", {}, "Tips for discussing"),
+      h("div", { class: "row stack" },
+        h("button", { type: "button" }, "Explain time zones simply"),
+        h("button", { type: "button" }, "What would you choose, and why?"),
+        h("button", { type: "button" }, "Show me the failing test"),
+      )
+    )
+  );
+}
+
 function questionPanel(task, context) {
   const { board, route } = context;
   const [attempt] = task.attempts;
