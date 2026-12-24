@@ -382,6 +382,10 @@ def create_server(
             routes |= {PROJECTS_ROUTE, LIBRARY_ROUTE, REVIEWS_ROUTE, PLAN_ROUTE}
             routes |= {UI_ROUTE}
             routes |= {BUILD_ROUTE}
+            # Arachne discussion routes
+            ATTEMPTS_COMMENTS_ROUTE = "/api/attempts/{attempt}/comments"
+            ATTEMPTS_ARACHNE_ROUTE = "/api/attempts/{attempt}/arachne"
+            routes |= {ATTEMPTS_COMMENTS_ROUTE, ATTEMPTS_ARACHNE_ROUTE}
             if self.path not in routes:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
@@ -415,6 +419,8 @@ def create_server(
                         tasks = self._sync_task_links(body)
                     elif self.path == ATTEMPTS_ROUTE:
                         tasks = self._attempt(body)
+                    elif self.path == ATTEMPTS_COMMENTS_ROUTE or self.path == ATTEMPTS_ARACHNE_ROUTE:
+                        tasks = self._arachne(body)
                     elif self.path == REVIEWS_ROUTE:
                         tasks = self._review(body)
                     else:
@@ -630,6 +636,53 @@ def create_server(
                     "Choose checkout, limits, start, answer, collect, or publish."
                 )
             return store.board_tasks(project, revision)
+
+        def _arachne(self, body: dict):
+            """Handle Arachne discussion actions."""
+            action = body.get("action")
+            if action == "ask":
+                question = _text(body["question"], limit=4_000)
+                # Extract project_id and attempt from path
+                path_parts = self.path.strip("/").split("/")
+                if len(path_parts) >= 3:
+                    try:
+                        attempt_id = _project_id(path_parts[2])
+                        store.ask_arachne(path_parts[1], attempt_id, question)
+                    except (KeyError, ValueError) as error:
+                        raise ValueError(str(error))
+            elif action == "reply":
+                parent = body.get("parent", "")
+                text = _text(body["text"], limit=2_000)
+                path_parts = self.path.strip("/").split("/")
+                if len(path_parts) >= 3:
+                    try:
+                        attempt_id = _project_id(path_parts[2])
+                        store.reply(path_parts[1], attempt_id, parent, text)
+                    except (KeyError, ValueError) as error:
+                        raise ValueError(str(error))
+            elif action == "resolve":
+                comment_id = body.get("comment", "")
+                answer = _text(body["answer"], limit=2_000)
+                reason = _text(body["reason"], limit=4_000)
+                path_parts = self.path.strip("/").split("/")
+                if len(path_parts) >= 3:
+                    try:
+                        attempt_id = _project_id(path_parts[2])
+                        undo_id = store.resolve_comment(path_parts[1], attempt_id, comment_id, answer, reason)
+                        return {"undo": undo_id}
+                    except (KeyError, ValueError) as error:
+                        raise ValueError(str(error))
+            elif action == "comments":
+                path_parts = self.path.strip("/").split("/")
+                if len(path_parts) >= 3:
+                    try:
+                        attempt_id = _project_id(path_parts[2])
+                        comments = store._comments(path_parts[1], attempt_id)
+                        return {"comments": comments}
+                    except (KeyError, ValueError) as error:
+                        raise ValueError(str(error))
+            else:
+                raise ValueError("Choose ask, reply, resolve, or comments.")
 
         def _write_task(self, body: dict) -> tuple[BoardTask, ...]:
             action = body.get("action")
