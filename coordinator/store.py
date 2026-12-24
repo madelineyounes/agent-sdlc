@@ -380,6 +380,13 @@ CREATE TABLE github_sync (
     synced_at TEXT NOT NULL
 )
 """,
+    """
+CREATE TABLE library_proposals (
+    origin TEXT PRIMARY KEY NOT NULL,
+    item TEXT NOT NULL DEFAULT '',
+    discussion TEXT NOT NULL
+)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -450,6 +457,12 @@ LIBRARY_KINDS = (
 
 
 @dataclass(frozen=True)
+class LibraryMessage:
+    author: str
+    text: str
+
+
+@dataclass(frozen=True)
 class LibraryItem:
     """Something worth reusing. A proposal has no ID until the builder saves it."""
 
@@ -463,6 +476,7 @@ class LibraryItem:
     origin: str = ""
     id: str = ""
     projects: tuple[str, ...] = ()
+    discussion: tuple[LibraryMessage, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -948,12 +962,20 @@ class Store:
             for source in json.loads(text):
                 used.setdefault(source.get("library", ""), set()).add(name)
         rows = db.execute(
-            """SELECT kind, title, url, detail, added_by, reason, origin, id
-               FROM library_items WHERE state = 'saved' ORDER BY title, id"""
+            """SELECT kind, title, url, detail, added_by, reason, origin, id,
+                      COALESCE(discussion, '[]')
+               FROM library_items LEFT JOIN library_proposals USING (origin)
+               WHERE state = 'saved' ORDER BY title, id"""
         )
         return tuple(
-            LibraryItem(*row, projects=tuple(sorted(used.get(row[-1], ()))))
-            for row in rows
+            LibraryItem(
+                *row,
+                projects=tuple(sorted(used.get(row[-1], ()))),
+                discussion=tuple(
+                    LibraryMessage(**message) for message in json.loads(messages)
+                ),
+            )
+            for *row, messages in rows
         )
 
     def _library_proposals(self, db: sqlite3.Connection) -> tuple[LibraryItem, ...]:
@@ -984,9 +1006,99 @@ class Store:
         ):
             why = f"Passed on the approved commit for {task} in {name}"
             propose("check", check, "", command, why)
+        for origin, item, messages in db.execute(
+            "SELECT origin, item, discussion FROM library_proposals ORDER BY rowid"
+        ):
+            if item:
+                found[origin] = LibraryItem(
+                    *json.loads(item), reason="Proposed by you", origin=origin
+                )
+            if origin in found:
+                found[origin] = replace(
+                    found[origin],
+                    discussion=tuple(
+                        LibraryMessage(**message) for message in json.loads(messages)
+                    ),
+                )
         for (origin,) in db.execute("SELECT origin FROM library_items"):
             found.pop(origin, None)
         return tuple(found.values())
+
+    @staticmethod
+    def _library_question(item: LibraryItem) -> LibraryMessage:
+        return LibraryMessage(
+            "arachne",
+            f"{item.reason.rstrip('.')}. Where would you use {item.title}, and how would you check that it helps?",
+        )
+
+    def _find_library_proposal(
+        self, db: sqlite3.Connection, origin: str
+    ) -> LibraryItem:
+        for item in self._library_proposals(db):
+            if item.origin == origin:
+                return item
+        raise StaleRevision("This proposal is no longer open. Reload the Library.")
+
+    def library_proposal(self, origin: str) -> LibraryItem:
+        with self._transaction() as db:
+            return self._find_library_proposal(db, origin)
+
+    def propose_library_item(self, item: LibraryItem) -> None:
+        """Open a builder's proposal for discussion without saving it."""
+        origin = item.url or item.detail
+        item = LibraryItem(
+            item.kind,
+            item.title,
+            item.url,
+            item.detail,
+            reason="Proposed by you",
+            origin=origin,
+        )
+        with self._transaction(write=True) as db:
+            if db.execute(
+                "SELECT 1 FROM library_items WHERE origin = ? AND state = 'saved'",
+                (origin,),
+            ).fetchone():
+                raise ValueError("The Library already has this.")
+            if any(
+                proposal.origin == origin for proposal in self._library_proposals(db)
+            ):
+                raise ValueError("There is already an open proposal for this.")
+            db.execute("DELETE FROM library_items WHERE origin = ?", (origin,))
+            db.execute(
+                "INSERT OR REPLACE INTO library_proposals VALUES (?, ?, ?)",
+                (
+                    origin,
+                    json.dumps([item.kind, item.title, item.url, item.detail]),
+                    json.dumps([asdict(self._library_question(item))]),
+                ),
+            )
+
+    def look_for_library_proposals(self) -> None:
+        """Review approved work and ask an evidence-based question about each new proposal."""
+        with self._transaction(write=True) as db:
+            for item in self._library_proposals(db):
+                if not item.discussion:
+                    db.execute(
+                        "INSERT INTO library_proposals (origin, discussion) VALUES (?, ?)",
+                        (
+                            item.origin,
+                            json.dumps([asdict(self._library_question(item))]),
+                        ),
+                    )
+
+    def reply_library_proposal(self, origin: str, text: str) -> None:
+        if not text.strip():
+            raise ValueError("Write a reply before sending it.")
+        with self._transaction(write=True) as db:
+            item = self._find_library_proposal(db, origin)
+            discussion = item.discussion or (self._library_question(item),)
+            messages = (*discussion, LibraryMessage("builder", text.strip()))
+            db.execute(
+                """INSERT INTO library_proposals (origin, discussion) VALUES (?, ?)
+                   ON CONFLICT (origin) DO UPDATE SET discussion = excluded.discussion""",
+                (origin, json.dumps([asdict(message) for message in messages])),
+            )
 
     @staticmethod
     def _add_library_item(
@@ -1020,13 +1132,46 @@ class Store:
             self._add_library_item(db, replace(item, origin=origin))
 
     def decide_library_proposal(self, origin: str, save: bool) -> None:
-        """Save or turn down something Arachne proposed."""
+        """Save or turn down an open proposal."""
         with self._transaction(write=True) as db:
-            for item in self._library_proposals(db):
-                if item.origin == origin:
-                    self._add_library_item(db, item, "saved" if save else "declined")
-                    return
-            raise StaleRevision("This proposal is no longer open. Reload the Library.")
+            item = self._find_library_proposal(db, origin)
+            if (
+                save
+                and item.added_by == "builder"
+                and not any(message.author == "builder" for message in item.discussion)
+            ):
+                raise ValueError("Reply to Arachne before saving this proposal.")
+            self._add_library_item(db, item, "saved" if save else "declined")
+
+    def use_library_item(self, project_id: str, item_id: str) -> Document:
+        """Link a saved resource to a project's Research references."""
+        with self._transaction(write=True) as db:
+            if not self._project(db, project_id):
+                raise ValueError("This project could not be found.")
+            row = db.execute(
+                "SELECT title, url, detail FROM library_items WHERE id = ? AND state = 'saved'",
+                (item_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError("This Library item could not be found.")
+            current = self._documents(db, project_id).get(
+                "brainstorm", Document(0, {"notes": "", "sources": []})
+            )
+            sources = current.content["sources"]
+            if any(source.get("library") == item_id for source in sources):
+                return current
+            if len(sources) >= 200:
+                raise ValueError("Keep up to 200 sources in a project.")
+            title, url, detail = row
+            link = asdict(Source(title, url, claim=detail[:240], library=item_id))
+            saved = Document(
+                current.version + 1, {**current.content, "sources": [*sources, link]}
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO project_documents VALUES (?, ?, ?, ?)",
+                (project_id, "brainstorm", saved.version, json.dumps(saved.content)),
+            )
+            return saved
 
     def get_spec(self, project_id: str) -> SpecState:
         with self._transaction() as db:
