@@ -1,5 +1,5 @@
 bandit==1.9.4
 pip-audit==2.10.1
-playwright==1.66.0
+playwright==1.66.1
 ruff==0.17.7
 zizmor==1.33.1
