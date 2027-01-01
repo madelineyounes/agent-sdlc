@@ -367,6 +367,19 @@ CREATE TABLE pomona_reports (
     FOREIGN KEY (project_id, task_id) REFERENCES tasks (project_id, id)
 )
 """,
+    """
+ALTER TABLE spec_tasks ADD COLUMN milestone TEXT NOT NULL DEFAULT '';
+CREATE TABLE project_milestones (
+    project_id TEXT NOT NULL REFERENCES projects (id),
+    name TEXT NOT NULL,
+    due TEXT NOT NULL,
+    PRIMARY KEY (project_id, name)
+);
+CREATE TABLE github_sync (
+    project_id TEXT PRIMARY KEY NOT NULL REFERENCES projects (id),
+    synced_at TEXT NOT NULL
+)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -682,6 +695,8 @@ class BoardTask:
     reasons: tuple[tuple[str, str], ...] = ()
     # Why a local-only task is waiting for a route, while it waits.
     route_wait: str = ""
+    milestone: str = ""
+    milestone_due: str = ""
 
 
 @dataclass(frozen=True)
@@ -699,6 +714,7 @@ class TaskEnhancement:
     tags: tuple[str, ...]
     prerequisites: tuple[tuple[str, str], ...]
     rejected_edges: tuple[str, ...]
+    checks: tuple[Check, ...] = ()
 
 
 def _title_phrase(value: str) -> str:
@@ -1265,6 +1281,8 @@ class Store:
         revision: int,
         task_id: str,
         links: tuple[GitHubLink, ...],
+        *,
+        synced: bool = False,
     ) -> tuple[BoardTask, ...]:
         with self._transaction(write=True) as db:
             self._require_approved_spec(db, project_id, revision)
@@ -1302,7 +1320,20 @@ class Store:
                     for link in links
                 ),
             )
+            if synced and links and not any(link.stale for link in links):
+                db.execute(
+                    """INSERT INTO github_sync VALUES (?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+                        ON CONFLICT(project_id) DO UPDATE SET synced_at = excluded.synced_at""",
+                    (project_id,),
+                )
             return self._board_tasks(db, project_id, revision)
+
+    def github_synced_at(self, project_id: str) -> str:
+        with self._transaction() as db:
+            row = db.execute(
+                "SELECT synced_at FROM github_sync WHERE project_id = ?", (project_id,)
+            ).fetchone()
+            return row[0] if row else ""
 
     @staticmethod
     def _issue_draft(
@@ -1458,8 +1489,18 @@ class Store:
                     rejected_edges.append(message)
                 else:
                     prerequisites.append((candidate.id, candidate.title))
+            covered = {key for check in task.checks for key in check.criteria}
+            names = {check.name for check in task.checks}
+            checks = tuple(
+                Check(f"Review {key}", criteria=(key,))
+                for key in task.criteria
+                if key not in covered and f"Review {key}" not in names
+            )
             return TaskEnhancement(
-                tuple(tags.values()), tuple(prerequisites), tuple(rejected_edges)
+                tuple(tags.values()),
+                tuple(prerequisites),
+                tuple(rejected_edges),
+                checks,
             )
 
     @staticmethod
@@ -1531,7 +1572,14 @@ class Store:
                 task.goal,
                 json.dumps(task.criteria),
                 json.dumps(checks),
+                task.milestone,
             )
+            if task.milestone:
+                db.execute(
+                    """INSERT INTO project_milestones VALUES (?, ?, ?)
+                       ON CONFLICT(project_id, name) DO UPDATE SET due = excluded.due""",
+                    (project_id, task.milestone, task.milestone_due),
+                )
             if create:
                 db.execute(
                     "INSERT INTO tasks (project_id, id, title) VALUES (?, ?, ?)",
@@ -1540,15 +1588,16 @@ class Store:
                 db.execute(
                     """INSERT INTO spec_tasks
                        (project_id, task_id, revision, created_revision,
-                        tags, goal, criteria, checks)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        tags, goal, criteria, checks, milestone)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (project_id, task.id, revision, revision, *details),
                 )
             elif task.id not in task_ids:
                 raise ValueError("Choose a task from this spec revision.")
             else:
                 db.execute(
-                    """UPDATE spec_tasks SET tags = ?, goal = ?, criteria = ?, checks = ?
+                    """UPDATE spec_tasks SET tags = ?, goal = ?, criteria = ?, checks = ?,
+                       milestone = ?
                        WHERE project_id = ? AND task_id = ?""",
                     (*details, project_id, task.id),
                 )
@@ -1583,9 +1632,11 @@ class Store:
     ) -> tuple[BoardTask, ...]:
         rows = db.execute(
             """SELECT tasks.id, title, tags, done, created_revision, needs_review,
-                   goal, criteria, checks, done_by
+                   goal, criteria, checks, done_by, milestone, COALESCE(project_milestones.due, '')
                FROM spec_tasks JOIN tasks ON tasks.project_id = spec_tasks.project_id
                    AND tasks.id = spec_tasks.task_id
+               LEFT JOIN project_milestones ON project_milestones.project_id = spec_tasks.project_id
+                   AND project_milestones.name = spec_tasks.milestone
                WHERE spec_tasks.project_id = ? AND revision = ?
                ORDER BY title, tasks.id""",
             (project_id, revision),
@@ -1593,7 +1644,20 @@ class Store:
         approved = self._approved_commits(db, project_id)
         results = []
         for row in rows:
-            key, title, tags, done, created, review, goal, criteria, checks, by = row
+            (
+                key,
+                title,
+                tags,
+                done,
+                created,
+                review,
+                goal,
+                criteria,
+                checks,
+                by,
+                milestone,
+                due,
+            ) = row
             blockers = self._blockers(db, project_id, key)
             attempts = self._attempts(db, project_id, key)
             wait = db.execute(
@@ -1628,6 +1692,8 @@ class Store:
                     approved.get(key, ""),
                     self._reasons(db, project_id, key),
                     wait,
+                    milestone,
+                    due,
                 )
             )
         return tuple(results)

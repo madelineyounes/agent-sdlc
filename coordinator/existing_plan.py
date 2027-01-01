@@ -249,7 +249,9 @@ def add_tasks(
     store: Store, project: str, revision: int, numbers: list[int]
 ) -> tuple[BoardTask, ...]:
     """Create a linked task for each chosen issue, with the prerequisites it names."""
-    issues = _chosen(store.github_plan(project), numbers)
+    plan = store.github_plan(project)
+    issues = _chosen(plan, numbers)
+    milestones = {item["title"]: item["due"] for item in plan.get("milestones", [])}
     board = store.board_tasks(project, revision)
     linked = {
         link.url: task.id
@@ -273,6 +275,8 @@ def add_tasks(
             False,
             goal=_goal(issue["body"]),
             criteria=tuple(key for key, text in criteria.items() if mark in text),
+            milestone=issue.get("milestone") or "",
+            milestone_due=milestones.get(issue.get("milestone"), ""),
         )
         store.save_board_task(project, revision, task, create=True)
         link = GitHubLink("issue", issue["url"], "open")
