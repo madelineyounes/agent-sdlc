@@ -498,6 +498,21 @@ class SpecTests(unittest.TestCase):
             duplicate = self.draft(criteria="AC-1: One.\nAC-1: Two.", revision=2)
             self.assertEqual(self.request(client, duplicate)[0], 400)
 
+    def test_github_permissions_use_the_saved_repository_and_hide_credentials(self):
+        from coordinator.server import github_access
+
+        with (
+            patch.dict("os.environ", {"AGENT_SDLC_GITHUB_TOKEN": str(uuid4())}),
+            patch("coordinator.server.read_github") as read,
+        ):
+            read.side_effect = [
+                {"login": "builder"},
+                {"permissions": {"pull": True, "push": False}},
+            ]
+            result = github_access("https://github.com/owner/project.git")
+            self.assertEqual(result, {"login": "builder", "permissions": ["pull"]})
+            self.assertEqual(read.call_args.args, ("/repos/owner/project",))
+
     def test_run_limits_are_validated_and_saved(self):
         limits = {"minutes": 30, "quiet_minutes": 5, "dollars": 1.5, "retries": 2}
         body = {"action": "limits", "project": PROJECT["id"], "revision": 1, **limits}

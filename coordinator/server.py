@@ -27,6 +27,7 @@ from coordinator.github_links import (
     find_published_issue,
     github_link,
     github_repository,
+    read_github,
     sync_github_link,
 )
 from coordinator.needs import needs_you
@@ -297,6 +298,23 @@ def _checks(values) -> tuple[Check, ...]:
     return tuple(checks)
 
 
+def github_access(repository: str) -> dict:
+    if not os.environ.get("AGENT_SDLC_GITHUB_TOKEN"):
+        return {"login": "", "permissions": []}
+    login = read_github("/user")["login"]
+    url = urlsplit(repository)
+    if url.hostname != "github.com":
+        return {"login": login, "permissions": []}
+    repo = github_repository(url.path.strip("/").removesuffix(".git"))
+    access = read_github(f"/repos/{repo}").get("permissions", {})
+    return {
+        "login": login,
+        "permissions": sorted(
+            name for name, allowed in access.items() if allowed is True
+        ),
+    }
+
+
 def _run_limits(body: dict) -> RunLimits:
     def number(name: str, low: float, high: float) -> float:
         value = body[name]
@@ -457,6 +475,10 @@ def create_server(
                     self._json(HTTPStatus.OK, {"projects": projects})
                     return
                 project = _project_id(query["project"][0])
+                if route.path == PROJECTS_ROUTE and "github" in query:
+                    found, _ = store.open_project(project)
+                    self._json(HTTPStatus.OK, github_access(found.repository))
+                    return
                 if route.path == SPEC_ROUTE:
                     self._json(HTTPStatus.OK, asdict(store.get_spec(project)))
                 elif route.path == PROJECTS_ROUTE:
@@ -659,6 +681,7 @@ def create_server(
                 "needs": needs_you(spec, tasks, found),
                 "checkout": store.checkout(project),
                 "limits": asdict(store.run_limits(project)),
+                "budget": store.budget(project),
                 "criteria": spec_criteria(approved.criteria),
                 "spec": asdict(approved),
                 "tasks": [asdict(task) for task in tasks],
@@ -850,6 +873,13 @@ def create_server(
                 path = _text(body["path"], limit=1_000)
                 root = checkouts or Path.home()
                 store.save_checkout(project, allowed_checkout(path, root))
+            elif body["action"] == "budget":
+                store.save_budget(
+                    project, body["amount"], body["share"], body["behavior"]
+                )
+                budget = store.budget(project)
+                if budget["reached"] and budget["behavior"] == "pause":
+                    attempts.pause_budget(project)
             elif body["action"] == "limits":
                 store.save_run_limits(project, _run_limits(body))
             elif body["action"] == "start":

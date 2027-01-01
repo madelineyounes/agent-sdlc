@@ -381,7 +381,7 @@ export function sketchBoard(context) {
       sketch = saved.content;
       past = sketch.undo ? [sketch.undo] : [];
       status.textContent = "";
-      error.textContent = `Your last change was not saved. ${failure.message}`;
+      error.textContent = failure.message;
       preview = undefined;
       render();
     } finally {

@@ -629,6 +629,12 @@ class Attempts:
                 if event.kind == "succeeded" and not halted:
                     self._collect_finished(project, request.attempt)
                 self.store.record_event(project, event)
+                if event.usage and event.usage.dollars is not None and not halted:
+                    budget = self.store.budget(project)
+                    if budget["reached"] and budget["behavior"] == "pause":
+                        Thread(
+                            target=self.pause_budget, args=(project,), daemon=True
+                        ).start()
         except Exception as error:  # noqa: BLE001 - A thread has no caller to tell.
             self._fail(project, request.attempt, error)
         self.live[thread] = None
@@ -638,6 +644,23 @@ class Attempts:
                 self._retry(project, task_id, choice or runner_id, retry, changes)
         finally:
             del self.live[thread]
+
+    def pause_budget(self, project: str) -> None:
+        spec = self.store.get_spec(project).approved
+        if spec is None:
+            return
+        for task in self.store.board_tasks(project, spec.number):
+            budget = self.store.budget(project)
+            if not budget["reached"] or budget["behavior"] != "pause":
+                return
+            if task.attempts and task.attempts[0].status == "running":
+                with suppress(ValueError, OSError):
+                    self.pause(
+                        project,
+                        spec.number,
+                        task.attempts[0].id,
+                        "Project budget threshold reached.",
+                    )
 
     def _fail(self, project: str, attempt: str, error: Exception) -> None:
         self.store.record_event(

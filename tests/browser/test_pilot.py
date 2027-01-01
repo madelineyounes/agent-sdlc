@@ -1206,6 +1206,45 @@ class PilotTests(unittest.TestCase):
         _, documents = self.store.open_project(project.id)
         return documents["sketch"].content
 
+    def test_offline_notes_are_saved_on_reconnect(self):
+        project, _ = self.pantry()
+        page = self.page
+        self.open(f"/web/project.html?project={project.id}#brainstorm")
+        page.get_by_text("Plain notes", exact=True).first.click()
+        notes = page.locator('textarea[name="notes"]')
+        notes.fill("Keep the pantry cool")
+        page.route("**/api/projects", lambda route: route.abort())
+        self.click("Save notes")
+        expect(page.get_by_role("alert")).to_contain_text("Draft kept")
+        page.unroute("**/api/projects")
+        with page.expect_response(
+            lambda response: (
+                response.url.endswith("/api/projects")
+                and response.request.method == "POST"
+            )
+        ):
+            page.evaluate("dispatchEvent(new Event('online'))")
+        page.reload()
+        expect(notes).to_have_value("Keep the pantry cool")
+
+    def test_project_budget_can_be_undone_while_the_notice_has_focus(self):
+        project, _ = self.pantry()
+        page = self.page
+        self.open(f"/web/project.html?project={project.id}#settings")
+        page.get_by_role("link", name="Budgets and limits").click()
+        amount = page.get_by_label("Project budget in USD")
+        amount.fill("50")
+        page.get_by_label("At this percentage").fill("70")
+        page.get_by_label("Pause work").check()
+        self.click("Save project budget")
+        undo = page.get_by_role("button", name="Undo", exact=True)
+        undo.focus()
+        page.wait_for_timeout(8200)
+        expect(undo).to_be_visible()
+        undo.click()
+        expect(amount).to_have_value("0")
+        self.assertEqual(self.store.budget(project.id)["amount"], 0)
+
     def test_a_local_only_task_waits_for_a_local_route_then_runs_on_it(self):
         project, _ = self.pantry()
         page = self.page

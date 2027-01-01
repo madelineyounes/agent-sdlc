@@ -17,6 +17,20 @@ class StoreTests(unittest.TestCase):
         self.project = Project("browser-project", "Notes", "https://example.org/repo")
         self.store.save_project(self.project)
 
+    def test_project_budget_counts_all_reported_attempts(self):
+        project = self.project.id
+        self.store.save_budget(project, 10, 75, "pause")
+        self.store.add_task(project, "one", "One")
+        for key, cost in (("a", 5), ("b", 2.5)):
+            self.store.save_attempt(project, Attempt(key, "one", key, "failed"))
+            with closing(sqlite3.connect(self.path)) as db, db:
+                db.execute("UPDATE attempts SET dollars = ? WHERE id = ?", (cost, key))
+        self.assertTrue(Store(self.path).budget(project)["reached"])
+        self.store.save_budget(project, 10, 80, "warn")
+        self.assertFalse(self.store.budget(project)["reached"])
+        with self.assertRaises(ValueError):
+            self.store.save_budget(project, 10, 101, "warn")
+
     def test_restart_recovers_projects_tasks_approvals_and_native_sessions(self):
         project = self.project.id
         self.store.add_decision(project, "design", "rev-1", "Approve the design?")

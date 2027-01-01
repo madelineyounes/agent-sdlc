@@ -387,6 +387,14 @@ CREATE TABLE library_proposals (
     discussion TEXT NOT NULL
 )
 """,
+    """
+CREATE TABLE project_budgets (
+    project_id TEXT PRIMARY KEY REFERENCES projects (id),
+    amount REAL NOT NULL,
+    share INTEGER NOT NULL,
+    behavior TEXT NOT NULL
+)
+""",
 )
 
 MAX_EXECUTIONS = 8
@@ -1945,6 +1953,11 @@ class Store:
         """Save an attempt and its place in the queue before anything launches."""
         with self._transaction(write=True) as db:
             self._require_approved_spec(db, project_id, revision)
+            budget = self._budget(db, project_id)
+            if budget["reached"] and budget["behavior"] == "pause":
+                raise ValueError(
+                    "Project spending is paused. Adjust the budget in Settings."
+                )
             tasks = self._board_tasks(db, project_id, revision)
             task = next((task for task in tasks if task.id == attempt.task_id), None)
             if task is None:
@@ -2309,6 +2322,47 @@ class Store:
                 "DELETE FROM route_waits WHERE project_id = ? AND task_id = ?",
                 (project_id, task_id),
             )
+
+    def save_budget(
+        self, project: str, amount: float, share: int, behavior: str
+    ) -> None:
+        if type(amount) not in (int, float) or not 0 <= amount <= 1_000_000:
+            raise ValueError("Enter a project budget from $0 to $1,000,000.")
+        if type(share) is not int or not 1 <= share <= 100:
+            raise ValueError("Enter a whole percentage between 1 and 100.")
+        if behavior not in ("warn", "pause"):
+            raise ValueError("Choose warn or pause.")
+        with self._transaction(write=True) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO project_budgets VALUES (?, ?, ?, ?)",
+                (project, amount, share, behavior),
+            )
+
+    @staticmethod
+    def _budget(db: sqlite3.Connection, project: str) -> dict:
+        row = db.execute(
+            "SELECT amount, share, behavior FROM project_budgets WHERE project_id = ?",
+            (project,),
+        ).fetchone()
+        amount, share, behavior = row or (0, 80, "warn")
+        spent, unknown = db.execute(
+            """SELECT COALESCE(SUM(dollars), 0), COUNT(*) - COUNT(dollars)
+               FROM attempts WHERE project_id = ?""",
+            (project,),
+        ).fetchone()
+        reached = amount > 0 and round(spent, 8) >= round(amount * share / 100, 8)
+        return {
+            "amount": amount,
+            "share": share,
+            "behavior": behavior,
+            "spent": spent,
+            "unknown": unknown,
+            "reached": reached,
+        }
+
+    def budget(self, project: str) -> dict:
+        with self._transaction() as db:
+            return self._budget(db, project)
 
     def save_run_limits(self, project_id: str, limits: RunLimits) -> None:
         with self._transaction(write=True) as db:

@@ -118,6 +118,19 @@ class AttemptTests(unittest.TestCase):
             time.sleep(0.05)
         self.fail("A slot is still in use.")
 
+    def test_a_project_pause_blocks_launch_until_the_threshold_changes(self):
+        self.attempts.start("p", 1, "first", "scripted")
+        self.wait_for("succeeded")
+        self.wait_for_no_slots()
+        self.store.save_budget("p", 10, 50, "pause")
+        with self.store._transaction(write=True) as db:
+            db.execute("UPDATE attempts SET dollars = 5 WHERE project_id = 'p'")
+        with self.assertRaisesRegex(ValueError, "spending is paused"):
+            self.attempts.start("p", 1, "first", "scripted")
+        self.assertEqual(len(self.task("first").attempts), 1)
+        self.store.save_budget("p", 10, 50, "warn")
+        self.assertTrue(self.store.budget("p")["reached"])
+
     def test_a_ready_task_runs_in_a_worktree_and_keeps_its_history(self):
         with self.assertRaisesRegex(ValueError, "prerequisites"):
             self.attempts.start("p", 1, "second", "scripted")
