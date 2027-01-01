@@ -18,6 +18,7 @@ from coordinator.runners import (
     ClineRunner,
     CodexRunner,
     Limits,
+    OpenCodeRunner,
     RunRequest,
     ScriptedRunner,
     Usage,
@@ -30,6 +31,47 @@ from coordinator.worktrees import allocate_worktree, git
 
 SESSION_ID = "b1953cca-a75c-4bbb-b2d7-617633864639"
 CLINE_ID = "conv_1797907726730_jowmxx5"
+OPENCODE_ID = "ses_d5ab7b9b4ffeMiE7Z3NjqkbzgQ"
+OPENCODE_FIXTURE = """\
+import json, os, sys
+from pathlib import Path
+if {"OPENAI_API_KEY", "AGENT_SDLC_GITHUB_TOKEN", "AGENT_SDLC_UNSLOTH_API_KEY", "UNLISTED_TOKEN"} & set(os.environ):
+    sys.exit(4)
+if sys.argv[1:] == ["--version"]:
+    print("1.19.6")
+    sys.exit(0)
+config = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])
+provider, = config["enabled_providers"]
+assert provider in ("ollama", "unsloth")
+model = "qwen3.5:9b" if provider == "ollama" else "unsloth/qwen3-coder"
+if sys.argv[1:] != ["run", "--pure", "--format", "json", "--model", f"{provider}/{model}"]:
+    sys.exit(2)
+if sys.stdin.read() != Path("brief.txt").read_text(encoding="utf-8"):
+    sys.exit(3)
+assert config["model"] == f"{provider}/{model}"
+assert list(config["provider"]) == [provider]
+assert config["provider"][provider]["options"]["baseURL"] == "http://127.0.0.1:12345/v1"
+assert config["provider"][provider]["models"][model]["limit"] == {"context": 32768, "output": 16384}
+assert "unsloth-test-key" not in os.environ["OPENCODE_CONFIG_CONTENT"]
+if provider == "unsloth":
+    assert config["provider"][provider]["options"]["apiKey"] == "{env:UNSLOTH_API_KEY}"
+    assert os.environ["UNSLOTH_API_KEY"] == "unsloth-test-key"
+else:
+    assert "UNSLOTH_API_KEY" not in os.environ
+assert os.environ["OPENCODE_DISABLE_PROJECT_CONFIG"] == "true"
+def emit(kind, **part):
+    print(json.dumps({"type": kind, "sessionID": "ses_d5ab7b9b4ffeMiE7Z3NjqkbzgQ", "part": part}), flush=True)
+emit("step_start")
+emit("tool_use", text="private contents")
+emit("step_finish", reason="tool-calls", cost=0, tokens={"input": 7, "output": 3})
+emit("step_start")
+emit("text", text="private contents")
+reason = Path("exit.txt").read_text(encoding="utf-8")
+if reason == "error":
+    emit("error", message="private contents")
+else:
+    emit("step_finish", reason="stop" if reason == "0" else "length", cost=0, tokens={"input": 9, "output": 4})
+"""
 CLINE_FIXTURE = """\
 import json, os, sys
 from pathlib import Path
@@ -169,6 +211,70 @@ class RunnerTests(unittest.TestCase):
                     [e.kind for e in events], ["started", "progress", "succeeded"]
                 )
                 assert_lifecycle(self, events, self.request.attempt)
+
+    def test_opencode_local_route_and_terminal_status(self):
+        fixture = self.request.worktree.parent / "opencode_fixture.py"
+        fixture.write_text(OPENCODE_FIXTURE, encoding="utf-8")
+        runner = OpenCodeRunner((sys.executable, str(fixture)))
+        request = replace(
+            self.request,
+            model="qwen3.5:9b",
+            local=True,
+            provider="ollama",
+            address="http://127.0.0.1:12345",
+        )
+        self.assertTrue(runner.describe().available)
+        self.assertFalse(runner.describe().resume)
+        self.assertFalse(runner.describe().stop)
+        with patch(
+            "coordinator.runners.installed_models", return_value={request.model}
+        ) as models:
+            events = list(runner.start(request).events())
+            assert_lifecycle(self, events, request.attempt)
+            self.assertEqual(events[0].native_session, OPENCODE_ID)
+            self.assertEqual(events[-1].usage, Usage(0, 16, 7))
+            models.assert_called_with("ollama", request.address)
+            for reason in ("error", "length"):
+                self.exit_code.write_text(reason, encoding="utf-8")
+                events = list(runner.start(request).events())
+                self.assertEqual(events[-1].kind, "failed")
+                self.assertNotIn("private contents", events[-1].message)
+        with self.assertRaisesRegex(ValueError, "configure an Ollama or Unsloth model"):
+            runner.start(self.request)
+        with self.assertRaisesRegex(ValueError, "http address on this computer"):
+            runner.start(replace(request, address="http://example.com:12345"))
+        with (
+            patch("coordinator.runners.installed_models", return_value=set()),
+            self.assertRaisesRegex(ValueError, "installed local"),
+        ):
+            runner.start(request)
+
+    def test_opencode_unsloth_route_keeps_key_in_child_environment(self):
+        fixture = self.request.worktree.parent / "opencode_fixture.py"
+        fixture.write_text(OPENCODE_FIXTURE, encoding="utf-8")
+        runner = OpenCodeRunner((sys.executable, str(fixture)))
+        request = replace(
+            self.request,
+            model="unsloth/qwen3-coder",
+            local=True,
+            provider="unsloth",
+            address="http://127.0.0.1:12345",
+        )
+        key = {"AGENT_SDLC_UNSLOTH_API_KEY": "unsloth-test-key"}  # nosec B105: fake
+        with (
+            patch.dict(os.environ, key),
+            patch(
+                "coordinator.runners.installed_models", return_value={request.model}
+            ) as models,
+        ):
+            events = list(runner.start(request).events())
+            assert_lifecycle(self, events, request.attempt)
+            models.assert_called_with("unsloth", request.address)
+            self.assertEqual(events[-1].usage, Usage(0, 16, 7))
+            self.assertNotIn("unsloth-test-key", repr(events))
+            ollama = replace(request, model="qwen3.5:9b", provider="ollama")
+            models.return_value = {ollama.model}
+            assert_lifecycle(self, list(runner.start(ollama).events()), request.attempt)
 
     def test_codex_local_route_pins_ollama_and_its_endpoint(self):
         request = replace(self.request, model="qwen3.5:9b", local=True)
