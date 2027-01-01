@@ -5,6 +5,7 @@ from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
+from unittest.mock import patch
 from uuid import uuid4
 
 from coordinator.runners import RunnerEvent
@@ -98,6 +99,68 @@ class LibraryTests(unittest.TestCase):
             (task.state, task.attempts[0].decision.answer), ("Waiting", "")
         )
 
+    def test_look_asks_about_evidence_and_replies_survive_restart(self):
+        self.approve(CITED)
+        self.store.look_for_library_proposals()
+        question = self.store.library_proposal(CITED.url).discussion[0]
+        self.assertEqual(question.author, "arachne")
+        self.assertIn("approved spec for Pantry, revision 1", question.text)
+        self.store.look_for_library_proposals()
+        self.store.reply_library_proposal(CITED.url, "Use it for the first screen.")
+        reopened = Store(self.store.path)
+        saved, (proposal,) = reopened.library()
+        self.assertEqual(saved, ())
+        self.assertEqual(
+            [(message.author, message.text) for message in proposal.discussion],
+            [("arachne", question.text), ("builder", "Use it for the first screen.")],
+        )
+        reopened.decide_library_proposal(CITED.url, save=False)
+        with self.assertRaises(StaleRevision):
+            reopened.reply_library_proposal(CITED.url, "Too late.")
+
+    def test_builder_proposal_requires_a_reply_before_it_is_saved(self):
+        item = LibraryItem("pattern", "Dates", "", "Store calendar dates.")
+        self.store.propose_library_item(item)
+        saved, (proposal,) = self.store.library()
+        self.assertEqual(saved, ())
+        self.assertEqual(proposal.added_by, "builder")
+        self.assertEqual(proposal.discussion[0].author, "arachne")
+        with self.assertRaisesRegex(ValueError, "Reply to Arachne"):
+            self.store.decide_library_proposal(proposal.origin, save=True)
+        with self.assertRaisesRegex(ValueError, "already an open proposal"):
+            self.store.propose_library_item(item)
+        self.store.reply_library_proposal(proposal.origin, "Use it for expiry dates.")
+        self.store.decide_library_proposal(proposal.origin, save=True)
+        (saved_item,), proposals = self.store.library()
+        self.assertEqual(proposals, ())
+        self.assertEqual(saved_item.discussion[-1].text, "Use it for expiry dates.")
+
+    def test_use_in_project_keeps_notes_and_reuses_the_reference_once(self):
+        self.store.save_library_item(
+            LibraryItem("check", "Unit checks", "", "npm test")
+        )
+        (item,), _ = self.store.library()
+        self.store.save_document(
+            "q",
+            "brainstorm",
+            0,
+            {
+                "notes": "Existing note",
+                "sources": [{"title": CITED.title, "url": CITED.url}],
+            },
+        )
+        saved = self.store.use_library_item("q", item.id)
+        self.assertEqual(saved.version, 2)
+        self.assertEqual(saved.content["notes"], "Existing note")
+        self.assertEqual(len(saved.content["sources"]), 2)
+        self.assertEqual(saved.content["sources"][1]["library"], item.id)
+        self.assertEqual(saved.content["sources"][1]["claim"], "npm test")
+        self.assertEqual(self.store.use_library_item("q", item.id), saved)
+        (linked,), _ = self.store.library()
+        self.assertEqual(linked.projects, ("Trail",))
+        with self.assertRaisesRegex(ValueError, "could not be found"):
+            self.store.use_library_item("q", "missing")
+
     def test_the_api_validates_items(self):
         good = {"kind": "tool", "title": "Trace", "url": "", "detail": "See steps."}
         with create_server(self.store.path, port=0, runners={}) as server:
@@ -127,6 +190,85 @@ class LibraryTests(unittest.TestCase):
                 missing = {"action": "save", "origin": str(uuid4())}
                 self.assertEqual(send(missing)[0], 409)
             server.shutdown()
+
+    def test_library_trial_dispatches_only_the_chosen_task_without_saving(self):
+        project = Project(str(uuid4()), "Trial project")
+        task = BoardTask(
+            str(uuid4()), "Try the list", (), (), False, criteria=("AC-1",)
+        )
+        self.store.save_spec(project, None, "Open.", "It opens.", (CITED,))
+        self.store.approve_spec(project.id, 1, "Agreed")
+        self.store.save_board_task(project.id, 1, task, create=True)
+        self.store.save_checkout(project.id, str(self.store.path.parent))
+        other = Project(str(uuid4()), "Other project")
+        self.store.create_project(other)
+        with create_server(self.store.path, port=0, runners={}) as server:
+            worker = Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                with closing(HTTPConnection("127.0.0.1", server.server_port)) as client:
+
+                    def send(body):
+                        client.request(
+                            "POST",
+                            "/api/library",
+                            json.dumps(body),
+                            {"Content-Type": "application/json"},
+                        )
+                        response = client.getresponse()
+                        return response.status, json.load(response)
+
+                    status, data = send({"action": "look"})
+                    self.assertEqual(status, 200)
+                    self.assertEqual(data["items"], [])
+                    self.assertEqual(
+                        data["proposals"][0]["discussion"][0]["author"], "arachne"
+                    )
+                    trial = {
+                        "action": "try",
+                        "origin": CITED.url,
+                        "project": project.id,
+                        "revision": 1,
+                        "task": task.id,
+                        "runner": "route",
+                    }
+                    with patch("coordinator.attempts.Attempts.start") as start:
+                        status, data = send(trial)
+                        self.assertEqual(status, 200)
+                        self.assertEqual(data["items"], [])
+                        self.assertEqual(
+                            start.call_args.args, (project.id, 1, task.id, "route")
+                        )
+                        self.assertIn(CITED.url, start.call_args.kwargs["guidance"])
+                        self.assertIn(
+                            "this task only", start.call_args.kwargs["guidance"]
+                        )
+                        self.assertEqual(send({**trial, "task": str(uuid4())})[0], 400)
+                        start.assert_called_once()
+                    self.assertEqual(
+                        send(
+                            {
+                                "action": "reply",
+                                "origin": CITED.url,
+                                "text": "Use it here.",
+                            }
+                        )[0],
+                        200,
+                    )
+                    status, data = send({"action": "save", "origin": CITED.url})
+                    self.assertEqual(status, 200)
+                    item_id = data["items"][0]["id"]
+                    status, data = send(
+                        {"action": "use", "id": item_id, "project": other.id}
+                    )
+                    self.assertEqual(status, 200)
+                    self.assertEqual(
+                        data["brainstorm"]["content"]["sources"][0]["library"], item_id
+                    )
+                    self.assertEqual(data["items"][0]["projects"], [other.name])
+            finally:
+                server.shutdown()
+                worker.join()
 
 
 if __name__ == "__main__":
