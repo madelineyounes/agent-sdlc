@@ -250,6 +250,40 @@ class SelectionTests(unittest.TestCase):
             ):
                 config({"implementation": [route("cline", model)]}, runners=runners)
 
+    def test_opencode_routes_to_local_providers(self):
+        runners = {**RUNNERS, "opencode": Recording("OpenCode")}
+        settings = config(
+            {"implementation": [route("opencode", "coder")]}, runners=runners
+        )
+        chosen = select(
+            settings,
+            1,
+            PROJECT,
+            "implementation",
+            runners,
+            lambda *_: {"qwen-coder:7b"},
+        )
+        self.assertEqual(
+            (chosen.runner, chosen.provider, chosen.model),
+            ("opencode", "ollama", "qwen-coder:7b"),
+        )
+        with self.assertRaisesRegex(ValueError, "can't run a hosted"):
+            config({"implementation": [route("opencode", "big")]}, runners=runners)
+        settings = validate(
+            {
+                "models": [UNSLOTH],
+                "routes": {"implementation": [route("opencode", "studio")]},
+            },
+            runners,
+        )
+        chosen = select(
+            settings, 1, PROJECT, "implementation", runners, lambda *_: {"qwen3-coder"}
+        )
+        self.assertEqual(
+            (chosen.runner, chosen.provider, chosen.model),
+            ("opencode", "unsloth", "qwen3-coder"),
+        )
+
     def test_cloud_stubs_are_not_eligible_as_local_models(self):
         with patch("coordinator.routing.urlopen") as urlopen:
             urlopen.return_value.__enter__.return_value.read.return_value = json.dumps(
@@ -522,6 +556,17 @@ class RoutedAttemptTests(unittest.TestCase):
         self.attempts.start(PROJECT, 1, "first", "scripted")
         attempt = self.finished()
         self.assertEqual((attempt.model, attempt.route), ("", ""))
+
+    def test_opencode_requires_a_route_before_creating_an_attempt(self):
+        self.runners["opencode"] = Recording("OpenCode")
+        with patch.object(
+            self.runners["opencode"],
+            "describe",
+            return_value=RunnerInfo("OpenCode", "1.19.6", True, requires_route=True),
+        ):
+            with self.assertRaisesRegex(ValueError, "Choose Routes"):
+                self.attempts.start(PROJECT, 1, "first", "opencode")
+            self.assertEqual(self.task().attempts, ())
 
     def test_manual_runner_cannot_bypass_local_only_policy(self):
         self.store.save_routing(
