@@ -234,6 +234,25 @@ class SpecTests(unittest.TestCase):
             body = {"action": "invent", "nodes": cards}
             self.assertEqual(self.request(client, body, route)[0], 400)
 
+    def test_source_suggestions_send_only_the_topic(self):
+        with (
+            self.client() as client,
+            patch(
+                "coordinator.sketch_layout.ask_structured",
+                return_value=[dict(SOURCE, origin="builder")],
+            ) as model,
+        ):
+            self.assertEqual(self.request(client, self.draft())[0], 200)
+            body = {
+                "action": "suggest_sources",
+                "topic": "Navigation",
+                "project": PROJECT["id"],
+            }
+            status, result = self.request(client, body, "/api/projects")
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["sources"], [SOURCE])
+            self.assertEqual(model.call_args.args[0], [{"topic": "Navigation"}])
+
     def test_github_sync_preserves_local_state_and_last_known_remote_status(self):
         with self.client() as client:
             self.assertEqual(self.request(client, self.draft())[0], 200)
