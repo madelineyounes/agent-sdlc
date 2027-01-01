@@ -112,7 +112,7 @@ export function researchView(context) {
           form.querySelector("button").disabled = false;
         }
       } },
-      field("Research topic", h("input", { name: "topic", required: true, maxlength: 240 })),
+      field("What should the sources cover?", h("input", { name: "topic", required: true, maxlength: 240 })),
       h("p", { class: "muted" }, "Only this topic goes to the configured OpenAI service. Check each link and claim before keeping it."),
       h("button", { class: "button" }, "Ask AI for sources")),
       h("nav", { class: "segments", "aria-label": "Show references" }, Object.entries(filters).map(([key, [text]]) =>
