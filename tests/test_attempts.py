@@ -244,7 +244,8 @@ class AttemptTests(unittest.TestCase):
     def test_discussion_keeps_work_paused(self):
         asked = self.ask()
         with patch(
-            "coordinator.sketch_layout._ask", return_value=[{"reply": "Blue matches."}]
+            "coordinator.sketch_layout.ask_structured",
+            return_value=[{"reply": "Blue matches."}],
         ):
             self.attempts.follow_up("p", 1, asked.id, "Why blue?")
         [latest] = self.task("first").attempts
