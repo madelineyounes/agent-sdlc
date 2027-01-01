@@ -56,6 +56,19 @@ function comments(attempt, { act }) {
       ? h("ul", { class: "plain stack" }, attempt.comments.map(note => h("li", { class: note.resolved ? "comment resolved" : "comment" },
         h("p", { class: "small muted" }, `On ${anchorText(note.anchor)} · ${new Date(note.at).toLocaleString()}${note.resolved ? " · Resolved" : ""}`),
         h("p", {}, note.text),
+        h("button", { class: "button", type: "button", onclick: () => {
+          const reason = document.querySelector('form[data-key="answer-' + attempt.id + '"] textarea[name="reason"]');
+          const next = [reason.value, note.text].filter(Boolean).join("\n");
+          if (next.length > reason.maxLength) {
+            reason.setCustomValidity("Shorten the reason before adding this comment.");
+            reason.oninput = () => reason.setCustomValidity("");
+            reason.reportValidity();
+            return;
+          }
+          reason.value = next;
+          reason.dispatchEvent(new Event("input", { bubbles: true }));
+          reason.focus();
+        } }, "Add to decision record"),
         h("button", { class: "button", type: "button", onclick: reply(note) }, "Reply"),
         h("button", { class: "button", type: "button", onclick: resolve(note, !note.resolved) }, note.resolved ? "Undo resolution" : "Resolve"))))
       : h("p", { class: "muted" }, "No comments yet. Note anything you want to remember while you decide."),
@@ -84,6 +97,11 @@ function questionPanel(task, context) {
     h("nav", { class: "tabs", "aria-label": "Decision" },
       tab(`#needs/${task.id}`, "Context", !evidence), tab(`#needs/${task.id}/evidence`, "Evidence", evidence)),
     evidence ? [
+      facts([["Verdict", question.verdict || "No verdict provided"],
+        ["Confidence", question.confidence || "Unknown"], ["How checked", question.method || "No method supplied"],
+        ["What would change it", question.reconsider || "No conditions supplied"]]),
+      (question.diffs ?? []).map(change => h("details", { class: "card" },
+        h("summary", {}, change.option + " / " + change.file), h("pre", {}, change.diff))),
       h("h3", {}, "What the agent points to"),
       question.evidence.length
         ? h("ul", {}, question.evidence.map(item => h("li", {}, webLink(item, item))))
@@ -102,6 +120,18 @@ function questionPanel(task, context) {
     evidence && h("a", { class: "button", href: `#needs/${task.id}` }, "Back to your decision"),
     h("div", { class: "stack", hidden: evidence },
       h("div", { class: "note" }, h("strong", {}, "Agent's recommendation"), h("p", {}, question.recommendation)),
+      question.comparison && h("p", {}, question.comparison),
+      question.costs?.length > 0 && facts(question.options.map((option, index) => [option, question.costs[index]])),
+      question.example && h("div", {}, h("h3", {}, "Worked example"), h("p", {}, question.example)),
+      h("details", { class: "card" }, h("summary", {}, "Discuss with Arachne"),
+        h("p", {}, "Your message and the agent's question, options and evidence go to OpenAI. Work stays paused. The reply appears in Comments."),
+        h("form", { class: "stack", "data-key": `discuss-${attempt.id}`, onsubmit: event => {
+          event.preventDefault();
+          context.act("/api/attempts", { action: "discuss", attempt: attempt.id, prompt: event.target.elements.prompt.value }, `discuss-${attempt.id}`);
+        } }, field("Your question", h("textarea", { name: "prompt", required: true, maxlength: 1000 })),
+        h("button", { type: "submit" }, "Ask Arachne"))),
+      h("button", { type: "button", class: "button", onclick: () =>
+        context.act("/api/attempts", { action: "evidence", attempt: attempt.id }) }, "Ask for more evidence"),
       decisionForm(task, attempt, context),
       comments(attempt, context)),
   ];
