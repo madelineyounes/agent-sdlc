@@ -1,4 +1,4 @@
-import { coordinatorRequest } from "./api.mjs";
+import { coordinatorRequest, saveDraft } from "./api.mjs";
 import { readSketch } from "./sketch-state.mjs";
 
 const endpoint = "/api/projects";
@@ -55,6 +55,7 @@ export function loadProject(project) {
 }
 
 export function saveProject(body) {
+  if (["brainstorm", "sketch"].includes(body.action)) return saveDraft(endpoint, body);
   return coordinatorRequest(endpoint, body);
 }
 

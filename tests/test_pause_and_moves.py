@@ -97,6 +97,20 @@ class PauseTests(unittest.TestCase):
             time.sleep(0.02)
         self.fail("The attempt did not start.")
 
+    def test_a_budget_pause_stops_running_work_without_discarding_it(self):
+        self.attempts.start("p", 1, "first", "holding")
+        first = self.running()
+        with self.store._transaction(write=True) as db:
+            db.execute("UPDATE attempts SET dollars = 1 WHERE id = ?", (first.id,))
+        self.store.save_budget("p", 2, 50, "pause")
+        self.attempts.pause_budget("p")
+        self.assertEqual(self.latest()[0].status, "paused")
+        with self.assertRaisesRegex(ValueError, "spending is paused"):
+            self.attempts.resume("p", 1, first.id, "")
+        self.store.save_budget("p", 4, 50, "pause")
+        self.attempts.resume("p", 1, first.id, "")
+        self.assertEqual(self.running().worktree, first.worktree)
+
     def test_a_paused_attempt_keeps_its_worktree_and_resumes_where_it_was(self):
         self.attempts.start("p", 1, "first", "holding")
         first = self.running()

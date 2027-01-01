@@ -1,5 +1,5 @@
 import { agentsView } from "./agents.mjs";
-import { coordinatorRequest } from "./api.mjs";
+import { coordinatorRequest, flushDrafts, saveDraft } from "./api.mjs";
 import { brainstormView } from "./brainstorm.mjs";
 import { buildView } from "./build.mjs";
 import { h, replaceView } from "./dom.mjs";
@@ -71,11 +71,48 @@ async function saveRoutes(config, form = "") {
   }
 }
 
+function showSyncFailure() {
+  const waiting = context.board.tasks.filter(task => task.github_links.some(link => link.stale));
+  const notice = document.getElementById("sync-failure");
+  if (!waiting.length) {
+    notice?.remove();
+    return;
+  }
+  const markdown = waiting.map(task => {
+    const draft = task.issue_draft;
+    return "## " + (draft?.title || task.title) + "\n\n" + (draft?.body || task.goal || task.title) +
+      "\n\n" + task.github_links.map(link => link.url).join("\n");
+  }).join("\n\n");
+  const retry = async () => {
+    for (const task of waiting) {
+      const url = kind => task.github_links.find(link => link.kind === kind)?.url ?? "";
+      if (!await act("/api/task-github-links", { id: task.id, issue: url("issue"), pull: url("pull") })) break;
+    }
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(markdown);
+      context.say("Issues copied");
+    } catch {
+      failure.textContent = "Clipboard access failed. Select and copy the Markdown below.";
+      document.getElementById("sync-failure").append(h("textarea", { readonly: true }, markdown));
+    }
+  };
+  const next = h("section", { class: "card stack", id: "sync-failure", role: "alert" },
+    h("strong", {}, "GitHub sync failed"), h("p", {}, waiting.map(task => task.title).join(", ")),
+    h("div", { class: "row" }, h("button", { class: "button", onclick: retry }, "Try again"),
+      h("button", { class: "button", onclick: copy }, "Copy issues as Markdown")));
+  if (notice) notice.replaceWith(next);
+  else document.querySelector("#main").prepend(next);
+}
+
 async function act(url, body, form = "") {
   failure.textContent = "";
   app.inert = true;
   try {
-    context.board = await context.request(url, body);
+    context.board = url === "/api/task-issue-publication" && body.action === "save"
+      ? await saveDraft(url, { project: id, revision: context.board.spec.number, ...body })
+      : await context.request(url, body);
     context.needs = context.board.needs;
     status.textContent = "Saved";
     app.inert = false;
@@ -104,10 +141,23 @@ function paint(finished = "") {
   const view = show(context);
   const { board, project, needs } = context;
   const tasks = board?.tasks ?? [];
+  const hosts = new Map([["This computer", []]]);
+  for (const model of context.routes?.config.models ?? []) {
+    const name = model.host === "hosted" ? "Hosted" : model.url || "This computer";
+    if (!hosts.has(name)) hosts.set(name, []);
+  }
+  for (const task of tasks) {
+    const current = task.attempts[0];
+    if (!current || !active.includes(current.status)) continue;
+    const host = current.host === "hosted" ? "Hosted" : current.address || "This computer";
+    if (!hosts.has(host)) hosts.set(host, []);
+    hosts.get(host).push({ id: current.id, title: task.title });
+  }
   const heading = h("div", {}, view.kicker, h("h1", { tabindex: -1 }, view.heading ?? view.title), view.lead && h("p", { class: "muted" }, view.lead));
   document.title = `${view.title} · ${project.name} · Arachne`;
   replaceView(app, [
     sidebar(project, ["dependencies", "timeline"].includes(name) ? "roadmap" : name === "health" ? "agents" : name, {
+      hosts: [...hosts], checkout: board?.checkout,
       running: tasks.filter(({ state }) => state === "In progress").length,
       needs: needs.length,
       ready: needs.filter(({ kind }) => kind === "merge").length,
@@ -115,12 +165,27 @@ function paint(finished = "") {
     h("div", { class: "mat" },
       h("header", { class: "bar" }, h("span", {}, `${project.name} / ${view.title}`),
         h("div", { class: "row" }, view.note && h("span", {}, view.note), view.actions)),
+      board?.budget?.reached && h("p", { class: "note", role: "alert" },
+        `Project spending reached ${board.budget.share}% of $${board.budget.amount}. `,
+        board.budget.behavior === "pause" ? "Work paused. " : "", h("a", { href: "#settings/budgets" }, "Review budget")),
       h("main", { class: view.mat ? "on-mat" : "sheet", id: "main" }, view.mat ? [heading, view.tabs, view.body] : [view.tabs, heading, view.body])),
   ], finished);
+  if (board?.tasks.some(task => task.github_links.some(link => link.stale))) showSyncFailure();
+  if (name === "settings" && context.route[1] && !finished) {
+    document.getElementById("settings-" + context.route[1])?.scrollIntoView({ block: "nearest" });
+  }
 }
 
 async function load() {
   const query = new URLSearchParams({ project: id });
+  const drafts = await flushDrafts(id).catch(error => {
+    if (error instanceof TypeError) throw error;
+    context.fail(new Error("Draft retained in this browser. " + error.message));
+    return {};
+  });
+  if (drafts.sketch) delete context.local.board;
+  Object.assign(context, drafts);
+  if (Object.keys(drafts).length) context.say("Offline drafts saved");
   const spec = await coordinatorRequest(`/api/spec?${query}`);
   context.spec = spec;
   if (spec.approved) {
@@ -141,7 +206,7 @@ async function load() {
     context.board = null;
     context.needs = projects.find(project => project.id === id)?.needs ?? [];
   }
-  const now = JSON.stringify([context.spec, context.board, context.needs, context.build, context.routes, context.reviewMap]);
+  const now = JSON.stringify([context.sketch?.version, context.brainstorm?.version, context.spec, context.board, context.needs, context.build, context.routes, context.reviewMap]);
   if (now !== shown || !context.route) {
     shown = now;
     paint();
@@ -183,6 +248,7 @@ addEventListener("hashchange", () => {
   const [name, selected] = context.route;
   if (context.project) save("lastView", location.hash.slice(1) || "overview");
   // Move to what was opened, so a keyboard or screen reader starts there.
+  if (name === "settings" && selected) document.getElementById("settings-" + selected)?.scrollIntoView();
   if (name === "roadmap" && selected && selected !== part) {
     const panel = document.querySelector("#task-panel-title");
     panel?.scrollIntoView({ block: "start" });
@@ -195,6 +261,7 @@ addEventListener("hashchange", () => {
   }
 });
 addEventListener("focus", refresh);
+addEventListener("online", refresh);
 
 app.replaceChildren(h("main", { class: "sheet" }, loadingState()));
 try {

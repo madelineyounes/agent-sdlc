@@ -1,4 +1,4 @@
-import { coordinatorRequest } from "./api.mjs";
+import { coordinatorRequest, saveDraft } from "./api.mjs";
 import { brainstormContent } from "./brainstorm.mjs";
 import { field, h } from "./dom.mjs";
 import { emptyState } from "./shell.mjs";
@@ -26,7 +26,8 @@ export function compareCriteria(latest, approved) {
 
 async function send(context, body, finished) {
   try {
-    context.spec = await coordinatorRequest("/api/spec", body);
+    const sendDraft = body.action === "save" ? saveDraft : coordinatorRequest;
+    context.spec = await sendDraft("/api/spec", body);
     if (body.action === "save") context.local.fromNotes = null;
     await context.reload();
     context.say("Saved");
