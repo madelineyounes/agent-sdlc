@@ -885,6 +885,15 @@ def create_server(
             elif body["action"] == "start":
                 task = _project_id(body["id"])
                 attempts.start(project, revision, task, _text(body["runner"], limit=40))
+            elif body["action"] in ("discuss", "evidence"):
+                prompt = (
+                    _text(body["prompt"], limit=1000)
+                    if body["action"] == "discuss"
+                    else ""
+                )
+                attempts.follow_up(
+                    project, revision, _project_id(body["attempt"]), prompt
+                )
             elif body["action"] == "answer":
                 key = _project_id(body["attempt"])
                 answer = _text(body["answer"], limit=2_000)

@@ -638,6 +638,12 @@ class QuestionTests(unittest.TestCase):
                 path.write_text(json.dumps(bad), encoding="utf-8")
                 with self.subTest(str(bad)[:60]), self.assertRaises(ValueError):
                     take_question(root)
+            good.update(
+                costs=["one day", "two days"],
+                example="Try A",
+                confidence="high",
+                diffs=[{"option": "A", "file": "a.txt", "diff": "+hello"}],
+            )
             path.write_text(json.dumps(good), encoding="utf-8")
             self.assertEqual(take_question(root).options, ("A", "B"))
             self.assertFalse(path.exists())

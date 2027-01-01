@@ -502,6 +502,14 @@ class Question:
     options: tuple[str, ...]
     evidence: tuple[str, ...] = ()
     version: int = 1
+    comparison: str = ""
+    example: str = ""
+    costs: tuple[str, ...] = ()
+    verdict: str = ""
+    confidence: str = ""
+    method: str = ""
+    reconsider: str = ""
+    diffs: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1934,7 +1942,13 @@ class Store:
                 raise ValueError("An attempt cannot move to a different task.")
 
     def create_attempt(
-        self, project_id: str, revision: int, attempt: Attempt, owner_pid: int
+        self,
+        project_id: str,
+        revision: int,
+        attempt: Attempt,
+        owner_pid: int,
+        *,
+        evidence_for: str = "",
     ) -> tuple[BoardTask, SpecRevision]:
         """Save an attempt and its place in the queue before anything launches."""
         with self._transaction(write=True) as db:
@@ -1955,14 +1969,35 @@ class Store:
             if task.needs_review:
                 raise ValueError("Confirm this task against the new spec first.")
             latest = task.attempts[0] if task.attempts else None
-            if latest and latest.decision and not latest.decision.answer:
+            gathering = bool(
+                evidence_for
+                and latest
+                and latest.id == evidence_for
+                and attempt.continues == evidence_for
+                and latest.status == "needs_input"
+                and latest.decision
+                and not latest.decision.answer
+            )
+            if evidence_for and not gathering:
+                raise ValueError("Choose the current unanswered question.")
+            if (
+                latest
+                and latest.decision
+                and not latest.decision.answer
+                and not gathering
+            ):
                 raise ValueError("Answer this task's question first.")
             if attempt.continues and (not latest or latest.id != attempt.continues):
                 raise ValueError("Work already went on from this decision.")
             paused = latest and latest.status == "paused"
             resuming = paused and attempt.continues == latest.id
             startable = ("Ready", "In review")
-            if task.state not in startable and not resuming and not task.route_wait:
+            if (
+                task.state not in startable
+                and not resuming
+                and not gathering
+                and not task.route_wait
+            ):
                 raise ValueError(f"This task is already {task.state.lower()}.")
             db.execute(
                 "DELETE FROM route_waits WHERE project_id = ? AND task_id = ?",
@@ -2164,6 +2199,8 @@ class Store:
         data = json.loads(row[0])
         for name in ("options", "evidence"):
             data[name] = tuple(data[name])
+        for name in ("costs", "diffs"):
+            data[name] = tuple(data.get(name, ()))
         return Decided(Question(**data), row[1], row[2])
 
     def answer_question(

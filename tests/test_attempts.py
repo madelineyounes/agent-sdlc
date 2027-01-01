@@ -4,6 +4,7 @@ import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from coordinator.attempts import Attempts, allowed_checkout, find_checkout
 from coordinator.runners import QUESTION_FILE, CodexRunner, ScriptedRunner
@@ -239,6 +240,28 @@ class AttemptTests(unittest.TestCase):
         with self.assertRaises(StaleRevision):
             self.attempts.answer("p", 1, asked.id, "Red", "Changed my mind.")
         self.assertEqual(len(self.task("first").attempts), 2)
+
+    def test_discussion_keeps_work_paused(self):
+        asked = self.ask()
+        with patch(
+            "coordinator.sketch_layout._ask", return_value=[{"reply": "Blue matches."}]
+        ):
+            self.attempts.follow_up("p", 1, asked.id, "Why blue?")
+        [latest] = self.task("first").attempts
+        self.assertEqual(latest.status, "needs_input")
+        self.assertIn("Blue matches.", latest.comments[0].text)
+        self.assertFalse(latest.decision.answer)
+
+    def test_more_evidence_keeps_the_decision_unanswered(self):
+        asked = self.ask()
+        self.wait_for_no_slots()
+        self.attempts.follow_up("p", 1, asked.id)
+        done = self.wait_for("succeeded", "failed", "needs_input")
+        self.assertEqual(done.continues, asked.id)
+        self.assertEqual(done.worktree, asked.worktree)
+        self.assertFalse(self.task("first").attempts[1].decision.answer)
+        with self.assertRaises(ValueError):
+            self.attempts.follow_up("p", 1, asked.id)
 
     def test_a_saved_answer_survives_a_restart_and_is_used_once(self):
         asked = self.ask()
