@@ -159,13 +159,44 @@ def take_question(worktree: Path) -> Question | None:
         data = json.loads(path.read_text(encoding="utf-8"))
         texts = [data["question"], data["recommendation"]]
         lists = [data["options"], data.get("evidence", [])]
+        details = {
+            name: data.get(name, "")
+            for name in (
+                "comparison",
+                "example",
+                "verdict",
+                "confidence",
+                "method",
+                "reconsider",
+            )
+        }
+        costs = data.get("costs", [])
+        diffs = data.get("diffs", [])
         valid = (
-            all(isinstance(values, list) for values in lists)
+            all(
+                isinstance(value, str) and len(value) <= 2000
+                for value in details.values()
+            )
+            and isinstance(costs, list)
+            and (not costs or len(costs) == len(lists[0]))
+            and isinstance(diffs, list)
+            and len(diffs) <= 24
+            and all(
+                isinstance(change, dict)
+                and set(change) == {"option", "file", "diff"}
+                and change["option"] in lists[0]
+                and all(
+                    isinstance(value, str) and value.strip()
+                    for value in change.values()
+                )
+                for change in diffs
+            )
+            and all(isinstance(values, list) for values in lists)
             and 1 <= len(lists[0]) <= 4
             and len(lists[1]) <= 10
             and all(
                 isinstance(text, str) and 0 < len(text.strip()) <= 2_000
-                for text in [*texts, *lists[0], *lists[1]]
+                for text in [*texts, *lists[0], *lists[1], *costs]
             )
         )
     except (AttributeError, KeyError, TypeError, ValueError):
@@ -173,7 +204,9 @@ def take_question(worktree: Path) -> Question | None:
     if not valid:
         raise ValueError("The agent asked a question that could not be read.")
     path.unlink()
-    return Question(*texts, *map(tuple, lists))
+    return Question(
+        *texts, *map(tuple, lists), **details, costs=tuple(costs), diffs=tuple(diffs)
+    )
 
 
 class Session(Protocol):
