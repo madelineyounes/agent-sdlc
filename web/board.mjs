@@ -44,7 +44,8 @@ export function sketchBoard(context) {
   let saving = false;
   let asking = false;
   let preview;
-  let selected = context.route?.[1] ? [context.route[1]] : [];
+  let selected = [];
+  let openedRoute;
   let tool = "select";
   let arrowFrom;
   let editing;
@@ -562,6 +563,14 @@ export function sketchBoard(context) {
         return failure.message;
       }
     },
-    refresh: () => select(selected),
+    refresh() {
+      const target = context.route?.[1];
+      if (target && openedRoute !== context.route && buttons.has(target)) {
+        selected = [target];
+        requestAnimationFrame(() => buttons.get(target)?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+      }
+      openedRoute = context.route;
+      select(selected);
+    },
   };
 }

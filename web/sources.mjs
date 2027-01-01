@@ -45,7 +45,7 @@ export function usedIn(source, { spec, board, sketch }) {
       places.push({ label: `Brainstorm: ${group.name}`, href: `#brainstorm/${id}` });
     }
     if (matches.length) continue;
-    if (cites(text)) places.push({ label: `Brainstorm: ${text.split("\n")[0]}`, href: "#brainstorm" });
+    places.push({ label: `Brainstorm: ${text.split("\n")[0]}`, href: id ? `#brainstorm/${id}` : "#brainstorm" });
   }
   return places;
 }

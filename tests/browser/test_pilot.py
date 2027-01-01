@@ -476,6 +476,27 @@ class PilotTests(unittest.TestCase):
         ).not_to_be_checked()
         self.assertEqual(self.problems, [])
 
+    def test_a_reference_returns_to_the_citing_card_on_an_opened_board(self):
+        project, _ = self.pantry()
+        page = self.page
+        self.open(f"/web/project.html?project={project.id}#brainstorm")
+        page.get_by_text("Plain notes", exact=True).first.click()
+        page.locator("textarea[name=notes]").fill(
+            "Dates https://example.org/calendar\nOther"
+        )
+        self.click("Add to the board")
+        nodes = page.locator(".sketch-node")
+        expect(nodes).to_have_count(2)
+        expect(page.get_by_text("Sketch saved.")).to_be_visible()
+        nodes.last.click()
+        self.click("Research", "link", exact=True)
+        page.get_by_label("Title", exact=True).fill("Date source")
+        page.get_by_label("URL").fill("https://example.org/calendar")
+        page.get_by_label("Title", exact=True).press("Enter")
+        page.get_by_role("link", name="Brainstorm: Dates").click()
+        expect(nodes.first).to_have_attribute("aria-pressed", "true")
+        expect(nodes.last).to_have_attribute("aria-pressed", "false")
+
     def test_planning_screens_work_by_keyboard(self):
         project, _ = self.pantry()
         page = self.page
