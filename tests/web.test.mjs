@@ -9,6 +9,7 @@ import { configuredRoutes, median, routeHealth, routeKey, routeLabel, sharedTask
 import { markdownBlocks } from "../web/markdown.mjs";
 import { hoursText, needLink, projectEstimates, projectTotals, recentActivity } from "../web/overview.mjs";
 import { addRoute, effectiveRoutes, hostChoice, moveRoute, removeRoute, routeText, serverFor, setLocalOnly, withModel, withoutModel } from "../web/routes.mjs";
+import { projectEditorUrl } from "../web/shell.mjs";
 import { siteName, topicGroups, usedIn } from "../web/sources.mjs";
 import { compareCriteria, criteriaRows } from "../web/spec.mjs";
 import { contrast, frameGroups, frameId, framePosition, moveFrame, onColour, parseLines, photoTheme, readability, reorderFrame } from "../web/uispec.mjs";
@@ -451,4 +452,10 @@ test("a local model names Ollama or Unsloth, and health asks the server it uses"
   const attempt = { id: "a", runner_id: "codex", runner: "Codex", model: "qwen3", host: "local", provider: "unsloth", address: unsloth.url, status: "succeeded", created_at: "", finished_at: "", events: [] };
   assert.equal(routeKey(attempt), "codex|qwen3|local|unsloth");
   assert.notEqual(routeKey(attempt), routeKey({ ...attempt, provider: "" }));
+});
+
+test("the project editor link preserves drive letters and escapes path data", () => {
+  assert.equal(projectEditorUrl("D:\\My app\\a#b%3A", ""), "vscode://file/D:/My%20app/a%23b%253A");
+  assert.equal(projectEditorUrl("/srv/team:one/a:b?x", ""), "vscode://file/srv/team%3Aone/a%3Ab%3Fx");
+  assert.equal(projectEditorUrl("", "https://github.com/owner/project"), "vscode://vscode.git/clone?url=https%3A%2F%2Fgithub.com%2Fowner%2Fproject");
 });

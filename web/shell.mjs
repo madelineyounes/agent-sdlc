@@ -49,6 +49,14 @@ export function cleanLogo(size = 44) {
     svg("path", { class: "face", d: "M32 14C29 20 24 21.500 23.500 27C23.500 35.500 27.500 43 32 43C36.500 43 40.500 35.500 40.500 27C40 21.500 35 20 32 14Z" }));
 }
 
+export function projectEditorUrl(checkout, repository) {
+  if (!checkout) return "vscode://vscode.git/clone?url=" + encodeURIComponent(repository);
+  const path = checkout.replaceAll("\\", "/").replace(/^\//, "");
+  const drive = /^[a-z]:\//i.test(path) ? path.slice(0, 2) : "";
+  const encoded = path.slice(drive.length).split("/").map(encodeURIComponent).join("/");
+  return `vscode://file/${drive}${encoded}`;
+}
+
 export function sidebar(project, active, { running = 0, needs = 0, ready = 0, hosts = [], checkout = "" } = {}) {
   const query = `?${new URLSearchParams({ project: project.id })}`;
   const workspace = view => `/web/project.html${query}#${view}`;
@@ -81,7 +89,7 @@ export function sidebar(project, active, { running = 0, needs = 0, ready = 0, ho
     hosts.length > 0 && group("Hosts", hosts.map(([name, attempts]) =>
       h("li", {}, h("strong", {}, name), attempts.length ? attempts.map(({ id, title }) =>
         h("a", { href: workspace("agents/" + id) }, title)) : h("span", {}, "Idle")))),
-    (checkout || project.repository) && h("a", { href: checkout ? "vscode://file/" + checkout.replaceAll("\\", "/").replace(/^\//, "").split("/").map(encodeURIComponent).join("/").replaceAll("%3A", ":") : "vscode://vscode.git/clone?url=" + encodeURIComponent(project.repository) }, checkout ? "Open project in VS Code" : "Clone in VS Code"),
+    (checkout || project.repository) && h("a", { href: projectEditorUrl(checkout, project.repository) }, checkout ? "Open project in VS Code" : "Clone in VS Code"),
     h("ul", {}, item("settings", "Settings", workspace("settings"))));
 }
 
