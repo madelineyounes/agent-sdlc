@@ -29,34 +29,6 @@ function decisionForm(task, attempt, { act }) {
   return form;
 }
 
-<<<<<<< HEAD
-function askArachneForm(attempt) {
-  const commentId = `arachne-${attempt.id}-discussion`;
-  return h("section", { class: "card stack", style: "margin-top: 20px" },
-    h("h3", {}, "Discuss with Arachne"),
-    h("p", { class: "muted" }, "Work stays paused while you talk it through"),
-    h("div", { class: "row stack" }, 
-      h("label", { for: "ask-arachne" }, h("textarea", { 
-        id: "ask-arachne", 
-        rows: 3, 
-        placeholder: 'Ask a question about this decision...',
-        oninput: event => {
-          const askBtn = document.getElementById('ask-btn');
-          askBtn.disabled = !event.target.value.trim();
-        }
-      }), "Ask Arachne about this decision"),
-      h("button", { id: "ask-btn", type: "button", disabled: true, onclick: () => {} }, "Ask"),
-    ),
-    h("details", { open: true },
-      h("summary", {}, "Tips for discussing"),
-      h("div", { class: "row stack" },
-        h("button", { type: "button" }, "Explain time zones simply"),
-        h("button", { type: "button" }, "What would you choose, and why?"),
-        h("button", { type: "button" }, "Show me the failing test"),
-      )
-    )
-  );
-=======
 const anchorText = anchor => ({ question: "the question", recommendation: "the recommendation" })[anchor] ?? `“${anchor}”`;
 
 // Comments on parts of a question, saved in the coordinator.
@@ -68,6 +40,15 @@ function comments(attempt, { act }) {
     const { anchor, text } = event.target.elements;
     act("/api/attempts", { action: "comment", attempt: attempt.id, anchor: anchor.value, text: text.value }, key);
   };
+  const reply = note => () => {
+    const form = document.querySelector(`form[data-key="${key}"]`);
+    const { anchor, text } = form.elements;
+    anchor.value = note.anchor;
+    const quote = note.text.split("\n").at(-1).slice(0, 120);
+    text.value = `Re: "${quote}"\n${text.value}`;
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+    text.focus();
+  };
   const resolve = (note, resolved) => () => act("/api/attempts", { action: "resolve", comment: note.id, resolved });
   return h("section", { class: "stack", "aria-labelledby": `comments-${attempt.id}` },
     h("h3", { id: `comments-${attempt.id}` }, `Comments · ${attempt.comments.filter(note => !note.resolved).length} open`),
@@ -75,14 +56,14 @@ function comments(attempt, { act }) {
       ? h("ul", { class: "plain stack" }, attempt.comments.map(note => h("li", { class: note.resolved ? "comment resolved" : "comment" },
         h("p", { class: "small muted" }, `On ${anchorText(note.anchor)} · ${new Date(note.at).toLocaleString()}${note.resolved ? " · Resolved" : ""}`),
         h("p", {}, note.text),
-        h("button", { class: "button", type: "button", onclick: resolve(note, !note.resolved) }, note.resolved ? "Reopen" : "Resolve"))))
+        h("button", { class: "button", type: "button", onclick: reply(note) }, "Reply"),
+        h("button", { class: "button", type: "button", onclick: resolve(note, !note.resolved) }, note.resolved ? "Undo resolution" : "Resolve"))))
       : h("p", { class: "muted" }, "No comments yet. Note anything you want to remember while you decide."),
     h("form", { class: "stack", "data-key": key, onsubmit: add },
       field("About", h("select", { name: "anchor" },
         ["question", "recommendation", ...question.options].map(anchor => h("option", { value: anchor }, anchorText(anchor))))),
       field("Comment", h("textarea", { name: "text", rows: 2, required: true, maxlength: 4000 })),
       h("button", { class: "button", type: "submit" }, "Add comment")));
->>>>>>> 200ffd287972cbcc493b52437a9a327316b8c6b4
 }
 
 function questionPanel(task, context) {
