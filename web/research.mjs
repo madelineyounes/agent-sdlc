@@ -1,3 +1,4 @@
+import { saveProject } from "./projects.mjs";
 import { brainstormContent, saveBrainstorm } from "./brainstorm.mjs";
 import { field, h, webLink } from "./dom.mjs";
 import { emptyState } from "./shell.mjs";
@@ -23,7 +24,7 @@ function edit(context, index) {
 
 function row(context, { source, index }) {
   const { sources } = brainstormContent(context);
-  const places = usedIn(source, context.spec);
+  const places = usedIn(source, context);
   const without = sources.filter((_, other) => other !== index);
   const ai = source.origin === "ai";
   const action = (text, label, work) => h("button", { class: "link", type: "button", "aria-label": `${label}: ${source.title}`, onclick: work }, text);
@@ -31,7 +32,7 @@ function row(context, { source, index }) {
     h("th", { scope: "row" }, source.url ? webLink(source.url, source.title) : h("span", {}, source.title), h("br"),
       h("span", { class: "small muted" }, source.library ? "From your Library" : siteName(source.url) || "Note · no link")),
     h("td", {}, source.claim || h("span", { class: "muted" }, "No claim yet")),
-    h("td", {}, places.length ? places.map(place => h("a", { href: "#specs" }, place)).reduce((all, link) => [...all, all.length ? ", " : "", link], [])
+    h("td", {}, places.length ? places.map(({ href, label }) => h("a", { href }, label)).reduce((all, link) => [...all, all.length ? ", " : "", link], [])
       : h("span", { class: "muted" }, "Not used yet")),
     h("td", {}, h("span", { class: ai ? "pill suggestion" : "pill" }, ai ? "AI suggestion" : "You"),
       h("span", { class: "row small" },
@@ -92,6 +93,28 @@ export function researchView(context) {
     lead: `${plural(groups.length, "topic")} · ${plural(sources.length, "reference")} · ${plural(suggestions, "AI suggestion")} to review`,
     actions: [h("button", { class: "primary", type: "button", onclick: () => edit(context, undefined) }, "Add reference")],
     body: [
+      h("form", { class: "card stack", onsubmit: async event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const topic = form.elements.topic.value.trim();
+        form.querySelector("button").disabled = true;
+        try {
+          const result = await saveProject({ action: "suggest_sources", project: context.project.id, topic });
+          const next = [...brainstormContent(context).sources];
+          for (const item of result.sources) {
+            if (!next.some(source => source.url === item.url)) next.push(item);
+          }
+          if (next.length === brainstormContent(context).sources.length) context.say("No new sources found");
+          else if (await change(context, next)) location.hash = '#research/ai';
+        } catch (failure) {
+          context.fail(failure);
+        } finally {
+          form.querySelector("button").disabled = false;
+        }
+      } },
+      field("What should the sources cover?", h("input", { name: "topic", required: true, maxlength: 240 })),
+      h("p", { class: "muted" }, "Only this topic goes to the configured OpenAI service. Check each link and claim before keeping it."),
+      h("button", { class: "button" }, "Ask AI for sources")),
       h("nav", { class: "segments", "aria-label": "Show references" }, Object.entries(filters).map(([key, [text]]) =>
         h("a", { href: key ? `#research/${key}` : "#research", "aria-current": key === filter && "page" }, text))),
       shown.length ? groups.map(({ topic, rows }) => h("section", { class: "stack", "aria-label": topic || "No topic" },
