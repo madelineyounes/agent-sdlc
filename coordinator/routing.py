@@ -42,6 +42,7 @@ RUNNER_HOSTS = {
     "claude": ("hosted",),
     "codex": ("local", "hosted"),
     "cline": (),
+    "opencode": ("local",),
 }
 HOSTS = ("local", "hosted")
 # The servers that run local models: the variable that moves each one, where it
@@ -54,7 +55,7 @@ PROVIDERS = {
 # Read only to ask Unsloth for its models and to hand to the runner that uses it.
 UNSLOTH_KEY = "AGENT_SDLC_UNSLOTH_API_KEY"
 # Runners Arachne can point at an Unsloth server. Others use Ollama or nothing local.
-UNSLOTH_RUNNERS = ("scripted", "codex")
+UNSLOTH_RUNNERS = ("scripted", "codex", "opencode")
 KEY = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}")
 MAX_CONTEXT = 10_000_000
@@ -186,7 +187,7 @@ def validate(content: object, runners: Mapping[str, object]) -> dict:
                 if _unsupported(entry["runner"], model):
                     raise ValueError(
                         f"{entry['runner']} can't use a model served by Unsloth."
-                        " Choose Codex or another model."
+                        " Choose Codex, OpenCode or another model."
                     )
     paused = content.get("paused", [])
     if not isinstance(paused, list) or len(paused) > 50:

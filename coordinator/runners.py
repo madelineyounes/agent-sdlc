@@ -13,12 +13,12 @@ from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from tempfile import TemporaryFile
+from tempfile import TemporaryDirectory, TemporaryFile
 from threading import Event, Thread
 from typing import Protocol
 from uuid import UUID, uuid4
 
-from coordinator.routing import provider_url
+from coordinator.routing import PROVIDERS, UNSLOTH_KEY, installed_models, provider_url
 from coordinator.slots import run_in_slot
 from coordinator.store import Question, Store
 from coordinator.worktrees import allocate_worktree
@@ -110,6 +110,7 @@ class RunnerInfo:
     stop: bool = False
     detail: str = ""
     spend_limit: bool = False
+    requires_route: bool = False
 
 
 @dataclass(frozen=True)
@@ -717,12 +718,203 @@ class ClineRunner:
         )
 
 
+class OpenCodeSession(CliSession):
+    def __init__(
+        self,
+        request: RunRequest,
+        process: subprocess.Popen[str],
+        config: TemporaryDirectory,
+    ):
+        super().__init__(request, process)
+        self.config = config
+
+    def _translate(self, data: dict) -> Iterator[RunnerEvent]:
+        kind = data.get("type")
+        session = data.get("sessionID")
+        if (
+            self.session is None
+            and isinstance(session, str)
+            and re.fullmatch(r"ses_[A-Za-z0-9]{1,100}", session)
+        ):
+            self.session = session
+            yield self._event("started")
+        if kind == "error" and session in (None, self.session):
+            self.failed = True
+        if not self.session or session != self.session:
+            return
+        if kind == "step_start":
+            self.completed = False
+        elif kind in ("text", "tool_use", "reasoning"):
+            yield self._event("progress", "OpenCode completed a step.")
+        elif kind == "step_finish":
+            part = data.get("part")
+            if not isinstance(part, dict):
+                return
+            self.completed = part.get("reason") == "stop"
+            tokens = part.get("tokens")
+            tokens = tokens if isinstance(tokens, dict) else {}
+            cache = tokens.get("cache")
+            cache = cache if isinstance(cache, dict) else {}
+            step = _usage(
+                {
+                    "usage": {
+                        "input_tokens": tokens.get("input"),
+                        "output_tokens": tokens.get("output"),
+                        "cache_read_input_tokens": cache.get("read"),
+                        "cache_creation_input_tokens": cache.get("write"),
+                    },
+                    "total_cost_usd": part.get("cost"),
+                }
+            )
+            if self.usage is None:
+                self.usage = step
+            else:
+
+                def total(old, new):
+                    return old + new if old is not None and new is not None else None
+
+                self.usage = Usage(
+                    total(self.usage.dollars, step.dollars),
+                    total(self.usage.input_tokens, step.input_tokens),
+                    total(self.usage.output_tokens, step.output_tokens),
+                )
+
+    def _terminate(self) -> None:
+        try:
+            super()._terminate()
+        finally:
+            self.config.cleanup()
+
+
+class OpenCodeRunner:
+    environment: tuple[str, ...] = ()
+
+    def __init__(self, command: tuple[str, ...] | None = None):
+        self.command = command if command is not None else self._discover()
+
+    @staticmethod
+    def _discover() -> tuple[str, ...]:
+        if sys.platform == "win32":
+            shim = shutil.which("opencode.cmd")
+            if shim:
+                root = (
+                    Path(shim).parent / "node_modules" / "opencode-ai" / "node_modules"
+                )
+                for package in (
+                    "opencode-windows-x64",
+                    "opencode-windows-arm64",
+                    "opencode-windows-x64-baseline",
+                ):
+                    native = root / package / "bin" / "opencode.exe"
+                    if native.is_file():
+                        return (str(native),)
+        executable = shutil.which(
+            "opencode.exe" if sys.platform == "win32" else "opencode"
+        )
+        return (executable,) if executable else ()
+
+    def describe(self) -> RunnerInfo:
+        version = _version(self.command, self.environment) if self.command else None
+        if not version:
+            return RunnerInfo(
+                "OpenCode", "", False, detail="Install the native OpenCode CLI."
+            )
+        if not version.startswith("1."):
+            return RunnerInfo(
+                "OpenCode",
+                version,
+                False,
+                detail="Use OpenCode 1.x; its JSON CLI and local provider config are supported.",
+            )
+        return RunnerInfo(
+            "OpenCode",
+            version,
+            True,
+            detail="Choose an Ollama or Unsloth model in Settings → Routes. Resume and stop are not verified.",
+            requires_route=True,
+        )
+
+    def start(self, request: RunRequest, resume: str | None = None) -> OpenCodeSession:
+        if resume is not None:
+            raise ValueError("OpenCode resume has not been verified.")
+        provider = request.provider or "ollama"
+        if not request.local or provider not in PROVIDERS or not request.model:
+            raise ValueError(
+                "Choose Routes and configure an Ollama or Unsloth model for OpenCode."
+            )
+        address = provider_url(provider, request.address)
+        name = PROVIDERS[provider][2]
+        if request.model not in (installed_models(provider, address) or set()):
+            raise ValueError(f"OpenCode requires an installed local {name} model.")
+        info = self.describe()
+        if not info.available:
+            raise ValueError(info.detail)
+        model = request.model
+        context = int(os.environ.get("AGENT_SDLC_OPENCODE_CONTEXT", "32768"))
+        output = int(os.environ.get("AGENT_SDLC_OPENCODE_OUTPUT", "16384"))
+        if not 0 < output < context:
+            raise ValueError(
+                "OpenCode output tokens must be positive and smaller than its context window."
+            )
+        options = {"baseURL": f"{address}/v1"}
+        key = os.environ.get(UNSLOTH_KEY, "") if provider == "unsloth" else ""
+        if provider == "unsloth":
+            options["apiKey"] = "{env:UNSLOTH_API_KEY}"
+        settings = {
+            "enabled_providers": [provider],
+            "model": f"{provider}/{model}",
+            "provider": {
+                provider: {
+                    "npm": "@ai-sdk/openai-compatible",
+                    "name": name,
+                    "options": options,
+                    "models": {
+                        model: {
+                            "name": model,
+                            "limit": {"context": context, "output": output},
+                            "tool_call": True,
+                        }
+                    },
+                }
+            },
+            "permission": {"webfetch": "deny", "websearch": "deny"},
+        }
+        config = TemporaryDirectory(
+            prefix="arachne-opencode-", ignore_cleanup_errors=True
+        )
+        overrides = {
+            "XDG_CONFIG_HOME": config.name,
+            "OPENCODE_CONFIG_CONTENT": json.dumps(settings),
+            "OPENCODE_DISABLE_PROJECT_CONFIG": "true",
+            "OPENCODE_DISABLE_MODELS_FETCH": "true",
+            "OPENCODE_DISABLE_AUTOUPDATE": "true",
+        }
+        if key:
+            overrides["UNSLOTH_API_KEY"] = key
+        args = [
+            *self.command,
+            "run",
+            "--pure",
+            "--format",
+            "json",
+            "--model",
+            f"{provider}/{model}",
+        ]
+        try:
+            process = _launch(args, request, self.environment, overrides=overrides)
+        except BaseException:
+            config.cleanup()
+            raise
+        return OpenCodeSession(request, process, config)
+
+
 def local_runners() -> dict[str, Runner]:
     return {
         "scripted": ScriptedRunner(),
         "claude": ClaudeCodeRunner(),
         "codex": CodexRunner(),
         "cline": ClineRunner(),
+        "opencode": OpenCodeRunner(),
     }
 
 
@@ -730,7 +922,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Observe a coding runner in a worktree."
     )
-    parser.add_argument("runner", choices=("scripted", "codex", "claude", "cline"))
+    parser.add_argument(
+        "runner", choices=("scripted", "codex", "claude", "cline", "opencode")
+    )
+    parser.add_argument("--model", help="Local model for OpenCode.")
+    parser.add_argument(
+        "--provider",
+        choices=PROVIDERS,
+        default="ollama",
+        help="Local provider for OpenCode.",
+    )
     parser.add_argument("worktree", type=Path)
     parser.add_argument("--codex-executable", type=Path)
     parser.add_argument("--starting-commit", help="Full commit ID for a new worktree.")
@@ -756,6 +957,8 @@ def main() -> int:
         runner = ClaudeCodeRunner()
     elif options.runner == "cline":
         runner = ClineRunner()
+    elif options.runner == "opencode":
+        runner = OpenCodeRunner()
     else:
         executable = options.codex_executable
         if (
@@ -774,7 +977,14 @@ def main() -> int:
             worktree = allocate_worktree(
                 worktree, options.worktree_root, attempt, options.starting_commit
             )
-        request = RunRequest(str(attempt), worktree, brief)
+        request = RunRequest(
+            str(attempt),
+            worktree,
+            brief,
+            model=options.model or "",
+            local=options.runner == "opencode",
+            provider=options.provider if options.runner == "opencode" else "",
+        )
         for event in run_in_slot(Store(options.db), runner, request, options.role):
             print(json.dumps(asdict(event)), flush=True)
             if event.kind in ("failed", "stopped", "needs_input"):
