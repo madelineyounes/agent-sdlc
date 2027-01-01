@@ -483,7 +483,7 @@ class SpecTests(unittest.TestCase):
         from coordinator.server import github_access
 
         with (
-            patch.dict("os.environ", {"AGENT_SDLC_GITHUB_TOKEN": "placeholder"}),
+            patch.dict("os.environ", {"AGENT_SDLC_GITHUB_TOKEN": str(uuid4())}),
             patch("coordinator.server.read_github") as read,
         ):
             read.side_effect = [
