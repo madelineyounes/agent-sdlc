@@ -34,7 +34,17 @@ export function usedIn(source, { spec, board, sketch }) {
       }
     }
   }
-  for (const { text } of sketch?.content.nodes ?? []) {
+  const groups = sketch?.content.groups ?? [];
+  const cited = new Set();
+  for (const { id, text } of sketch?.content.nodes ?? []) {
+    if (!cites(text)) continue;
+    const matches = groups.filter(group => group.nodes.includes(id));
+    for (const group of matches) {
+      if (cited.has(group)) continue;
+      cited.add(group);
+      places.push({ label: `Brainstorm: ${group.name}`, href: `#brainstorm/${id}` });
+    }
+    if (matches.length) continue;
     if (cites(text)) places.push({ label: `Brainstorm: ${text.split("\n")[0]}`, href: "#brainstorm" });
   }
   return places;

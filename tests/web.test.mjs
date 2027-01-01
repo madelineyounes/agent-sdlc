@@ -296,6 +296,10 @@ test("reference usage links explicit citations in tasks, decisions and sketch no
   const task = { id: "one", title: "Use A", goal: "See https://a.example/docs.", attempts: [
     { decision: { question: { question: "Use A?" }, answer: "Yes", reason: "See https://a.example/docs" } },
   ] };
+  const grouped = { nodes: [{ id: "n", text: source.url }], groups: [{ name: "Dates", nodes: ["n"] }] };
+  assert.deepEqual(usedIn(source, { sketch: { content: grouped } }), [
+    { label: "Brainstorm: Dates", href: "#brainstorm/n" },
+  ]);
   const other = { id: "two", title: "Other", goal: "See https://a.example/docs-extra", attempts: [] };
   const context = { board: { tasks: [task, other] }, sketch: { content: { nodes: [
     { text: "Expiry\nhttps://a.example/docs" },

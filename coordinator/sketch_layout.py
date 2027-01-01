@@ -29,12 +29,12 @@ def _request_layout(
     body = {
         "model": model,
         "store": False,
-        "instructions": f"{instructions} {RULES}",
+        "instructions": instructions,
         "input": json.dumps(cards),
         "text": {
             "format": {
                 "type": "json_schema",
-                "name": "sketch_tidy",
+                "name": "workspace",
                 "strict": True,
                 "schema": schema,
             }
@@ -48,15 +48,19 @@ def _request_layout(
         client.request("POST", "/v1/responses", json.dumps(body), authorization)
         response = client.getresponse()
         if response.status != 200:
-            raise ValueError("The AI tidy service is unavailable.")
+            raise ValueError("The AI assistance service is unavailable.")
         return json.load(response)
 
 
-def _ask(cards: list[dict], instructions: str, name: str, item: dict) -> list[dict]:
+def ask_structured(
+    cards: list[dict], instructions: str, name: str, item: dict
+) -> list[dict]:
     model = os.environ.get("AGENT_SDLC_LAYOUT_MODEL")
     key = os.environ.get("OPENAI_API_KEY")
     if not model or not key:
-        raise ValueError("Set OPENAI_API_KEY and AGENT_SDLC_LAYOUT_MODEL for AI tidy.")
+        raise ValueError(
+            "Set OPENAI_API_KEY and AGENT_SDLC_LAYOUT_MODEL for AI assistance."
+        )
     schema = _object(**{name: _list(item)})
     try:
         result = _request_layout(model, key, cards, instructions, schema)
@@ -81,15 +85,17 @@ def _ask(cards: list[dict], instructions: str, name: str, item: dict) -> list[di
         TypeError,
     ) as error:
         raise ValueError(
-            "The AI tidy service did not return a usable answer."
+            "The AI assistance service did not return a usable answer."
         ) from error
 
 
 def ai_sketch_groups(cards: list[dict]) -> list[dict]:
     """Name groups of related cards. A card that fits nowhere is left out."""
-    groups = _ask(
+    groups = ask_structured(
         cards,
-        "Group related sketch cards. Name each group in one to three plain words. "
+        RULES
+        + " "
+        + "Group related sketch cards. Name each group in one to three plain words. "
         "Use each card ID at most once, and leave out cards that fit no group.",
         "groups",
         _object(name=STRING, nodes=_list(STRING)),
@@ -106,9 +112,11 @@ def ai_sketch_groups(cards: list[dict]) -> list[dict]:
 
 def ai_sketch_wording(cards: list[dict]) -> list[dict]:
     """Fix the wording of each card, keeping its meaning."""
-    texts = _ask(
+    texts = ask_structured(
         cards,
-        "Clean up the wording of each sketch card: fix spelling and grammar, and "
+        RULES
+        + " "
+        + "Clean up the wording of each sketch card: fix spelling and grammar, and "
         "make it short and clear. Keep its meaning and language. Return every ID once.",
         "texts",
         _object(id=STRING, text=STRING),

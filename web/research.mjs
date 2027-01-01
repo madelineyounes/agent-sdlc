@@ -1,3 +1,4 @@
+import { saveProject } from "./projects.mjs";
 import { brainstormContent, saveBrainstorm } from "./brainstorm.mjs";
 import { field, h, webLink } from "./dom.mjs";
 import { emptyState } from "./shell.mjs";
@@ -92,6 +93,28 @@ export function researchView(context) {
     lead: `${plural(groups.length, "topic")} · ${plural(sources.length, "reference")} · ${plural(suggestions, "AI suggestion")} to review`,
     actions: [h("button", { class: "primary", type: "button", onclick: () => edit(context, undefined) }, "Add reference")],
     body: [
+      h("form", { class: "card stack", onsubmit: async event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const topic = form.elements.topic.value.trim();
+        form.querySelector("button").disabled = true;
+        try {
+          const result = await saveProject({ action: "suggest_sources", project: context.project.id, topic });
+          const next = [...brainstormContent(context).sources];
+          for (const item of result.sources) {
+            if (!next.some(source => source.url === item.url)) next.push(item);
+          }
+          if (next.length === brainstormContent(context).sources.length) context.say("No new sources found");
+          else if (await change(context, next)) location.hash = '#research/ai';
+        } catch (failure) {
+          context.fail(failure);
+        } finally {
+          form.querySelector("button").disabled = false;
+        }
+      } },
+      field("Research topic", h("input", { name: "topic", required: true, maxlength: 240 })),
+      h("p", { class: "muted" }, "Only this topic goes to the configured OpenAI service. Check each link and claim before keeping it."),
+      h("button", { class: "button" }, "Ask AI for sources")),
       h("nav", { class: "segments", "aria-label": "Show references" }, Object.entries(filters).map(([key, [text]]) =>
         h("a", { href: key ? `#research/${key}` : "#research", "aria-current": key === filter && "page" }, text))),
       shown.length ? groups.map(({ topic, rows }) => h("section", { class: "stack", "aria-label": topic || "No topic" },

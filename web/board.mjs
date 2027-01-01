@@ -44,7 +44,7 @@ export function sketchBoard(context) {
   let saving = false;
   let asking = false;
   let preview;
-  let selected = [];
+  let selected = context.route?.[1] ? [context.route[1]] : [];
   let tool = "select";
   let arrowFrom;
   let editing;
