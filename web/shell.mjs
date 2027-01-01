@@ -81,7 +81,7 @@ export function sidebar(project, active, { running = 0, needs = 0, ready = 0, ho
     hosts.length > 0 && group("Hosts", hosts.map(([name, attempts]) =>
       h("li", {}, h("strong", {}, name), attempts.length ? attempts.map(({ id, title }) =>
         h("a", { href: workspace("agents/" + id) }, title)) : h("span", {}, "Idle")))),
-    (checkout || project.repository) && h("a", { href: checkout ? "vscode://file/" + checkout.replaceAll("\\", "/").replace(/^\//, "").split("/").map(encodeURIComponent).join("/").replace("%3A", ":") : "vscode://vscode.git/clone?url=" + encodeURIComponent(project.repository) }, checkout ? "Open project in VS Code" : "Clone in VS Code"),
+    (checkout || project.repository) && h("a", { href: checkout ? "vscode://file/" + checkout.replaceAll("\\", "/").replace(/^\//, "").split("/").map(encodeURIComponent).join("/").replaceAll("%3A", ":") : "vscode://vscode.git/clone?url=" + encodeURIComponent(project.repository) }, checkout ? "Open project in VS Code" : "Clone in VS Code"),
     h("ul", {}, item("settings", "Settings", workspace("settings"))));
 }
 
